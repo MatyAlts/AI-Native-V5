@@ -77,6 +77,7 @@ import {
 import { type CodigoResuelto, esPlaceholder, resolverCascadaDeCodigo } from "../lib/cascadaCodigo"
 import { codigoEntregadoDe } from "../lib/codigoEntregado"
 import { mensajeAvisoDescartado } from "../lib/ctrDropAviso"
+import { limpiarEtiquetasTutor, limpiarEtiquetasTutorParcial } from "../lib/etiquetasTutor"
 import {
   marcarActividad,
   msDeLecturaContables,
@@ -1293,6 +1294,15 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
           const isLastTutor =
             m.role === "tutor" && messages.findLastIndex((mm) => mm.role === "tutor") === i
           const isUser = m.role === "user"
+          // HU-053 C01: el alumno no ve las etiquetas internas del metodo. Es
+          // solo presentacion: `m.content` (y la traza) quedan como vinieron.
+          // Mientras el ultimo mensaje se esta escribiendo, se esconde tambien
+          // una etiqueta que llego partida entre chunks.
+          const contenido = isUser
+            ? m.content
+            : streaming && isLastTutor
+              ? limpiarEtiquetasTutorParcial(m.content)
+              : limpiarEtiquetasTutor(m.content)
           return (
             <div
               key={`${m.ts}-${i}`}
@@ -1329,9 +1339,9 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
                       se veian los asteriscos crudos). El mensaje del alumno queda
                       como texto plano (whitespace-pre-wrap). */}
                   {isUser ? (
-                    m.content
-                  ) : m.content ? (
-                    <MarkdownRenderer content={m.content} />
+                    contenido
+                  ) : contenido ? (
+                    <MarkdownRenderer content={contenido} />
                   ) : streaming ? (
                     <span className="inline-flex gap-1 items-center text-muted">
                       <span className="inline-block w-1.5 h-1.5 rounded-full bg-muted animate-pulse-soft" />
