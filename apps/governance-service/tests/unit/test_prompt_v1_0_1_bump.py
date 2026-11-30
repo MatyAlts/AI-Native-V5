@@ -120,12 +120,17 @@ def test_v101_corrige_cuenta_de_guardarrailes(loader: PromptLoader) -> None:
 # El nombre
 # del test NO lleva la version a proposito: antes se llamaba `..._activa_v101_...`
 # mientras asserteaba v1.2.0, y el nombre quedo mintiendo dos bumps seguidos.
-ACTIVE_TUTOR_VERSION = "v1.11.0"
+ACTIVE_TUTOR_VERSION = "v1.12.0"
 
 
 def test_manifest_global_activa_la_version_vigente_del_tutor(loader: PromptLoader) -> None:
     """El manifest global del repo declara la version activa del `tutor` para el
-    tenant `default`. Hoy: v1.11.0 (2026-11-20, HU-009) — seccion nueva sobre lo
+    tenant `default`. Hoy: v1.12.0 (2026-11-29, HU-054), el tutor mas exacto:
+    cinco secciones nuevas (vocabulario primero, pistas graduadas con tope,
+    verificar antes de afirmar, forma del mensaje y frustracion, y lo que si
+    sabe de la plataforma).
+
+    Antes: v1.11.0 (2026-11-20, HU-009) — seccion nueva sobre lo
     que el tutor ve del episodio y lo que no (no finge recordar otros
     ejercicios, no inventa errores si Probar paso todo, no sugiere pegar, no
     dicta la linea de la solucion, señala el resultado escrito a mano).

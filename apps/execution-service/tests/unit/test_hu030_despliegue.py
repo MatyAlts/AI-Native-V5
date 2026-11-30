@@ -33,8 +33,16 @@ def _leer(rel: str) -> str:
 def test_n04_prompts_del_tutor_intactos() -> None:
     base = RAIZ / "ai-native-prompts" / "prompts" / "tutor"
     h = hashlib.sha256()
+
+    # La huella cubre las versiones que existian cuando se escribio HU-030
+    # (hasta v1.11.0): N04 cuida que el trabajo de PSeInt no las toque. Una
+    # version NUEVA del prompt (v1.12.0, HU-054, 29/11/2026) no es una edicion
+    # de las existentes, asi que no entra en la huella.
+    def _version(p: Path) -> tuple[int, ...]:
+        return tuple(int(x) for x in p.relative_to(base).parts[0].lstrip("v").split("."))
+
     for p in sorted(base.rglob("*")):
-        if p.is_file():
+        if p.is_file() and _version(p) <= (1, 11, 0):
             h.update(str(p.relative_to(base)).encode())
             h.update(b"\0")
             h.update(p.read_bytes())
