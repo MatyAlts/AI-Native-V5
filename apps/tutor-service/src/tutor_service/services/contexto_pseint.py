@@ -23,13 +23,20 @@ from __future__ import annotations
 #   en ciclos. El informe de testing corrida-01 (28/11) lo vio inventar
 #   funciones de redondeo con dos datos, decimales con coma y un `Hasta` que no
 #   llega al final. Cada hecho se verificó corriendo `packages/pseint`.
-CONTEXTO_PSEINT_VERSION = "1.2.0"
+# 1.3.0 (30/11/2026, HU-059 + HU-061): la plataforma corre PSeInt con su
+#   propio perfil (`PERFIL_PLATAFORMA` de `packages/pseint`, el oficial con
+#   `--force_define_vars=1 --overload_equal=1`): `Definir` es obligatorio y
+#   `=` también asigna. Sale la regla «la asignación es con `<-` (`=`
+#   compara)» de la 1.2.0, que ahora sería falsa, y la mención al perfil
+#   oficial 20250314.
+CONTEXTO_PSEINT_VERSION = "1.3.0"
 
 LENGUAJE_PSEINT = "pseint"
 
 CONTEXTO_PSEINT = (
     "\n\n[Lenguaje del ejercicio: PSeInt]\n"
-    "El estudiante escribe pseudocódigo en PSeInt (perfil oficial 20250314) y "
+    "El estudiante escribe pseudocódigo en PSeInt (con el perfil de la "
+    "plataforma) y "
     "muchas veces es su primer contacto con la programación. Explicá con "
     "palabras simples y con el vocabulario de PSeInt: Algoritmo, "
     "Definir … Como, Leer, Escribir, Si … Entonces / SiNo, Segun, "
@@ -38,8 +45,12 @@ CONTEXTO_PSEINT = (
     "- Cuando muestres sintaxis o un ejemplo mínimo que no resuelva el "
     "ejercicio, usá siempre sintaxis de PSeInt; nunca la de Python ni la de "
     "otro lenguaje.\n"
-    "- Reglas del perfil que más confunden: la asignación es con `<-` "
-    "(`=` compara); los arreglos se crean con `Dimension` y empiezan en 1; "
+    "- Reglas del perfil que más confunden: cada variable se declara siempre "
+    "con `Definir` antes de usarla (`Definir x Como Entero`, o `Real`, "
+    "`Caracter`, `Logico`), y usarla sin definir es un error; para asignar se "
+    "usa `<-`, y `=` también asigna (`x = 5`); dentro de una condición `=` "
+    "compara (`Si x = 5 Entonces`); los arreglos se crean con `Dimension` y "
+    "empiezan en 1; "
     "`Y`, `O` y `NO` son operadores y no pueden ser nombres de variable; el "
     "nombre del Algoritmo no puede repetirse en una variable; un `Para` con "
     "inicio mayor que el fin cuenta hacia atrás.\n"
@@ -51,8 +62,8 @@ CONTEXTO_PSEINT = (
     "- Seguís siendo socrático: preguntas antes que respuestas."
 )
 
-# HU-042 C02: hechos del intérprete de la plataforma (perfil 20250314, ver
-# `packages/pseint/PERFIL.md`). Cada hecho va en su propia línea.
+# HU-042 C02: hechos del intérprete de la plataforma (perfil de la plataforma,
+# ver `packages/pseint/PERFIL.md`). Cada hecho va en su propia línea.
 REFERENCIA_LENGUAJE_PSEINT = (
     "\n\n[Cómo se comporta PSeInt en esta plataforma]\n"
     "Si tenés dudas de cómo se comporta algo, guiate por esto y no por otro "
@@ -61,6 +72,9 @@ REFERENCIA_LENGUAJE_PSEINT = (
     "entre ellos: para separarlos hay que escribir el espacio a mano "
     '(`Escribir a, " ", b`). Al final salta de línea, salvo con `Sin Saltar`.\n'
     "- `Leer` toma un valor por línea; `Leer a, b` pide dos datos.\n"
+    "- Una variable que se usa sin `Definir` antes da un error que dice "
+    "«La variable x se usa sin definir» y la línea; se arregla agregando "
+    "`Definir x Como Entero` (o el tipo que corresponda) al principio.\n"
     "- `/` siempre divide con decimales (`7/2` da 3.5); para la división entera "
     "se usa `trunc(a/b)` y el resto es `MOD`.\n"
     '- `+` también concatena textos, pero mezclar texto y número (`"a" + 1`) '
