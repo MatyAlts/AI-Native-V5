@@ -16,11 +16,17 @@ Una pasada (`barrer(tenant_id)`) hace dos cosas, en este orden:
    del navegador ganó antes) pasa a 'clasificado'. Si el CTR sigue sin el
    cierre (o falla) queda 'pendiente', salvo que tenga más de
    `barrido_pendiente_max_dias`: ahí pasa a 'descartado' y no se pide más.
+   Un episodio que terminó en `episodio_abandonado` nunca trae el cierre y
+   cae acá a propósito: un abandonado puede retomarse (vuelve a `open`), así
+   que no se lo clasifica a medias; si el alumno lo retoma y lo cierra, el
+   POST de ese cierre lo clasifica.
 2. **Recálculo** (C03, N02): la última fila de máquina de la configuración
    vigente de cada episodio, CON `eventos_vistos` y `classified_at` de las
-   últimas 48 h. Si el CTR tiene más eventos, `clasificar_episodio` recalcula
-   (fila nueva, la anterior `is_current=false`; con revisión humana vigente,
-   la fila nueva no gobierna). Las filas sin `eventos_vistos` (previas a la
+   últimas 48 h. Si el CTR tiene más eventos hasta el `episodio_cerrado`
+   (HU-066: los posteriores, como la reflexión, no cuentan),
+   `clasificar_episodio` recalcula (fila nueva, la anterior
+   `is_current=false`; con revisión humana vigente, la fila nueva no
+   gobierna). Las filas sin `eventos_vistos` (previas a la
    HU-050, entre ellas las del estudio) no entran a la consulta.
 
 Carga sobre el CTR y el juez: cada pasada pide como mucho
