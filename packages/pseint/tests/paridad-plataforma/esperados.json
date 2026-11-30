@@ -1,0 +1,92 @@
+{
+  "01-asigna-con-igual": {
+    "tipo": "ok",
+    "linea": null,
+    "codigo_pseint": null,
+    "salida": "5\n"
+  },
+  "02-igual-compara": {
+    "tipo": "ok",
+    "linea": null,
+    "codigo_pseint": null,
+    "salida": "VERDADERO\nigual\n6\n"
+  },
+  "03-tres-formas-de-asignar": {
+    "tipo": "ok",
+    "linea": null,
+    "codigo_pseint": null,
+    "salida": "8\n"
+  },
+  "04-definir-cuatro-tipos": {
+    "tipo": "ok",
+    "linea": null,
+    "codigo_pseint": null,
+    "salida": "7 3.5 hola VERDADERO\n"
+  },
+  "05-definida-sin-valor": {
+    "tipo": "ok",
+    "linea": null,
+    "codigo_pseint": null,
+    "salida": "0\n"
+  },
+  "06-sin-definir-leida": {
+    "tipo": "error_ejecucion",
+    "linea": 3,
+    "codigo_pseint": 210,
+    "salida": "antes\n"
+  },
+  "07-sin-definir-asignada": {
+    "tipo": "error_ejecucion",
+    "linea": 8,
+    "codigo_pseint": 211,
+    "salida": "3\n"
+  },
+  "08-leer-sin-definir": {
+    "tipo": "error_ejecucion",
+    "linea": 6,
+    "codigo_pseint": 208,
+    "salida": "valor:\n7\n"
+  },
+  "09-para-sin-definir": {
+    "tipo": "error_ejecucion",
+    "linea": 4,
+    "codigo_pseint": 210,
+    "salida": ""
+  },
+  "10-para-con-igual": {
+    "tipo": "ok",
+    "linea": null,
+    "codigo_pseint": null,
+    "salida": "1\n2\n3\n"
+  },
+  "11-arreglo-definido": {
+    "tipo": "ok",
+    "linea": null,
+    "codigo_pseint": null,
+    "salida": "40\n"
+  },
+  "12-arreglo-sin-definir": {
+    "tipo": "error_ejecucion",
+    "linea": 3,
+    "codigo_pseint": 211,
+    "salida": ""
+  },
+  "13-funcion-con-parametros": {
+    "tipo": "ok",
+    "linea": null,
+    "codigo_pseint": null,
+    "salida": "5\n"
+  },
+  "14-funcion-retorno-sin-definir": {
+    "tipo": "error_ejecucion",
+    "linea": 2,
+    "codigo_pseint": 211,
+    "salida": "inicio\n"
+  },
+  "15-subproceso-local-sin-definir": {
+    "tipo": "error_ejecucion",
+    "linea": 3,
+    "codigo_pseint": 211,
+    "salida": "inicio\ndentro\n"
+  }
+}
