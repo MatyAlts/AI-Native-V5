@@ -24,5 +24,8 @@ def test_c02_el_episodio_del_alumno_trae_ejercicio_y_sin_veredicto() -> None:
 
 
 def test_c03_existe_el_resumen_de_episodios_de_la_cohorte() -> None:
-    rutas = {getattr(r, "path", "") for r in app.routes}
+    # Corrección del orquestador (30/11): con FastAPI 0.139 los routers
+    # incluidos no se listan en `app.routes` (trampa ya documentada en
+    # `test_hu033_campus.py`); la fuente de verdad es el esquema OpenAPI.
+    rutas = app.openapi()["paths"]
     assert "/api/v1/analytics/cohort/{comision_id}/episodes/resumen" in rutas
