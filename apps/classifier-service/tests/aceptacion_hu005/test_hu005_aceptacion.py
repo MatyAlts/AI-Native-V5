@@ -371,15 +371,18 @@ def test_n02_intactos():
     def arbol(p, excluir=None):
         h = hashlib.sha256()
         for f in sorted(p.rglob("*")):
-            if f.is_file() and f.relative_to(p).parts[0] != excluir:
+            if f.is_file() and f.relative_to(p).parts[0] not in (
+                excluir if isinstance(excluir, tuple) else (excluir,)
+            ):
                 h.update(str(f.relative_to(p)).encode())
                 h.update(f.read_bytes())
         return h.hexdigest()
 
-    # HU-009 (20/11/2026): Juani autorizo el prompt v1.11.0 del tutor; las
+    # HU-009 (20/11/2026): Juani autorizo el prompt v1.11.0 del tutor, y HU-054
+    # (29/11/2026) el v1.12.0, como versiones nuevas; las
     # versiones anteriores siguen intactas.
     assert (
-        arbol(RAIZ / "ai-native-prompts/prompts/tutor", excluir="v1.11.0")
+        arbol(RAIZ / "ai-native-prompts/prompts/tutor", excluir=("v1.11.0", "v1.12.0"))
         == "d862193c219a9f45bceb3cfcdc42e2441c6327d2c5d5cf11a15ea8102c0dc595"
     )
     f15 = RAIZ / "apps/evaluation-service/src/evaluation_service/services/correccion_nativa.py"
@@ -393,4 +396,5 @@ def test_n02_intactos():
 
 # HU-009 (20/11): n05 excluye la carpeta v1.11.0 del tutor y c01 fija el hash de v4.1.0 con su tree_version. Antes, huella tras el reformateo de ruff del 20/11 (sólo orden de imports, formato y
 # `zip(..., strict=False)`); antes: f813d2d0f0f7dbf46673e1fd89dafccdcf67b63d9b344dc3991f68532ca0a622.
-HUELLA_ACEPTACION_HU001 = "ae210a412ab9c7546e45ee5838f6008eac8da54b4d5bed0cab16f2004edd1f13"
+# HU-054 (29/11): n05 de HU-001 excluye tambien la carpeta nueva v1.12.0 del tutor; antes: ae210a412ab9c7546e45ee5838f6008eac8da54b4d5bed0cab16f2004edd1f13.
+HUELLA_ACEPTACION_HU001 = "684a13178c8960f778af10ba29b60e85ffb9c7e5bb29ae784b7cf0e949d165d2"
