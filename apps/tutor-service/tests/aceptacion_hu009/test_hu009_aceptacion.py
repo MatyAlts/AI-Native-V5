@@ -220,9 +220,16 @@ def _prompt() -> str:
 def test_c08_version_activa_alineada() -> None:
     from tutor_service.config import Settings
 
-    assert Settings().default_prompt_version == VERSION
+    # HU-054 (29/11/2026) activo v1.12.0, que hereda v1.11.0 intacto: lo que
+    # esta historia exige es que la activa sea v1.11.0 o una posterior, y que
+    # config y manifest raiz digan la misma.
+    def _v(x: str) -> tuple[int, ...]:
+        return tuple(int(n) for n in x.lstrip("v").split("."))
+
+    activa = Settings().default_prompt_version
+    assert _v(activa) >= _v(VERSION)
     raiz = yaml.safe_load((RAIZ / "ai-native-prompts/manifest.yaml").read_text())
-    assert raiz["active"]["default"]["tutor"] == VERSION
+    assert raiz["active"]["default"]["tutor"] == activa
     man = yaml.safe_load((PROMPTS / VERSION / "manifest.yaml").read_text())
     sha = hashlib.sha256((PROMPTS / VERSION / "system.md").read_bytes()).hexdigest()
     assert man["files"]["system.md"] == sha
@@ -267,7 +274,12 @@ def _huella(raiz: Path, excluir: str) -> str:
     h = hashlib.sha256()
     for f in sorted(raiz.rglob("*")):
         rel = f.relative_to(raiz)
-        if f.is_file() and rel.parts[0] != excluir:
+        # Solo las versiones anteriores a la de esta historia: las posteriores
+        # (v1.12.0 de HU-054) son versiones nuevas, no ediciones de las viejas.
+        anterior = tuple(int(n) for n in rel.parts[0].lstrip("v").split(".")) < tuple(
+            int(n) for n in excluir.lstrip("v").split(".")
+        )
+        if f.is_file() and rel.parts[0] != excluir and anterior:
             h.update(str(rel).encode())
             h.update(f.read_bytes())
     return h.hexdigest()
