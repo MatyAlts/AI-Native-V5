@@ -29,7 +29,11 @@ from __future__ import annotations
 #   `=` también asigna. Sale la regla «la asignación es con `<-` (`=`
 #   compara)» de la 1.2.0, que ahora sería falsa, y la mención al perfil
 #   oficial 20250314.
-CONTEXTO_PSEINT_VERSION = "1.3.0"
+# 1.4.0 (30/11/2026, HU-064): suma la regla propia «Nunca le digas que `=`
+#   está mal para asignar». En la corrida 02 de testing (tutor v1.12.0) el
+#   tutor le marcó `=` como error a quien asignaba con `=`, aunque la
+#   plataforma lo acepta (HU-061).
+CONTEXTO_PSEINT_VERSION = "1.4.0"
 
 LENGUAJE_PSEINT = "pseint"
 
@@ -49,7 +53,9 @@ CONTEXTO_PSEINT = (
     "con `Definir` antes de usarla (`Definir x Como Entero`, o `Real`, "
     "`Caracter`, `Logico`), y usarla sin definir es un error; para asignar se "
     "usa `<-`, y `=` también asigna (`x = 5`); dentro de una condición `=` "
-    "compara (`Si x = 5 Entonces`); los arreglos se crean con `Dimension` y "
+    "compara (`Si x = 5 Entonces`). Nunca le digas que `=` está mal para "
+    "asignar: `<-` y `=` son lo mismo para asignar, y no hay nada que "
+    "corregir. Los arreglos se crean con `Dimension` y "
     "empiezan en 1; "
     "`Y`, `O` y `NO` son operadores y no pueden ser nombres de variable; el "
     "nombre del Algoritmo no puede repetirse en una variable; un `Para` con "
