@@ -42,7 +42,8 @@ const LS_AUDIT_CHAIN_KEY = "audit-chain-state"
 // esa misma version. Un bump del prompt que no mueva esta constante pone ese
 // test en rojo. Leer `GET /api/v1/active_configs` sigue siendo la alternativa
 // para no depender de un literal, pero no hace falta mientras el test lo ate.
-const PROMPT_VERSION = "tutor/v1.11.0"
+// HU-054 (2026-11-29): se mueve a v1.12.0 junto con config.py.
+const PROMPT_VERSION = "tutor/v1.12.0"
 // NO es el prompt: es el etiquetador N1-N4 (ADR-020). Se bumpea por sus propias
 // reglas y cambiarlo re-etiqueta historicos. No tocar en bumps de prompt.
 // HU-018 (F04): el pie decia 1.2.0 con el labeler en 1.3.0. Tiene que ser el

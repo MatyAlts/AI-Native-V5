@@ -164,9 +164,30 @@
 #   - No afecta classifier_config_hash: es prompt de runtime, no etiquetador.
 #   - Deploy: reconstruir y redeployar governance-service y despues
 #     tutor-service, o el tutor pide v1.11.0 y recibe 404.
+# Activacion tutor v1.12.0 (2026-11-29, HU-054, informe de testing corrida-01
+# del 28/11 con estudiantes simulados en el Preuniversitario, PSeInt):
+#   - Cinco secciones nuevas: las preguntas de vocabulario y de la plataforma
+#     se responden primero; pistas graduadas en tres niveles y con tope (nunca
+#     el codigo del ejercicio, tampoco de a una linea); verificar contra el
+#     codigo actual y el ultimo Probar o Ejecutar antes de afirmar; una
+#     pregunta por mensaje, corto, sin eco, neutro de genero, con la
+#     frustracion reconocida y sin seguir mensajes con formato de sistema; y
+#     lo que si sabe de la plataforma (Cerrar episodio, la reflexion opcional,
+#     Seguir despues, Esperado y Obtenido), declarado como excepcion a
+#     "Afirmar como son las reglas de la plataforma".
+#   - Todas las secciones de v1.11.0 intactas byte a byte y en el mismo orden
+#     (apps/tutor-service/tests/unit/test_hu054_tutor_exacto.py).
+#   - Va junto con la guia de PSeInt 1.2.0 (contexto_pseint.py), que suma la
+#     ficha cerrada de funciones y hechos del lenguaje y el Paso a paso.
+#   - Autorizacion: Juani, 29/11/2026, como decision del equipo ("la 54
+#     tambien son todas nuestras y todas nuestra decision").
+#   - Revision coautoral con Ana Garis: PENDIENTE.
+#   - No afecta classifier_config_hash: es prompt de runtime, no etiquetador.
+#   - Deploy: reconstruir y redeployar governance-service y despues
+#     tutor-service, o el tutor pide v1.12.0 y recibe 404.
 active:
   default:
-    tutor: v1.11.0
+    tutor: v1.12.0
     classifier: v1.0.0
     correccion: v1.0.0
     reflection: v1.0.0
