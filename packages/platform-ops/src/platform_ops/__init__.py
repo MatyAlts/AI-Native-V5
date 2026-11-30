@@ -40,6 +40,7 @@ from platform_ops.cii_longitudinal import (
     compute_evolution_per_unidad,
     compute_mean_slope,
 )
+from platform_ops.desanimo import senales_de_desanimo
 from platform_ops.export_worker import (
     ExportJob,
     ExportJobStore,
@@ -180,6 +181,7 @@ __all__ = [
     "pasiva_por_sobreuso",
     "position_in_quartiles",
     "resolve_episode_languages",
+    "senales_de_desanimo",
     "set_tenant_rls",
     "sin_veredicto",
     "subgrupo_key_de",

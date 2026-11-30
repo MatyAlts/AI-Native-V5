@@ -943,6 +943,10 @@ class NLevelDistributionOut(BaseModel):
     # presente (no depende del filtro `language`). Único episodio → a lo sumo
     # 1 elemento; `[]` cuando no hay datos (modo dev, o filtro sin match).
     languages_present: list[str] = Field(default_factory=list)
+    # HU-072: citas del alumno que expresan desánimo o ganas de abandonar
+    # (`platform_ops.senales_de_desanimo` sobre los `prompt_enviado`). Señal
+    # para acompañar, no parte del veredicto. `[]` si no hay.
+    desanimo: list[str] = Field(default_factory=list)
 
 
 @router.get(
@@ -997,7 +1001,7 @@ async def get_n_level_distribution(
     # Modo real: lectura del CTR con RLS por tenant.
     # Late import del modelo Event (evita ciclos en testing).
     from ctr_service.models import Event
-    from platform_ops import DEFAULT_LANGUAGE, set_tenant_rls
+    from platform_ops import DEFAULT_LANGUAGE, senales_de_desanimo, set_tenant_rls
     from sqlalchemy import select
     from sqlalchemy.ext.asyncio import async_sessionmaker
 
@@ -1047,6 +1051,15 @@ async def get_n_level_distribution(
         return NLevelDistributionOut(episode_id=str(episode_id), languages_present=[], **empty)
 
     distribution = n_level_distribution(events)
+    # HU-072: sobre los mismos eventos ya leídos, sin consulta extra.
+    desanimo = senales_de_desanimo(
+        [
+            ev["payload"]["content"]
+            for ev in events
+            if ev["event_type"] == "prompt_enviado"
+            and isinstance((ev["payload"] or {}).get("content"), str)
+        ]
+    )
     logger.info(
         "n_level_distribution_computed tenant_id=%s user_id=%s episode_id=%s "
         "n_events=%d labeler_version=%s",
@@ -1057,7 +1070,10 @@ async def get_n_level_distribution(
         distribution["labeler_version"],
     )
     return NLevelDistributionOut(
-        episode_id=str(episode_id), languages_present=[resolved_language], **distribution
+        episode_id=str(episode_id),
+        languages_present=[resolved_language],
+        desanimo=desanimo,
+        **distribution,
     )
 
 
@@ -1313,6 +1329,10 @@ class StudentEpisodeOut(BaseModel):
     # `platform_ops.sin_veredicto` (el front no recalcula).
     ejercicio_id: str | None = None
     sin_veredicto: bool = False
+    # HU-072: citas de desánimo (`platform_ops.senales_de_desanimo`) sobre los
+    # mensajes del alumno en el episodio. Solo las llena la vista del docente;
+    # `/student/me/episodes` las deja en `[]`.
+    desanimo: list[str] = Field(default_factory=list)
 
 
 class StudentEpisodesOut(BaseModel):
@@ -1431,6 +1451,7 @@ async def get_student_episodes(
             student_pseudonym=student_pseudonym,
             comision_id=comision_id,
             academic_session=acad_s,
+            con_desanimo=True,
         )
 
     logger.info(
