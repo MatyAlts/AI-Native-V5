@@ -465,7 +465,11 @@ def test_c08_la_ficha_del_test_es_verdad_para_el_interprete() -> None:
 
 
 def test_c08_la_version_de_la_guia_sube_a_1_2_0() -> None:
-    assert modulo_guia.CONTEXTO_PSEINT_VERSION == "1.2.0"
+    # HU-059 + HU-061 (29/11/2026, aceptación del orquestador): la guía sigue
+    # subiendo (1.3.0, perfil de la plataforma). Acá se exige que no baje de
+    # 1.2.0; la versión exacta la fija test_hu059_guia_perfil_plataforma.py.
+    version = tuple(int(n) for n in modulo_guia.CONTEXTO_PSEINT_VERSION.split("."))
+    assert version >= (1, 2, 0)
 
 
 def test_c08_la_ficha_trae_las_funciones_con_su_aridad() -> None:

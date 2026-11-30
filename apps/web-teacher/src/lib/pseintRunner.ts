@@ -1,15 +1,15 @@
 /**
  * "Probar ejercicio" del docente para PSeInt (HU-030, C06): corre TODOS los
  * casos (publicos y ocultos) en el navegador, con el mismo interprete que usa
- * el alumno (`@platform/pseint`). No llama al servidor (N05) y no carga
- * Pyodide.
+ * el alumno (`@platform/pseint`) y con el mismo perfil, `PERFIL_PLATAFORMA`
+ * (HU-059 + HU-061). No llama al servidor (N05) y no carga Pyodide.
  *
  * Devuelve la misma forma que `pyodideRunner.runTestCases`, asi el panel no
  * distingue de donde vino el resultado. La comparacion es `salidaCoincide`,
  * la misma normalizacion que usan Python y el execution-service.
  */
 import { salidaCoincide } from "@platform/contracts/comparacion-salida"
-import { ejecutarConEntrada } from "@platform/pseint"
+import { PERFIL_PLATAFORMA, ejecutarConEntrada } from "@platform/pseint"
 import type { TestCaseEjercicio } from "./api"
 import type { TestCaseRunResult } from "./pyodideRunner"
 
@@ -39,7 +39,7 @@ export async function runTestCasesPseint(
       })
       continue
     }
-    const r = await ejecutarConEntrada(code, tc.code ?? "")
+    const r = await ejecutarConEntrada(code, tc.code ?? "", { perfil: PERFIL_PLATAFORMA })
     if (r.estado !== "ok") {
       resultados.push({
         ...base,

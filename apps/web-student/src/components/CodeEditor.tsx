@@ -3,6 +3,7 @@ import {
   type ErrorPseint,
   type EstadoDepuracion,
   type FilaPrueba,
+  PERFIL_PLATAFORMA,
   VERSION as PSEINT_VERSION,
   type ResultadoEjecucion as ResultadoPseint,
   construirDiagramas,
@@ -426,7 +427,7 @@ export function CodeEditor({
   // escribe; con un error de sintaxis se conserva el ultimo diagrama valido y
   // se avisa la linea. Mirarlo no emite nada al CTR ni ejecuta el codigo.
   const [diagramaFuente, setDiagramaFuente] = useState<string | null>(() =>
-    esPseint && construirDiagramas(initialCode).ok ? initialCode : null,
+    esPseint && construirDiagramas(initialCode, PERFIL_PLATAFORMA).ok ? initialCode : null,
   )
   const [diagramaError, setDiagramaError] = useState<ErrorPseint | null>(null)
   // HU-032: paso a paso con prueba de escritorio. El ref es el espejo sincrono
@@ -460,7 +461,7 @@ export function CodeEditor({
   useEffect(() => {
     if (!esPseint) return
     const t = setTimeout(() => {
-      const r = construirDiagramas(code)
+      const r = construirDiagramas(code, PERFIL_PLATAFORMA)
       if (r.ok) {
         setDiagramaFuente(code)
         setDiagramaError(null)
@@ -1867,7 +1868,7 @@ def __tutor_run_tests(student_code, cases_json):
     const started = performance.now()
     const { leer, escribir } = entradaSalidaPseint()
     try {
-      const r = await ejecutarPseint(code, { leer, escribir })
+      const r = await ejecutarPseint(code, { leer, escribir, perfil: PERFIL_PLATAFORMA })
       const elapsed = performance.now() - started
       const errMsg = errorDePseint(r)
       if (errMsg && r.error) {
@@ -1919,7 +1920,12 @@ def __tutor_run_tests(student_code, cases_json):
     contadorSesionesRef.current += 1
     const id = contadorSesionesRef.current
     const { leer, escribir } = entradaSalidaPseint(() => sesionPasoRef.current?.id === id)
-    const r = crearDepurador(code, { leer, escribir, maxPasos: MAX_PASOS_PASO_A_PASO })
+    const r = crearDepurador(code, {
+      leer,
+      escribir,
+      maxPasos: MAX_PASOS_PASO_A_PASO,
+      perfil: PERFIL_PLATAFORMA,
+    })
     if (!r.ok) {
       // N02: con un error de sintaxis no arranca y dice la linea.
       setError(`Línea ${r.error.linea}: ${r.error.mensaje}`)
@@ -1998,7 +2004,9 @@ def __tutor_run_tests(student_code, cases_json):
       const resultados: TestCaseResult[] = []
       for (const tc of publicTestCases) {
         const tipoEjecutable = (tc.type ?? "stdin_stdout") === "stdin_stdout"
-        const r = tipoEjecutable ? await ejecutarPseintConEntrada(code, tc.code ?? "") : null
+        const r = tipoEjecutable
+          ? await ejecutarPseintConEntrada(code, tc.code ?? "", { perfil: PERFIL_PLATAFORMA })
+          : null
         const errMsg = r
           ? errorDePseint(r)
           : "Este tipo de caso no se puede correr en PSeInt: solo entrada y salida."
