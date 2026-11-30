@@ -56,6 +56,10 @@ export const helpContent: HelpContentMap = {
           linea.
         </li>
         <li>
+          <strong>Mis notas:</strong> Anota tu razonamiento y tus dudas mientras resolves. El tutor
+          puede leer las notas de este episodio para ayudarte.
+        </li>
+        <li>
           <strong>Cerrar episodio:</strong> Cuando termines, cerras el episodio y recibis una
           devolucion sobre como trabajaste.
         </li>

@@ -6,6 +6,19 @@ commitea. Las pruebas de `paridad.test.ts` solo leen `esperados.json`.
 
 Uso:
     python3 generar_esperados.py RUTA/AL/BINARIO/pseint
+    python3 generar_esperados.py RUTA/AL/BINARIO/pseint --perfil plataforma
+
+Sin `--perfil` (o con `--perfil oficial`) corre `casos/` con el perfil por
+defecto y escribe `esperados.json`. Con `--perfil plataforma` (HU-059 +
+HU-061) corre `../paridad-plataforma/casos/` con las dos opciones del perfil de
+la plataforma prendidas por línea de comandos y escribe
+`../paridad-plataforma/esperados.json`:
+- `--force_define_vars=1`: usar una variable sin `Definir` es error (ERROR
+  208/210/211 de ejecución, en la línea donde se usa).
+- `--overload_equal=1`: `=` también asigna (`x = 5` igual que `x <- 5`); en
+  una expresión sigue comparando.
+El resto del perfil queda en sus valores por defecto. PSeInt acepta cualquier
+opción de perfil como `--<opcion>=0|1` (ver `pseint --help`).
 
 Versión usada para generar el archivo commiteado: PSeInt 20250314, Linux 64
 bits (`pseint-l64-20250314.tgz` de SourceForge), perfil por defecto (sin
@@ -38,19 +51,30 @@ from pathlib import Path
 AQUI = Path(__file__).resolve().parent
 CASOS = AQUI / "casos"
 SALIDA = AQUI / "esperados.json"
+PLATAFORMA = AQUI.parent / "paridad-plataforma"
+
+# perfil -> (opciones extra de PSeInt, carpeta de casos, archivo de esperados)
+PERFILES: dict[str, tuple[list[str], Path, Path]] = {
+    "oficial": ([], CASOS, SALIDA),
+    "plataforma": (
+        ["--force_define_vars=1", "--overload_equal=1"],
+        PLATAFORMA / "casos",
+        PLATAFORMA / "esperados.json",
+    ),
+}
 
 ERROR = re.compile(r"^=== Line (\d+): (SynError|ExeError) (\d+)\s*$")
 INDICADOR_LEER = re.compile(r"(?m)^(?:> )+")
 
 
-def correr(binario: str, caso: Path) -> dict[str, object]:
+def correr(binario: str, caso: Path, opciones: list[str] | None = None) -> dict[str, object]:
     entrada_path = caso.with_suffix(".entrada")
     entrada = entrada_path.read_text(encoding="utf-8") if entrada_path.exists() else ""
     with tempfile.TemporaryDirectory() as tmp:
         fuente = Path(tmp) / "caso.psc"
         fuente.write_bytes(caso.read_text(encoding="utf-8").encode("latin-1"))
         proc = subprocess.run(  # noqa: S603 - binario que elige quien regenera, a mano
-            [binario, str(fuente), "--nouser", "--fortest", "--rawerrors"],
+            [binario, str(fuente), "--nouser", "--fortest", "--rawerrors", *(opciones or [])],
             input=entrada.encode("latin-1"),
             capture_output=True,
             timeout=20,
@@ -74,9 +98,11 @@ def correr(binario: str, caso: Path) -> dict[str, object]:
 
 def main() -> None:
     binario = sys.argv[1]
-    esperados = {caso.stem: correr(binario, caso) for caso in sorted(CASOS.glob("*.psc"))}
-    SALIDA.write_text(json.dumps(esperados, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(f"{len(esperados)} casos -> {SALIDA.name}")
+    perfil = sys.argv[sys.argv.index("--perfil") + 1] if "--perfil" in sys.argv else "oficial"
+    opciones, casos, salida = PERFILES[perfil]
+    esperados = {caso.stem: correr(binario, caso, opciones) for caso in sorted(casos.glob("*.psc"))}
+    salida.write_text(json.dumps(esperados, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(f"{len(esperados)} casos ({perfil}) -> {salida}")
 
 
 if __name__ == "__main__":

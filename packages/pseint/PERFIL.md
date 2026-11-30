@@ -1,8 +1,51 @@
-# Perfil de PSeInt del intérprete (HU-030)
+# Perfil de PSeInt del intérprete (HU-030, HU-059, HU-061)
 
-El intérprete de `@platform/pseint` sigue el perfil **por defecto de PSeInt
-oficial 20250314** (el que usa `pseint` sin `--profile`). La decisión y su
-porqué están en `docs/adr/064-pseint-interprete-propio.md`.
+El intérprete de `@platform/pseint` tiene dos perfiles:
+
+- **`PERFIL_OFICIAL`**: el perfil **por defecto de PSeInt oficial 20250314**
+  (el que usa `pseint` sin `--profile`). Es el que se usa cuando no se pasa
+  `perfil`, y el que fija el corpus de paridad de HU-030.
+- **`PERFIL_PLATAFORMA`**: el **perfil de la plataforma**. Es el oficial con
+  dos opciones prendidas, `--force_define_vars=1 --overload_equal=1` (las trae
+  el perfil UTN-FRM del oficial). Lo usan el alumno (Ejecutar, Probar, Paso a
+  paso, Diagrama), el docente (Probar y diagramas de las consignas) y el
+  servidor (`cli.ts`, corrección con IA). Decisión de Juani del 29/11/2026,
+  desde la versión 1.3.0 del intérprete (runtime `pseint-ts-1.3.0`).
+
+Todas las entradas aceptan el perfil: `ejecutar(f, { leer, perfil })`,
+`ejecutarConEntrada(f, e, { perfil })`, `crearDepurador(f, { leer, perfil })`,
+`construirDiagramas(f, perfil)` y `verificarSintaxis(f, perfil)`. La decisión
+del intérprete propio y su porqué están en
+`docs/adr/064-pseint-interprete-propio.md`; la del perfil de la plataforma, en
+`docs/adr/065-perfil-pseint-plataforma.md`.
+
+## Perfil de la plataforma
+
+Lo que cambia respecto del perfil oficial (el resto de las reglas de abajo
+vale igual para los dos):
+
+- **`Definir` es obligatorio** (`forzarDefinir`, `force_define_vars` del
+  oficial). Cada variable se declara con `Definir x Como Entero` (o `Real`,
+  `Caracter`, `Logico`) antes de usarla. Usar una variable sin definir es un
+  **error de ejecución** en la línea donde se usa, como el oficial: al
+  leerla (ERROR 210), al asignarle (211), en un `Leer` (208, antes de pedir el
+  dato) o como contador de un `Para`. Lo que se escribió antes queda en la
+  salida, y una rama que no se ejecuta no da error. El mensaje nombra la
+  variable y cómo declararla: «La variable cantidad se usa sin definir. Antes
+  declarala con Definir cantidad Como Entero (o Real, Caracter, Logico).».
+  `Dimension` no define: un arreglo también lleva su `Definir v Como Entero`.
+  Los **parámetros** de una función no se definen (el oficial da error si se
+  los define); la variable de retorno y las locales, sí.
+- **`=` también asigna** (`igualAsigna`, `overload_equal` del oficial): como
+  instrucción, `x = 5` es lo mismo que `x <- 5`, también en `v[i] = 3` y en
+  `Para i = 1 Hasta 3`. Dentro de una expresión `=` sigue comparando:
+  `Si x = 5 Entonces`, `Mientras x = 5`, y en `b = x = 5` el primero asigna y
+  el segundo compara. `x == 5` como instrucción es error de sintaxis.
+
+El corpus `tests/paridad-plataforma/` se generó con el binario oficial y esas
+dos opciones (`generar_esperados.py BINARIO --perfil plataforma`), y
+`tests/perfil-plataforma.test.ts` exige la misma salida, el mismo tipo de
+resultado y la misma línea, también en el Paso a paso.
 
 ## Árbitro
 
@@ -26,16 +69,18 @@ no es salida del algoritmo y no se compara.
   `SubAlgoritmo`) van fuera del algoritmo, antes o después. Solo un algoritmo.
 - **Mayúsculas y tildes**: las palabras clave y los nombres no distinguen
   mayúsculas ni tildes (`Según` = `SEGUN`, `total` = `TOTAL`). La `ñ` cuenta.
-- **Variables**: `Definir` no es obligatorio. Una variable definida empieza en
-  `0`, `""` o `Falso` según su tipo. Una sin definir toma el tipo del primer
-  valor que recibe, y después no puede cambiarlo. Tipos: `Entero` (32 bits),
+- **Variables**: con el perfil oficial `Definir` es opcional (en el de la
+  plataforma es obligatorio, ver arriba). Una variable definida empieza en
+  `0`, `""` o `Falso` según su tipo. Con el perfil oficial, una sin definir
+  toma el tipo del primer valor que recibe, y después no puede cambiarlo. Tipos: `Entero` (32 bits),
   `Real` (`Numero`, `Numerico`), `Caracter` (`Texto`, `Cadena`), `Logico`.
   A un `Entero` no se le puede asignar un valor con decimales.
 - **Nombres**: una variable no puede llamarse como el algoritmo ni como una
   función, ni como una palabra reservada. `y`, `o`, `no` y `mod` son
   reservadas: `Definir x, y` es error de sintaxis.
-- **Asignación**: `<-` (o `:=`). **`=` no asigna**: `x = 3` es error de
-  sintaxis; `=` solo compara.
+- **Asignación**: `<-` (o `:=`); con el perfil de la plataforma, `=` también
+  asigna (ver arriba). Con el perfil oficial, `x = 3` como instrucción es
+  error de sintaxis y `=` es solo el operador de comparación.
 - **Arreglos**: `Dimension v[n]` o `Dimension m[f, c]`. **Los arreglos empiezan
   en 1**: `v[0]` y `v[n+1]` son errores de ejecución. Se pasan a las funciones
   por referencia salvo que el parámetro diga `Por Valor`.
@@ -63,9 +108,9 @@ no es salida del algoritmo y no se compara.
 - **Leer**: un valor por línea; `Leer a, b` pide dos. A un `Entero` hay que
   darle un entero (`2.5` o `abc` son error de ejecución en la línea del
   `Leer`); a un `Real`, un número sin espacios; a un `Logico`, `Verdadero`,
-  `Falso`, `V`, `F`, `1` o `0`. Un dato vacío es 0 para los números. A una
-  variable sin definir le queda número si lo que se ingresó es un número, y
-  texto si no.
+  `Falso`, `V`, `F`, `1` o `0`. Un dato vacío es 0 para los números. Con el
+  perfil oficial, a una variable sin definir le queda número si lo que se
+  ingresó es un número, y texto si no.
 - **Segun**: `Segun x Hacer`, opciones `valor[, valor]:` y
   `De Otro Modo:`, `FinSegun`.
 - **Repetir**: termina con `Hasta Que cond` o `Mientras Que cond`.

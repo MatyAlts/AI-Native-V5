@@ -3,7 +3,9 @@
  * (Ejecutar y Probar en el navegador), el docente (Probar) y el servidor
  * (corrección con IA, vía `cli.ts` dentro de la imagen del sandbox).
  *
- * El perfil es el de PSeInt oficial 20250314 por defecto: ver `PERFIL.md`.
+ * Sin `perfil`, se usa el de PSeInt oficial 20250314 (`PERFIL_OFICIAL`). La
+ * plataforma pasa `PERFIL_PLATAFORMA` en todos lados (HU-059 + HU-061:
+ * `Definir` obligatorio y `=` también asigna). Ver `PERFIL.md`.
  * Sin DOM ni dependencias de runtime.
  */
 
@@ -18,9 +20,12 @@ import {
   resultadoDeExcepcion,
 } from "./interprete"
 import { parsear } from "./parser"
+import { PERFIL_OFICIAL, type PerfilPseint } from "./perfil"
+
+export { PERFIL_OFICIAL, PERFIL_PLATAFORMA, type PerfilPseint } from "./perfil"
 
 /** Versión del intérprete. El runtime del CTR es `pseint-ts-${VERSION}`. */
-export const VERSION = "1.2.0"
+export const VERSION = "1.3.0"
 
 export type EstadoEjecucion = "ok" | "error_sintaxis" | "error_ejecucion" | "limite_excedido"
 
@@ -46,6 +51,8 @@ export interface OpcionesEjecucion {
   escribir?: (texto: string) => void
   /** Tope de instrucciones ejecutadas. Por defecto, `MAX_PASOS_POR_DEFECTO`. */
   maxPasos?: number
+  /** Perfil del lenguaje. Por defecto, `PERFIL_OFICIAL`. */
+  perfil?: PerfilPseint
 }
 
 /** Tope de instrucciones por ejecución (definido junto al intérprete). */
@@ -55,8 +62,11 @@ export { MAX_PASOS_POR_DEFECTO }
 export { MAX_SALIDA_POR_DEFECTO }
 
 /** Revisa la sintaxis sin ejecutar. Lista vacía = sin errores. */
-export function verificarSintaxis(fuente: string): ErrorPseint[] {
-  const { error } = parsear(fuente)
+export function verificarSintaxis(
+  fuente: string,
+  perfil: PerfilPseint = PERFIL_OFICIAL,
+): ErrorPseint[] {
+  const { error } = parsear(fuente, perfil)
   return error ? [{ linea: error.linea, mensaje: error.mensaje }] : []
 }
 
@@ -65,8 +75,9 @@ async function correr(
   leer: () => Promise<string | undefined> | string | undefined,
   escribir: ((texto: string) => void) | undefined,
   maxPasos: number,
+  perfil: PerfilPseint,
 ): Promise<ResultadoEjecucion> {
-  const { programa, error } = parsear(fuente)
+  const { programa, error } = parsear(fuente, perfil)
   if (!programa) {
     return {
       estado: "error_sintaxis",
@@ -75,6 +86,7 @@ async function correr(
     }
   }
   const interprete = new Interprete(programa, (t) => escribir?.(t), maxPasos)
+  interprete.forzarDefinir = perfil.forzarDefinir
   const gen = interprete.principal()
   try {
     let paso = gen.next()
@@ -110,6 +122,7 @@ export async function ejecutar(
     opciones.leer,
     opciones.escribir,
     opciones.maxPasos ?? MAX_PASOS_POR_DEFECTO,
+    opciones.perfil ?? PERFIL_OFICIAL,
   )
 }
 
@@ -132,7 +145,7 @@ export function lineasDeEntrada(entrada: string): string[] {
 export async function ejecutarConEntrada(
   fuente: string,
   entrada: string,
-  opciones?: { maxPasos?: number },
+  opciones?: { maxPasos?: number; perfil?: PerfilPseint },
 ): Promise<ResultadoEjecucion> {
   const datos = lineasDeEntrada(entrada)
   let i = 0
@@ -141,6 +154,7 @@ export async function ejecutarConEntrada(
     () => (i < datos.length ? datos[i++] : undefined),
     undefined,
     opciones?.maxPasos ?? MAX_PASOS_POR_DEFECTO,
+    opciones?.perfil ?? PERFIL_OFICIAL,
   )
 }
 

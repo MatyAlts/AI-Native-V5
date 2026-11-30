@@ -155,6 +155,10 @@ class SessionState:
     # HU-009 C07: resultado del ULTIMO Probar (conteos, sin casos). Se reemplaza
     # en cada Probar. Ver services/contexto_ejecucion.py. None = no probo todavia.
     last_probar: dict | None = None
+    # HU-060: notas del alumno («Mis notas») de ESTE episodio, en orden de
+    # escritura, sólo las últimas. Ver services/contexto_notas.py. Lista vacía =
+    # no anotó nada todavía.
+    notas: list[str] = field(default_factory=list)
 
 
 class SessionManager:
@@ -201,6 +205,8 @@ class SessionManager:
             last_execution=data.get("last_execution"),
             # Sesiones previas a HU-009 no tienen last_probar — default None.
             last_probar=data.get("last_probar"),
+            # Sesiones previas a HU-060 no tienen notas — default lista vacía.
+            notas=data.get("notas") or [],
         )
 
     async def set(self, state: SessionState) -> None:
@@ -229,6 +235,7 @@ class SessionManager:
             "current_code": state.current_code,
             "last_execution": state.last_execution,
             "last_probar": state.last_probar,
+            "notas": state.notas,
         }
         await self.redis.setex(self._key(state.episode_id), SESSION_TTL, json.dumps(data))
 

@@ -17,13 +17,26 @@ from __future__ import annotations
 #   intérprete de la plataforma (Escribir, Leer, `/`, `+` con textos), tomada
 #   de `packages/pseint/PERFIL.md`. En producción el tutor afirmó que las comas
 #   de `Escribir` separan con espacio, y es falso.
-CONTEXTO_PSEINT_VERSION = "1.1.0"
+# 1.2.0 (29/11/2026, HU-054): suma la ficha cerrada de lo que existe en PSeInt
+#   (funciones con su cantidad de datos, decimales con punto, `Para` incluye el
+#   final, `+` concatena, sinónimos de Escribir, reservadas) y el Paso a paso
+#   en ciclos. El informe de testing corrida-01 (28/11) lo vio inventar
+#   funciones de redondeo con dos datos, decimales con coma y un `Hasta` que no
+#   llega al final. Cada hecho se verificó corriendo `packages/pseint`.
+# 1.3.0 (30/11/2026, HU-059 + HU-061): la plataforma corre PSeInt con su
+#   propio perfil (`PERFIL_PLATAFORMA` de `packages/pseint`, el oficial con
+#   `--force_define_vars=1 --overload_equal=1`): `Definir` es obligatorio y
+#   `=` también asigna. Sale la regla «la asignación es con `<-` (`=`
+#   compara)» de la 1.2.0, que ahora sería falsa, y la mención al perfil
+#   oficial 20250314.
+CONTEXTO_PSEINT_VERSION = "1.3.0"
 
 LENGUAJE_PSEINT = "pseint"
 
 CONTEXTO_PSEINT = (
     "\n\n[Lenguaje del ejercicio: PSeInt]\n"
-    "El estudiante escribe pseudocódigo en PSeInt (perfil oficial 20250314) y "
+    "El estudiante escribe pseudocódigo en PSeInt (con el perfil de la "
+    "plataforma) y "
     "muchas veces es su primer contacto con la programación. Explicá con "
     "palabras simples y con el vocabulario de PSeInt: Algoritmo, "
     "Definir … Como, Leer, Escribir, Si … Entonces / SiNo, Segun, "
@@ -32,8 +45,12 @@ CONTEXTO_PSEINT = (
     "- Cuando muestres sintaxis o un ejemplo mínimo que no resuelva el "
     "ejercicio, usá siempre sintaxis de PSeInt; nunca la de Python ni la de "
     "otro lenguaje.\n"
-    "- Reglas del perfil que más confunden: la asignación es con `<-` "
-    "(`=` compara); los arreglos se crean con `Dimension` y empiezan en 1; "
+    "- Reglas del perfil que más confunden: cada variable se declara siempre "
+    "con `Definir` antes de usarla (`Definir x Como Entero`, o `Real`, "
+    "`Caracter`, `Logico`), y usarla sin definir es un error; para asignar se "
+    "usa `<-`, y `=` también asigna (`x = 5`); dentro de una condición `=` "
+    "compara (`Si x = 5 Entonces`); los arreglos se crean con `Dimension` y "
+    "empiezan en 1; "
     "`Y`, `O` y `NO` son operadores y no pueden ser nombres de variable; el "
     "nombre del Algoritmo no puede repetirse en una variable; un `Para` con "
     "inicio mayor que el fin cuenta hacia atrás.\n"
@@ -45,8 +62,8 @@ CONTEXTO_PSEINT = (
     "- Seguís siendo socrático: preguntas antes que respuestas."
 )
 
-# HU-042 C02: hechos del intérprete de la plataforma (perfil 20250314, ver
-# `packages/pseint/PERFIL.md`). Cada hecho va en su propia línea.
+# HU-042 C02: hechos del intérprete de la plataforma (perfil de la plataforma,
+# ver `packages/pseint/PERFIL.md`). Cada hecho va en su propia línea.
 REFERENCIA_LENGUAJE_PSEINT = (
     "\n\n[Cómo se comporta PSeInt en esta plataforma]\n"
     "Si tenés dudas de cómo se comporta algo, guiate por esto y no por otro "
@@ -55,6 +72,9 @@ REFERENCIA_LENGUAJE_PSEINT = (
     "entre ellos: para separarlos hay que escribir el espacio a mano "
     '(`Escribir a, " ", b`). Al final salta de línea, salvo con `Sin Saltar`.\n'
     "- `Leer` toma un valor por línea; `Leer a, b` pide dos datos.\n"
+    "- Una variable que se usa sin `Definir` antes da un error que dice "
+    "«La variable x se usa sin definir» y la línea; se arregla agregando "
+    "`Definir x Como Entero` (o el tipo que corresponda) al principio.\n"
     "- `/` siempre divide con decimales (`7/2` da 3.5); para la división entera "
     "se usa `trunc(a/b)` y el resto es `MOD`.\n"
     '- `+` también concatena textos, pero mezclar texto y número (`"a" + 1`) '
@@ -62,8 +82,42 @@ REFERENCIA_LENGUAJE_PSEINT = (
 )
 
 
+# HU-054 C07/C08: ficha cerrada. Cada hecho se verificó corriendo el intérprete
+# de la plataforma; las funciones y su cantidad de datos salen de
+# `PREDEFINIDAS` en `packages/pseint/src/parser.ts`.
+FICHA_PSEINT = (
+    "\n\n[Ficha de PSeInt: lo que existe y cómo se escribe]\n"
+    "Si no estás seguro de que algo exista en PSeInt, no lo enseñes: decile "
+    "que no estás seguro y pedile que lo pruebe con Ejecutar.\n"
+    "- Los decimales se escriben con punto: `3.5`. `3,5` es un error de "
+    "sintaxis, y en un `Leer` no se toma como número.\n"
+    "- Funciones predefinidas, con los datos que reciben: `trunc(x)` (le saca "
+    "los decimales), `redon(x)` (redondea al entero más cercano), `raiz(x)` o "
+    "`rc(x)` (raíz cuadrada), `abs(x)` (valor absoluto), `azar(n)` (un entero "
+    "de 0 a n-1), `aleatorio(a, b)` (un entero de a a b, los dos incluidos), "
+    "`Longitud(s)` (cuántos caracteres tiene el texto) y "
+    "`Subcadena(s, desde, hasta)` (el pedazo del texto entre esas posiciones, "
+    "contando desde 1 y con las dos incluidas). También están "
+    "`Mayusculas(s)`, `Minusculas(s)`, `ConvertirANumero(s)`, "
+    "`ConvertirATexto(x)` y la constante `PI`.\n"
+    "- `redon` recibe un solo dato y redondea a entero. Para dos decimales: "
+    "`redon(x * 100) / 100` (`redon(3.14159 * 100) / 100` escribe 3.14). "
+    "`Redondeo` y `redondear` no existen en PSeInt.\n"
+    "- `Para i <- 1 Hasta 3` incluye el valor final: corre con 1, 2 y 3.\n"
+    '- `+` concatena textos (`"Hola" + " " + "mundo"` escribe Hola mundo); '
+    "sumar un texto con un número es un error.\n"
+    "- `Imprimir` y `Mostrar` son sinónimos de Escribir: escriben igual.\n"
+    "- Los paréntesis en Escribir valen: `Escribir (x + 1)` es correcto.\n"
+    "- `y`, `o`, `no` y `mod` son palabras reservadas: no pueden ser nombres "
+    "de variable (`Definir x, y` es un error).\n"
+    "- En ejercicios con ciclos, o cuando no entiende qué hace su código, "
+    'ofrecele el botón "Paso a paso": hace la prueba de escritorio y le '
+    "muestra el valor de cada variable en cada paso."
+)
+
+
 def contexto_pseint(language: object) -> str:
     """Devuelve la guía si el lenguaje es PSeInt; si no, cadena vacía."""
     if language != LENGUAJE_PSEINT:
         return ""
-    return CONTEXTO_PSEINT + REFERENCIA_LENGUAJE_PSEINT
+    return CONTEXTO_PSEINT + REFERENCIA_LENGUAJE_PSEINT + FICHA_PSEINT

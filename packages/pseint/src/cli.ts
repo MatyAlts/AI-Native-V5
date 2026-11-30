@@ -2,7 +2,10 @@
  * Punto de entrada del sandbox del servidor (HU-030, C07). La imagen corre
  * `node /opt/pseint/run.js` (este archivo empaquetado con `pnpm build`) con el
  * fuente en la variable `SRC` y la entrada por stdin, igual que Python y Java.
- * Es el mismo intérprete que corre en el navegador.
+ * Es el mismo intérprete que corre en el navegador, con el mismo perfil:
+ * `PERFIL_PLATAFORMA` (HU-059 + HU-061, `Definir` obligatorio y `=` también
+ * asigna). El perfil no se puede cambiar desde afuera: el runner corre
+ * `node /opt/pseint/run.js` sin opciones.
  *
  * Códigos de salida (los lee `docker_runner`):
  *   0   terminó bien;
@@ -12,7 +15,7 @@
  */
 
 import { pathToFileURL } from "node:url"
-import { ejecutarConEntrada } from "./index"
+import { PERFIL_PLATAFORMA, ejecutarConEntrada } from "./index"
 
 export interface ResultadoCli {
   stdout: string
@@ -23,7 +26,7 @@ export interface ResultadoCli {
 export const CODIGO_NO_COMPILA = 101
 
 export async function correrCli(fuente: string, stdin: string): Promise<ResultadoCli> {
-  const r = await ejecutarConEntrada(fuente, stdin)
+  const r = await ejecutarConEntrada(fuente, stdin, { perfil: PERFIL_PLATAFORMA })
   if (r.estado === "ok") return { stdout: r.salida, stderr: "", codigo: 0 }
   const stderr = `Línea ${r.error!.linea}: ${r.error!.mensaje}\n`
   if (r.estado === "error_sintaxis") return { stdout: "", stderr, codigo: CODIGO_NO_COMPILA }

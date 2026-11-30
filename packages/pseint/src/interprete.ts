@@ -92,6 +92,8 @@ class Variable {
   arreglo: Arreglo | null = null
   /** Si el algoritmo le dio un valor (asignación, Leer, Para o parámetro), no solo `Definir`. */
   asignada = false
+  /** Si se declaró con `Definir` o es un parámetro (lo exige `forzarDefinir`). */
+  definida = false
   /** Cambia con cada escritura en el arreglo: el paso a paso no lo vuelve a formatear si no cambió. */
   version = 0
   constructor(
@@ -155,6 +157,11 @@ export class Interprete {
   private bloqueadas = new Set<Variable>()
   /** Paso a paso (HU-032): cede `PASO` antes de cada instrucción. */
   depurando = false
+  /**
+   * Perfil (HU-059): usar una variable sin `Definir` es error de ejecución en
+   * la línea donde se usa, como PSeInt oficial con `force_define_vars`.
+   */
+  forzarDefinir = false
   /** Con `depurando`, la instrucción que sigue (vale al recibir `PASO`). */
   punto: PuntoDePaso | null = null
   private ambito: string
@@ -232,6 +239,19 @@ export class Interprete {
     this.error(
       linea,
       `La variable ${nombre} se usa sin tener un valor: asignale uno con <- o con Leer antes de usarla.`,
+    )
+  }
+
+  /**
+   * Con `forzarDefinir`, la celda tiene que venir de un `Definir` o ser un
+   * parámetro. Un elemento de arreglo pasado Por Referencia ya lo es.
+   */
+  private exigirDefinida(c: Celda | undefined, nombre: string, linea: number): void {
+    if (!this.forzarDefinir || c instanceof RefElemento) return
+    if (c?.definida) return
+    this.error(
+      linea,
+      `La variable ${nombre} se usa sin definir. Antes declarala con Definir ${nombre} Como Entero (o Real, Caracter, Logico).`,
     )
   }
 
@@ -332,6 +352,7 @@ export class Interprete {
   }
 
   private *asignarDestino(d: Destino, v: Valor, marco: Marco, linea: number): Gen<void> {
+    this.exigirDefinida(marco.get(d.clave), d.nombre, linea)
     if (!d.indices) {
       this.guardarEnCelda(marco, d.clave, d.nombre, v, linea)
       return
@@ -453,6 +474,8 @@ export class Interprete {
       }
       case "leer":
         for (const d of s.destinos) {
+          // Antes de pedir el dato, como PSeInt oficial (ERROR 208).
+          this.exigirDefinida(marco.get(d.clave), d.nombre, s.linea)
           const tipo = this.tipoDestino(d, marco, s.linea)
           const texto = yield LEER
           if (texto === undefined) {
@@ -548,9 +571,12 @@ export class Interprete {
       return
     }
     if (!c) {
-      marco.set(clave, new Variable(nombre, tipo, porDefecto(tipo)))
+      const nueva = new Variable(nombre, tipo, porDefecto(tipo))
+      nueva.definida = true
+      marco.set(clave, nueva)
       return
     }
+    c.definida = true
     if (c.arreglo) {
       c.tipo = tipo
       const datos = c.arreglo.datos
@@ -580,6 +606,7 @@ export class Interprete {
       : desde <= hasta
         ? 1
         : -1
+    this.exigirDefinida(marco.get(s.clave), s.nombre, s.linea)
     this.guardarEnCelda(marco, s.clave, s.nombre, desde, s.linea)
     const celda = marco.get(s.clave)
     const variable = celda instanceof Variable ? celda : null
@@ -637,6 +664,7 @@ export class Interprete {
       } else if (esArreglo) {
         const original = celdaArg as Variable
         const copia = new Variable(p.nombre, original.tipo, undefined)
+        copia.definida = true
         copia.arreglo = {
           dims: [...original.arreglo!.dims],
           datos: [...original.arreglo!.datos],
@@ -647,6 +675,7 @@ export class Interprete {
         const v = yield* this.ev(a, marco)
         const param = new Variable(p.nombre, tipoDe(v), v)
         param.asignada = true
+        param.definida = true
         nuevo.set(p.clave, param)
       }
     }
@@ -690,9 +719,13 @@ export class Interprete {
       case "str":
       case "bool":
         return e.v
-      case "var":
-        return this.leerCelda(marco.get(e.clave), e.nombre, e.linea)
+      case "var": {
+        const c = marco.get(e.clave)
+        this.exigirDefinida(c, e.nombre, e.linea)
+        return this.leerCelda(c, e.nombre, e.linea)
+      }
       case "idx": {
+        this.exigirDefinida(marco.get(e.clave), e.nombre, e.linea)
         const va = this.arregloDe(marco, e.clave, e.nombre, e.linea)
         const pos = this.posicion(va, yield* this.indices(e.indices, marco), e.nombre, e.linea)
         const v = va.arreglo!.datos[pos]

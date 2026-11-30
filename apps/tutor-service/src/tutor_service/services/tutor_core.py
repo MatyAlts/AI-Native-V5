@@ -44,6 +44,7 @@ from tutor_service.services.contexto_ejecucion import (
     formatear_bloque,
     formatear_bloque_probar,
 )
+from tutor_service.services.contexto_notas import agregar_nota, formatear_bloque_notas
 from tutor_service.services.contexto_pseint import (
     CONTEXTO_PSEINT_VERSION,  # noqa: F401 — re-exportada: la versión de la guía se lee desde tutor_core (HU-034 C03)
     contexto_pseint,
@@ -871,6 +872,12 @@ class TutorCore:
                     "content": formatear_bloque_probar(state.last_probar, state.current_code),
                 }
             )
+        # HU-060: notas del alumno («Mis notas») de este episodio. Mismo criterio
+        # que Probar: un solo bloque armado en cada turno desde la sesion, nunca
+        # guardado en el historial ni en el CTR. Sin notas no se agrega nada.
+        bloque_notas = formatear_bloque_notas(state.notas)
+        if bloque_notas:
+            messages.append({"role": "system", "content": bloque_notas})
 
         # 4.ter (tutor-context-rag-rubrica): inyectar rubrica de evaluacion como
         # contexto separado del RAG. El tutor usa esta informacion para orientar
@@ -1344,6 +1351,7 @@ class TutorCore:
         current_code: str | None = None
         last_execution: dict[str, Any] | None = None
         last_probar: dict[str, Any] | None = None
+        notas: list[str] = []
         for ev in events:
             et = ev.get("event_type")
             payload = ev.get("payload") or {}
@@ -1365,6 +1373,11 @@ class TutorCore:
                 # HU-009 C07: mismo armado que la sesion viva, con el codigo
                 # que habia al momento de ese Probar.
                 last_probar = construir_ultimo_probar(payload, current_code)
+            elif et == "anotacion_creada":
+                # HU-060: mismas notas que vio la sesion viva, en el mismo orden.
+                content = payload.get("content")
+                if isinstance(content, str):
+                    notas = agregar_nota(notas, content)
 
         state = SessionState(
             episode_id=episode_id,
@@ -1386,6 +1399,7 @@ class TutorCore:
             current_code=current_code,
             last_execution=last_execution,
             last_probar=last_probar,
+            notas=notas,
         )
         await self.sessions.set(state)
         # FIX A: reponer el contador atómico de seq desde el max seq ya
@@ -1650,6 +1664,12 @@ class TutorCore:
         )
         # Publicar como el estudiante (su reflexión, su autoría)
         await self._publicar_evento(event, state, seq, user_id)
+        # HU-060: la nota queda en la sesión para que el tutor la lea como
+        # contexto en el turno siguiente. Recién después de publicarla, para que
+        # la sesión viva y la reanudada (que la lee del CTR) vean lo mismo.
+        # next_seq() ya persistió la sesión arriba: actualizamos y persistimos.
+        state.notas = agregar_nota(state.notas, contenido)
+        await self.sessions.set(state)
         await self._record_overuse_non_prompt_event(event)
         return seq
 

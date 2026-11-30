@@ -3,6 +3,7 @@ import {
   type ErrorPseint,
   type EstadoDepuracion,
   type FilaPrueba,
+  PERFIL_PLATAFORMA,
   VERSION as PSEINT_VERSION,
   type ResultadoEjecucion as ResultadoPseint,
   construirDiagramas,
@@ -77,6 +78,12 @@ import { type PasteOrigen, resolverEdicionPendiente } from "../lib/edicionPendie
 import { armarMensajeDeInput } from "../lib/inputDialogo"
 import { parseJavaError } from "../lib/javaError"
 import { registerJavaSnippets } from "../lib/javaSnippets"
+import {
+  MAX_PASOS_PYTHON,
+  TRAZADOR_PYTHON,
+  type TrazaPython,
+  crearDepuradorPython,
+} from "../lib/pasoAPasoPython"
 import { describirDiferencia, primeraDiferencia } from "../lib/primeraDiferencia"
 import { registerPseintSnippets, registrarLenguajePseint } from "../lib/pseintSnippets"
 import { extractPyodideErrorLine, extractPyodideErrorLineNumber } from "../lib/pyodideError"
@@ -426,7 +433,7 @@ export function CodeEditor({
   // escribe; con un error de sintaxis se conserva el ultimo diagrama valido y
   // se avisa la linea. Mirarlo no emite nada al CTR ni ejecuta el codigo.
   const [diagramaFuente, setDiagramaFuente] = useState<string | null>(() =>
-    esPseint && construirDiagramas(initialCode).ok ? initialCode : null,
+    esPseint && construirDiagramas(initialCode, PERFIL_PLATAFORMA).ok ? initialCode : null,
   )
   const [diagramaError, setDiagramaError] = useState<ErrorPseint | null>(null)
   // HU-032: paso a paso con prueba de escritorio. El ref es el espejo sincrono
@@ -460,7 +467,7 @@ export function CodeEditor({
   useEffect(() => {
     if (!esPseint) return
     const t = setTimeout(() => {
-      const r = construirDiagramas(code)
+      const r = construirDiagramas(code, PERFIL_PLATAFORMA)
       if (r.ok) {
         setDiagramaFuente(code)
         setDiagramaError(null)
@@ -1484,6 +1491,10 @@ def __tutor_run_tests(student_code, cases_json):
     return _tutor_json.dumps(results)
 `)
 
+      // HU-056: trazador del Paso a paso de Python. Autocontenido: no usa el
+      // watchdog ni el input() de arriba (lee los datos de una lista).
+      await py.runPythonAsync(TRAZADOR_PYTHON)
+
       pyodideRef.current = py
       setLoading(false)
     })().catch((e: unknown) => {
@@ -1752,6 +1763,7 @@ def __tutor_run_tests(student_code, cases_json):
       await runCodePseint()
       return
     }
+    cerrarPasoAPaso()
     if (!pyodideRef.current) return
     setRunning(true)
     setOutput("")
@@ -1825,7 +1837,12 @@ def __tutor_run_tests(student_code, cases_json):
     setOutputTab("consola")
     clearErrorMarkers()
   }
-  const entradaSalidaPseint = (vigente: () => boolean = () => true) => {
+  const entradaSalidaPseint = (
+    vigente: () => boolean = () => true,
+    // HU-056: el paso a paso de Python trae el eco del dato en la salida del
+    // paso (como la consola de Ejecutar), así que acá no se repite.
+    { eco = true }: { eco?: boolean } = {},
+  ) => {
     const escribir = (texto: string) => {
       if (!vigente()) return
       outputBufferRef.current += texto
@@ -1853,7 +1870,7 @@ def __tutor_run_tests(student_code, cases_json):
         throw new Error("cancelado")
       }
       // Eco del dato, como una consola real.
-      escribir(`${valor}\n`)
+      if (eco) escribir(`${valor}\n`)
       outputMostradoRef.current = outputBufferRef.current.length
       return valor
     }
@@ -1867,7 +1884,7 @@ def __tutor_run_tests(student_code, cases_json):
     const started = performance.now()
     const { leer, escribir } = entradaSalidaPseint()
     try {
-      const r = await ejecutarPseint(code, { leer, escribir })
+      const r = await ejecutarPseint(code, { leer, escribir, perfil: PERFIL_PLATAFORMA })
       const elapsed = performance.now() - started
       const errMsg = errorDePseint(r)
       if (errMsg && r.error) {
@@ -1919,7 +1936,12 @@ def __tutor_run_tests(student_code, cases_json):
     contadorSesionesRef.current += 1
     const id = contadorSesionesRef.current
     const { leer, escribir } = entradaSalidaPseint(() => sesionPasoRef.current?.id === id)
-    const r = crearDepurador(code, { leer, escribir, maxPasos: MAX_PASOS_PASO_A_PASO })
+    const r = crearDepurador(code, {
+      leer,
+      escribir,
+      maxPasos: MAX_PASOS_PASO_A_PASO,
+      perfil: PERFIL_PLATAFORMA,
+    })
     if (!r.ok) {
       // N02: con un error de sintaxis no arranca y dice la linea.
       setError(`Línea ${r.error.linea}: ${r.error.mensaje}`)
@@ -1935,6 +1957,58 @@ def __tutor_run_tests(student_code, cases_json):
     sesionPasoRef.current = sesion
     setSesionPaso(sesion)
     if (sesion.estado.terminado) mostrarFinPasoAPaso(sesion.estado)
+  }
+
+  /**
+   * HU-056: paso a paso de Python con la misma UI que PSeInt. El trazador
+   * corre el programa entero en Pyodide y el depurador recorre la traza; un
+   * `input()` pide el dato en su paso, en el campo "Dato para Leer", y se
+   * vuelve a trazar con ese dato. Tampoco avisa al CTR.
+   */
+  const iniciandoPasoPythonRef = useRef(false)
+  const iniciarPasoAPasoPython = async () => {
+    const py = pyodideRef.current
+    if (!py || running || testing || sesionPasoRef.current || iniciandoPasoPythonRef.current) return
+    iniciandoPasoPythonRef.current = true
+    reiniciarConsolaPseint()
+    contadorSesionesRef.current += 1
+    const id = contadorSesionesRef.current
+    const codigoSesion = code
+    const { leer, escribir } = entradaSalidaPseint(() => sesionPasoRef.current?.id === id, {
+      eco: false,
+    })
+    const trazar = async (entradas: string[]): Promise<TrazaPython> => {
+      py.globals.set("__tutor_paso_codigo", codigoSesion)
+      py.globals.set("__tutor_paso_entradas", JSON.stringify(entradas))
+      py.globals.set("__tutor_paso_max", MAX_PASOS_PYTHON)
+      const crudo = await py.runPythonAsync(
+        "__tutor_trazar(__tutor_paso_codigo, __tutor_paso_entradas, __tutor_paso_max)",
+      )
+      return JSON.parse(String(crudo)) as TrazaPython
+    }
+    try {
+      const r = await crearDepuradorPython(trazar, { leer, escribir })
+      // Se empezó otra cosa (otra sesión, una edición) mientras trazaba.
+      if (contadorSesionesRef.current !== id) return
+      if (!r.ok) {
+        setError(`Línea ${r.error.linea}: ${r.error.mensaje}`)
+        setErrorMarkerAtLine(r.error.linea, r.error.mensaje)
+        return
+      }
+      const sesion: SesionPasoAPaso = {
+        id,
+        depurador: r.depurador,
+        estado: r.depurador.estado(),
+        filas: [],
+      }
+      sesionPasoRef.current = sesion
+      setSesionPaso(sesion)
+      if (sesion.estado.terminado) mostrarFinPasoAPaso(sesion.estado)
+    } catch (e) {
+      setError(extractPyodideErrorLine(String(e)))
+    } finally {
+      iniciandoPasoPythonRef.current = false
+    }
   }
 
   const avanzarPasoAPaso = async (hastaElFinal: boolean) => {
@@ -1998,7 +2072,9 @@ def __tutor_run_tests(student_code, cases_json):
       const resultados: TestCaseResult[] = []
       for (const tc of publicTestCases) {
         const tipoEjecutable = (tc.type ?? "stdin_stdout") === "stdin_stdout"
-        const r = tipoEjecutable ? await ejecutarPseintConEntrada(code, tc.code ?? "") : null
+        const r = tipoEjecutable
+          ? await ejecutarPseintConEntrada(code, tc.code ?? "", { perfil: PERFIL_PLATAFORMA })
+          : null
         const errMsg = r
           ? errorDePseint(r)
           : "Este tipo de caso no se puede correr en PSeInt: solo entrada y salida."
@@ -2129,6 +2205,7 @@ def __tutor_run_tests(student_code, cases_json):
       await runTestsPseint()
       return
     }
+    cerrarPasoAPaso()
     if (!pyodideRef.current) return
     setTesting(true)
     setOutputTab("pruebas")
@@ -2323,13 +2400,14 @@ def __tutor_run_tests(student_code, cases_json):
             </button>
           )}
 
-          {/* HU-032: paso a paso con prueba de escritorio (solo PSeInt). No
-              emite al CTR: es para entender el algoritmo, no una corrida. */}
-          {esPseint && !sesionPaso && (
+          {/* HU-032: paso a paso con prueba de escritorio (PSeInt y, desde
+              HU-056, Python). No emite al CTR: es para entender el algoritmo,
+              no una corrida. */}
+          {(esPseint || usaPyodide) && !sesionPaso && (
             <button
               type="button"
-              onClick={iniciarPasoAPaso}
-              disabled={running || testing}
+              onClick={esPseint ? iniciarPasoAPaso : () => void iniciarPasoAPasoPython()}
+              disabled={running || testing || (usaPyodide && loading)}
               data-testid="paso-a-paso-button"
               title="Ejecutar una instrucción por vez y ver la prueba de escritorio"
               className="inline-flex items-center gap-1.5 rounded-md border border-accent-brand/40 bg-accent-brand/5 px-3 py-1.5 text-sm font-medium text-accent-brand transition-colors hover:bg-accent-brand/10 disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-brand/40"
