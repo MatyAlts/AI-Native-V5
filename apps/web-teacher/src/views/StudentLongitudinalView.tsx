@@ -14,6 +14,7 @@ import {
   getStudentAlerts,
   getStudentCIIEvolution,
   getStudentEpisodes,
+  listTpEjercicios,
 } from "../lib/api"
 import {
   APPROPRIATION_DOCENTE,
@@ -196,6 +197,33 @@ export function StudentLongitudinalView({ getToken, initialComisionId, initialSt
       .catch((e) => setError(String(e)))
       .finally(() => setLoading(false))
   }, [studentId, comisionId, getToken])
+
+  // HU-068 (A6): el docente lee cada episodio por su ejercicio, no como
+  // «Sesion N». Una llamada por TP con episodios de ejercicio; si falla, la
+  // fila cae al nombre generico.
+  const [titulosEjercicio, setTitulosEjercicio] = useState<Record<string, string>>({})
+  useEffect(() => {
+    const episodios = episodesData?.episodes
+    if (!isDocente || !Array.isArray(episodios)) return
+    const tps = [...new Set(episodios.filter((e) => e.ejercicio_id).map((e) => e.problema_id))]
+    if (tps.length === 0) return
+    let vigente = true
+    Promise.all(tps.map((tp) => listTpEjercicios(tp, getToken).catch(() => [])))
+      .then((listas) => {
+        if (!vigente) return
+        const titulos: Record<string, string> = {}
+        for (const lista of listas) {
+          for (const te of lista) {
+            if (te.ejercicio?.titulo) titulos[te.ejercicio_id] = te.ejercicio.titulo
+          }
+        }
+        setTitulosEjercicio(titulos)
+      })
+      .catch(() => {})
+    return () => {
+      vigente = false
+    }
+  }, [isDocente, episodesData, getToken])
 
   const meanLabel = data ? slopeLabel(data.mean_slope) : null
   const docenteSlope = data ? slopeToDocente(data.mean_slope) : null
@@ -412,7 +440,11 @@ export function StudentLongitudinalView({ getToken, initialComisionId, initialSt
             )}
 
             {episodesData && Array.isArray(episodesData.episodes) && (
-              <EpisodesList episodes={episodesData.episodes} isDocente={isDocente} />
+              <EpisodesList
+                episodes={episodesData.episodes}
+                isDocente={isDocente}
+                titulosEjercicio={titulosEjercicio}
+              />
             )}
           </div>
         )}
@@ -959,12 +991,35 @@ function groupEpisodesByTp(episodes: StudentEpisode[]): EpisodeGroup[] {
   return groups
 }
 
+// HU-068 (A6): nombre de la fila en modo docente. Con ejercicio, su titulo y,
+// desde el segundo episodio del mismo ejercicio, «intento N». Sin ejercicio
+// (TPs viejas sin ejercicios), el nombre de siempre.
+function nombreDocenteDeEpisodio(
+  ep: StudentEpisode,
+  group: EpisodeGroup,
+  idx: number,
+  titulosEjercicio: Record<string, string>,
+): string {
+  if (!ep.ejercicio_id) {
+    return group.episodes.length > 1 ? `Sesion ${idx + 1}` : "Sesion unica"
+  }
+  const titulo = titulosEjercicio[ep.ejercicio_id] ?? "Ejercicio"
+  // El grupo ya viene en orden de apertura: el intento es la posicion entre
+  // los episodios del mismo ejercicio.
+  const intento = group.episodes
+    .slice(0, idx + 1)
+    .filter((e) => e.ejercicio_id === ep.ejercicio_id).length
+  return intento > 1 ? `${titulo} · intento ${intento}` : titulo
+}
+
 function EpisodesList({
   episodes,
   isDocente,
+  titulosEjercicio,
 }: {
   episodes: StudentEpisode[]
   isDocente: boolean
+  titulosEjercicio: Record<string, string>
 }) {
   if (episodes.length === 0) {
     return (
@@ -1022,12 +1077,17 @@ function EpisodesList({
                 const aprKey = ep.appropriation
                 // Docente: la pasiva por sobreuso se lee como alerta de frecuencia
                 // (sobreuso-no-es-delegacion). El investigador ve la etiqueta tal cual.
-                const aprText = aprKey
-                  ? isDocente
-                    ? apropiacionDocenteDePunto(aprKey, ep.pasiva_por_sobreuso)
-                    : (aprLabels[aprKey] ?? aprKey)
-                  : null
-                const sobreuso = ep.pasiva_por_sobreuso === true
+                // HU-068 (A2): sin veredicto del juez ni revision, la etiqueta es
+                // la del proxy conductual; el docente no la ve como definitiva.
+                const sinVeredicto = isDocente && ep.sin_veredicto === true
+                const aprText = sinVeredicto
+                  ? "sin veredicto"
+                  : aprKey
+                    ? isDocente
+                      ? apropiacionDocenteDePunto(aprKey, ep.pasiva_por_sobreuso)
+                      : (aprLabels[aprKey] ?? aprKey)
+                    : null
+                const sobreuso = ep.pasiva_por_sobreuso === true && !sinVeredicto
                 return (
                   <li key={ep.episode_id} className="flex items-center">
                     <Link
@@ -1045,14 +1105,18 @@ function EpisodesList({
                                 backgroundColor: "transparent",
                                 boxShadow: `inset 0 0 0 2px ${USO_INTENSIVO_COLOR_VAR}`,
                               }
-                            : { backgroundColor: appropriationDot(ep.appropriation) }
+                            : {
+                                backgroundColor: sinVeredicto
+                                  ? "var(--color-appropriation-sin-clasificar)"
+                                  : appropriationDot(ep.appropriation),
+                              }
                         }
                       />
                       <span className="flex-1 min-w-0 truncate text-sm text-ink">
-                        {group.episodes.length > 1
-                          ? `${isDocente ? "Sesion" : "Intento"} ${idx + 1}`
-                          : isDocente
-                            ? "Sesion unica"
+                        {isDocente
+                          ? nombreDocenteDeEpisodio(ep, group, idx, titulosEjercicio)
+                          : group.episodes.length > 1
+                            ? `Intento ${idx + 1}`
                             : "Episodio"}
                         {!isDocente && (
                           <span className="font-mono text-xs text-muted ml-2">

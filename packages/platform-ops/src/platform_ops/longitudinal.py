@@ -100,6 +100,28 @@ def pasiva_por_sobreuso(appropriation: str | None, features: object) -> bool:
     return not (isinstance(regimen, dict) and regimen.get("estado") == "ok")
 
 
+def sin_veredicto(features: object) -> bool:
+    """True si el juez no decidió y ningún docente lo revisó (HU-068).
+
+    Es el ÚNICO lugar de la regla, como `pasiva_por_sobreuso`: datasources,
+    API y frontends usan el booleano que devuelve, no la recalculan. Exige:
+
+    - `features.needs_review` verdadero (el juez marcó el episodio para
+      revisión: inconsistente, abstención o error);
+    - sin `features.revision_humana`: `services/review.py` copia `features` al
+      anular, así que una revisión ya registrada conserva `needs_review` y no
+      por eso deja de tener veredicto.
+
+    En ese caso la etiqueta persistida es la del proxy conductual, no un
+    veredicto: la UI dice «sin veredicto» en vez de mostrarla como definitiva.
+    La etiqueta no se toca. Defensiva: `features` es JSONB libre; cualquier
+    forma inesperada devuelve False.
+    """
+    if not isinstance(features, dict):
+        return False
+    return features.get("needs_review") is True and not features.get("revision_humana")
+
+
 def ordinal_progreso(appropriation: str | None, pasiva_por_sobreuso: bool = False) -> int | None:
     """Posición en la escala ordinal de progreso, o None si no participa.
 

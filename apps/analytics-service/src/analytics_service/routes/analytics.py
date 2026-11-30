@@ -11,7 +11,7 @@ import time
 from typing import Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, HTTPException, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from platform_ops import (
     ALERTS_VERSION,
     MIN_STUDENTS_FOR_QUARTILES,
@@ -1308,6 +1308,11 @@ class StudentEpisodeOut(BaseModel):
     subgrupo_key: str | None = None
     pasiva_por_sobreuso: bool = False
     classified_at: str | None
+    # HU-068: ejercicio del episodio (`Episode.meta`, ADR-049) para nombrarlo
+    # por ejercicio, y `sin_veredicto` ya calculado por
+    # `platform_ops.sin_veredicto` (el front no recalcula).
+    ejercicio_id: str | None = None
+    sin_veredicto: bool = False
 
 
 class StudentEpisodesOut(BaseModel):
@@ -1443,6 +1448,92 @@ async def get_student_episodes(
         n_episodes=len(episodes),
         episodes=[StudentEpisodeOut(**e) for e in episodes],
     )
+
+
+# ── Resumen de episodios de la cohorte (HU-068, cola de revisión) ────
+
+
+class EpisodeResumenOut(BaseModel):
+    episode_id: str
+    student_pseudonym: str
+    tarea_titulo: str | None
+    ejercicio_titulo: str | None
+    opened_at: str | None
+
+
+class EpisodesResumenOut(BaseModel):
+    items: list[EpisodeResumenOut]
+
+
+# Tope de ids por pedido: la cola de revisión de una comisión trae decenas.
+_MAX_EPISODES_RESUMEN = 500
+
+
+@router.get(
+    "/cohort/{comision_id}/episodes/resumen",
+    response_model=EpisodesResumenOut,
+)
+async def get_cohort_episodes_resumen(
+    comision_id: UUID,
+    episode_ids: str = Query(default="", description="UUIDs separados por coma"),
+    tenant_id: UUID = Depends(get_tenant_id),
+    user_id: UUID = Depends(get_user_id),
+    _comision_access: None = Depends(require_comision_access),
+) -> EpisodesResumenOut:
+    """Quién, qué y cuándo de cada episodio pedido (HU-068).
+
+    Lo usa la cola de revisión del docente para mostrar alumno, ejercicio y
+    tarea en vez de un UUID. Mismo control de acceso que el resto de la
+    cohorte (`require_comision_access`) y solo devuelve episodios de
+    `comision_id`: un id de otra comisión se ignora (N01).
+    """
+    ids: list[UUID] = []
+    for parte in (p.strip() for p in episode_ids.split(",")):
+        if not parte:
+            continue
+        try:
+            ids.append(UUID(parte))
+        except ValueError:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=f"episode_id invalido: {parte}",
+            ) from None
+    if len(ids) > _MAX_EPISODES_RESUMEN:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"Como mucho {_MAX_EPISODES_RESUMEN} episodios por pedido.",
+        )
+
+    from analytics_service.services.export import _real_data_source_enabled
+
+    if not ids or not _real_data_source_enabled():
+        return EpisodesResumenOut(items=[])
+
+    from platform_ops import RealLongitudinalDataSource, set_tenant_rls
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    ctr_engine = get_ctr_engine()
+    cls_engine = get_classifier_engine()
+    acad_engine = get_academic_engine()
+    async with (
+        async_sessionmaker(ctr_engine, expire_on_commit=False)() as ctr_s,
+        async_sessionmaker(cls_engine, expire_on_commit=False)() as cls_s,
+        async_sessionmaker(acad_engine, expire_on_commit=False)() as acad_s,
+    ):
+        await set_tenant_rls(ctr_s, tenant_id)
+        await set_tenant_rls(acad_s, tenant_id)
+        ds = RealLongitudinalDataSource(ctr_s, cls_s, tenant_id)
+        filas = await ds.resumen_de_episodios(ids, comision_id, acad_s)
+
+    logger.info(
+        "cohort_episodes_resumen tenant_id=%s user_id=%s comision_id=%s n_pedidos=%d n=%d",
+        tenant_id,
+        user_id,
+        comision_id,
+        len(ids),
+        len(filas),
+    )
+    return EpisodesResumenOut(items=[EpisodeResumenOut(**f) for f in filas])
 
 
 # ── Cuartiles agregados de cohorte (ADR-022, privacidad-safe) ─────────

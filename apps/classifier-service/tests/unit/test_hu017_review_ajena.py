@@ -105,6 +105,10 @@ def _sesion(monkeypatch, modulo: Any, resultado: Any = None) -> None:
         def scalar_one_or_none(self) -> Any:
             return resultado
 
+        def all(self) -> list[Any]:
+            # HU-068: la ruta de la cola lee aparte la fecha de cada fila.
+            return []
+
     class _S:
         async def execute(self, *_a: Any, **_k: Any) -> _Res:
             return _Res()

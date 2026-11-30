@@ -380,6 +380,16 @@ export const helpContent: HelpContentMap = {
         <li>
           <strong>Tarjetas por nivel:</strong> tiempo absoluto, porcentaje, y conteo de eventos.
         </li>
+        <li>
+          <strong>Veredicto (vista docente):</strong> un solo bloque arriba con la apropiacion del
+          episodio. Si el juez no pudo decidir y nadie lo reviso, dice "Sin veredicto · pendiente de
+          revision" y no muestra la etiqueta del clasificador por comportamiento como un hecho.
+        </li>
+        <li>
+          <strong>Señales del comportamiento:</strong> el perfil por reglas (ritmo, consultas,
+          ejecuciones) va aparte. Ayuda a acompañar al alumno, pero no es el veredicto: si no
+          coincide con la apropiacion, manda el veredicto.
+        </li>
       </ul>
       <div className="bg-sidebar-bg-edge p-4 rounded-lg mt-4">
         <p className="text-accent-brand font-medium">Como leer la distribucion:</p>
@@ -427,6 +437,11 @@ export const helpContent: HelpContentMap = {
         <li>
           <strong>Sparkline:</strong> trayectoria ordinal del estudiante en cada template ordenada
           por classified_at.
+        </li>
+        <li>
+          <strong>Trabajos del alumno (vista docente):</strong> cada sesion se nombra por su
+          ejercicio; desde la segunda del mismo ejercicio dice "intento 2", "intento 3". Una sesion
+          que el juez no pudo decidir y nadie reviso dice "sin veredicto" en vez de una etiqueta.
         </li>
       </ul>
       <div className="bg-sidebar-bg-edge p-4 rounded-lg mt-4">
@@ -1015,9 +1030,10 @@ export const helpContent: HelpContentMap = {
           queda como la que se cita en la tesis — no queda al lado, como un comentario.
         </li>
         <li>
-          <strong>UUID del episodio:</strong> en fuente monoespaciada porque es un identificador
-          verificable bit a bit. Para ver la traza completa (eventos, transcripción), abrí la vista
-          de niveles N1-N4 del episodio.
+          <strong>Cada fila:</strong> el alumno, el ejercicio (y su TP), la fecha en que se
+          clasificó y el motivo en palabras, sin el código interno del juez. Debajo queda el UUID
+          del episodio, en fuente monoespaciada, como identificador verificable. Para ver la traza
+          completa (eventos, transcripción), abrí "Ver traza".
         </li>
       </ul>
       <div className="bg-sidebar-bg-edge p-4 rounded-lg mt-2">

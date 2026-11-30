@@ -620,80 +620,121 @@ function DocenteAppropriationVerdict({
   // y el eje quedaba invisible — el docente no veia a que grupo pertenecia.
   const ejeLabel = explicacion.sinActividad ? "Sin actividad evaluable" : display.label
 
+  // HU-068 (A2): sin veredicto del juez ni revision, la etiqueta es la del
+  // proxy conductual. El bloque principal no la muestra como un hecho.
+  const sinVeredicto = classification.sin_veredicto === true
+  const perfilVisible = !explicacion.sinActividad
+
+  // HU-068 (A1): UN veredicto arriba (`veredicto-principal`). El perfil por
+  // reglas (subgrupo, dimensiones, accion) va aparte como «Señales del
+  // comportamiento»: describe la actividad, no decide la apropiacion.
   return (
-    <div className={`rounded-xl border px-6 py-4 ${containerCls}`}>
-      <div className="flex flex-wrap items-center gap-3 mb-2">
-        <span className="text-xs uppercase tracking-wider text-muted">Estado del alumno</span>
-        <span
-          className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold ${chipCls}`}
-        >
-          {ejeLabel}
-        </span>
-        {!explicacion.sinActividad && subgrupoChip && (
-          <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-surface border border-border text-ink">
-            {subgrupoChip}
+    <div className="space-y-4">
+      <div
+        data-testid="veredicto-principal"
+        className={`rounded-xl border px-6 py-4 ${
+          sinVeredicto ? "border-border bg-surface-alt" : containerCls
+        }`}
+      >
+        <div className="flex flex-wrap items-center gap-3 mb-2">
+          <span className="text-xs uppercase tracking-wider text-muted">Veredicto</span>
+          <span
+            className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold ${
+              sinVeredicto ? "bg-surface border border-border text-ink" : chipCls
+            }`}
+          >
+            {sinVeredicto ? "Sin veredicto · pendiente de revisión" : ejeLabel}
           </span>
-        )}
-      </div>
-      <p className="text-sm text-ink font-medium">{explicacion.resumen}</p>
-      {explicacion.acciones.length > 0 && (
-        <div className="mt-3">
-          <span className="text-xs font-semibold uppercase tracking-wider text-muted">
-            Para acompañarlo
-          </span>
-          <ul className="mt-1.5 space-y-1">
-            {explicacion.acciones.map((f) => (
-              <li key={f} className="flex gap-2 text-xs text-muted leading-relaxed">
-                <span
-                  aria-hidden="true"
-                  className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-muted"
-                />
-                <span>{f}</span>
-              </li>
-            ))}
-          </ul>
         </div>
-      )}
-      {classification.subgrupo && !explicacion.sinActividad && (
-        <div className="mt-4 pt-3 border-t border-border/60">
-          <div className="flex flex-wrap items-center gap-2 mb-2">
-            <span className="text-xs font-semibold uppercase tracking-wider text-muted">
-              Perfil detallado
+        <p className="text-sm text-ink font-medium">
+          {sinVeredicto
+            ? "El juez no pudo decidir este episodio y todavia no lo reviso un docente. Hasta que se revise en la cola de revision, no hay una etiqueta de apropiacion oficial."
+            : explicacion.sinActividad
+              ? explicacion.resumen
+              : display.headline}
+        </p>
+      </div>
+
+      {(perfilVisible || explicacion.acciones.length > 0) && (
+        <section
+          aria-label="Señales del comportamiento"
+          className="rounded-xl border border-border bg-white px-6 py-4"
+        >
+          <div className="flex flex-wrap items-center gap-3 mb-1">
+            <span className="text-xs uppercase tracking-wider text-muted">
+              Señales del comportamiento
             </span>
-            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-surface border border-border text-ink">
-              {subgrupoLabel}
-            </span>
+            {perfilVisible && subgrupoChip && (
+              <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-surface border border-border text-ink">
+                {subgrupoChip}
+              </span>
+            )}
           </div>
-          <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 max-w-md">
-            {(
-              [
-                ["Autonomia", classification.subgrupo.dimensiones.autonomia],
-                ["Experimentacion", classification.subgrupo.dimensiones.experimentacion],
-                ["Persistencia", classification.subgrupo.dimensiones.persistencia],
-                ["Foco", classification.subgrupo.dimensiones.foco],
-              ] as const
-            ).map(([nombre, val]) => (
-              <div key={nombre} className="flex items-center gap-2">
-                <span className="text-[11px] text-muted min-w-[92px]">{nombre}</span>
-                <div className="flex-1 h-2 bg-border rounded overflow-hidden">
-                  <div
-                    className="h-full bg-accent-brand rounded"
-                    style={{ width: `${Math.round(val * 100)}%` }}
-                  />
-                </div>
-                <span className="text-[11px] text-muted w-9 text-right">
-                  {Math.round(val * 100)}%
+          <p className="text-xs text-muted mb-2">
+            Lectura por reglas de lo que hizo durante la sesion (ritmo, consultas, ejecuciones).
+            Ayuda a acompañarlo; no es el veredicto.
+          </p>
+          {perfilVisible && <p className="text-sm text-ink">{explicacion.resumen}</p>}
+          {explicacion.acciones.length > 0 && (
+            <div className="mt-3">
+              <span className="text-xs font-semibold uppercase tracking-wider text-muted">
+                Para acompañarlo
+              </span>
+              <ul className="mt-1.5 space-y-1">
+                {explicacion.acciones.map((f) => (
+                  <li key={f} className="flex gap-2 text-xs text-muted leading-relaxed">
+                    <span
+                      aria-hidden="true"
+                      className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-muted"
+                    />
+                    <span>{f}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {classification.subgrupo && perfilVisible && (
+            <div className="mt-4 pt-3 border-t border-border/60">
+              <div className="flex flex-wrap items-center gap-2 mb-2">
+                <span className="text-xs font-semibold uppercase tracking-wider text-muted">
+                  Perfil detallado
+                </span>
+                <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-surface border border-border text-ink">
+                  {subgrupoLabel}
                 </span>
               </div>
-            ))}
-          </div>
-          {subgrupoAccion && (
-            <p className="mt-2.5 text-xs text-muted leading-relaxed">
-              <span className="font-medium text-ink">Sugerencia: </span>
-              {subgrupoAccion}
-            </p>
+              <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 max-w-md">
+                {(
+                  [
+                    ["Autonomia", classification.subgrupo.dimensiones.autonomia],
+                    ["Experimentacion", classification.subgrupo.dimensiones.experimentacion],
+                    ["Persistencia", classification.subgrupo.dimensiones.persistencia],
+                    ["Foco", classification.subgrupo.dimensiones.foco],
+                  ] as const
+                ).map(([nombre, val]) => (
+                  <div key={nombre} className="flex items-center gap-2">
+                    <span className="text-[11px] text-muted min-w-[92px]">{nombre}</span>
+                    <div className="flex-1 h-2 bg-border rounded overflow-hidden">
+                      <div
+                        className="h-full bg-accent-brand rounded"
+                        style={{ width: `${Math.round(val * 100)}%` }}
+                      />
+                    </div>
+                    <span className="text-[11px] text-muted w-9 text-right">
+                      {Math.round(val * 100)}%
+                    </span>
+                  </div>
+                ))}
+              </div>
+              {subgrupoAccion && (
+                <p className="mt-2.5 text-xs text-muted leading-relaxed">
+                  <span className="font-medium text-ink">Sugerencia: </span>
+                  {subgrupoAccion}
+                </p>
+              )}
+            </div>
           )}
-        </div>
+        </section>
       )}
     </div>
   )
