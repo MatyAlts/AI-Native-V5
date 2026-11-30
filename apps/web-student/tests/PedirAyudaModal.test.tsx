@@ -81,9 +81,18 @@ afterEach(() => {
 })
 
 describe("PedirAyudaModal", () => {
-  it("aclara que el pedido va al docente y no al tutor", () => {
+  it("aclara que el pedido le llega al docente (HU-062 C01)", () => {
     montar()
-    expect(screen.getByText(/no al tutor/i)).toBeTruthy()
+    const aviso = screen.getByText(/^Esto le llega a tu docente/)
+    expect(aviso.textContent?.replace(/\s+/g, " ").trim()).toBe(
+      "Esto le llega a tu docente. No es una pista: el tutor sigue siendo tu ayuda para resolver el ejercicio.",
+    )
+  })
+
+  it("el modal no dice «no al tutor» en ninguna parte (HU-062 N01)", () => {
+    montar()
+    const modal = screen.getByTestId("pedir-ayuda-modal")
+    expect(modal.textContent ?? "").not.toMatch(/no al tutor/i)
   })
 
   it("Enviar esta deshabilitado sin categoria y se habilita al elegirla", () => {
