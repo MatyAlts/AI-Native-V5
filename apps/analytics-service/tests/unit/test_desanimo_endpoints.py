@@ -155,3 +155,55 @@ def test_solo_la_vista_del_docente_pide_el_desanimo(modo_real, monkeypatch) -> N
         )
         assert r.status_code == 200, r.text
     assert _DataSourceFalso.llamadas == [True, False]
+
+
+# ── Solo el staff de la comisión ve las citas (fix HU-072) ─────────────
+
+
+def _membresia(monkeypatch, miembros: set[str]) -> list[tuple[str, str]]:
+    """Reemplaza `assert_comision_member` por una membresía en memoria."""
+    from fastapi import HTTPException
+
+    pedidos: list[tuple[str, str]] = []
+
+    async def _assert(user_id, comision_id, tenant_id) -> None:
+        pedidos.append((str(user_id), str(comision_id)))
+        if str(user_id) not in miembros:
+            raise HTTPException(status_code=403, detail="sin acceso")
+
+    monkeypatch.setattr(rutas, "assert_comision_member", _assert)
+    return pedidos
+
+
+async def test_sin_acceso_a_la_comision_la_distribucion_no_trae_citas(
+    modo_real, monkeypatch
+) -> None:
+    _membresia(monkeypatch, miembros=set())
+    ep = await _sembrar(modo_real, ["mejor dejo la carrera"])
+    data = _n_level(ep)
+    assert data["desanimo"] == []
+    # El resto de la respuesta queda como siempre.
+    assert data["languages_present"] == ["pseint"]
+    assert data["total_events_per_level"]
+
+
+async def test_con_acceso_a_la_comision_la_distribucion_trae_citas(modo_real, monkeypatch) -> None:
+    pedidos = _membresia(monkeypatch, miembros={USER})
+    ep = await _sembrar(modo_real, ["mejor dejo la carrera"])
+    assert _n_level(ep)["desanimo"] == ["mejor dejo la carrera"]
+    # Se pregunta por la comisión del episodio, no por otra.
+    assert len(pedidos) == 1 and pedidos[0][0] == USER
+
+
+def test_sin_acceso_a_la_comision_la_lista_no_pide_citas(modo_real, monkeypatch) -> None:
+    _membresia(monkeypatch, miembros=set())
+    monkeypatch.setattr(platform_ops, "RealLongitudinalDataSource", _DataSourceFalso)
+    _DataSourceFalso.llamadas = []
+    with TestClient(app) as c:
+        r = c.get(
+            f"/api/v1/analytics/student/{USER}/episodes",
+            params={"comision_id": str(uuid4())},
+            headers=HEADERS,
+        )
+    assert r.status_code == 200, r.text
+    assert _DataSourceFalso.llamadas == [False]

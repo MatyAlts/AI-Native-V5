@@ -98,6 +98,23 @@ async def assert_comision_member(user_id: UUID, comision_id: UUID, tenant_id: UU
         )
 
 
+async def _tiene_acceso_a_comision(user_id: UUID, comision_id: UUID, tenant_id: UUID) -> bool:
+    """HU-072: True si el caller pasa `assert_comision_member` (membresía de staff).
+
+    Para datos que solo ve el docente de la comisión (las citas de desánimo)
+    dentro de respuestas que hoy no exigen ese control: en vez de 403, el
+    llamador decide no llenarlos. Con Clerk todo usuario trae `docente`, así
+    que el rol no alcanza: decide la membresía en `usuarios_comision`.
+    """
+    try:
+        await assert_comision_member(user_id, comision_id, tenant_id)
+    except HTTPException as e:
+        if e.status_code == status.HTTP_403_FORBIDDEN:
+            return False
+        raise
+    return True
+
+
 async def require_comision_access(
     comision_id: UUID,
     x_user_id: str | None = Header(default=None),
@@ -1051,7 +1068,9 @@ async def get_n_level_distribution(
         return NLevelDistributionOut(episode_id=str(episode_id), languages_present=[], **empty)
 
     distribution = n_level_distribution(events)
-    # HU-072: sobre los mismos eventos ya leídos, sin consulta extra.
+    # HU-072: sobre los mismos eventos ya leídos. Las citas son de un alumno:
+    # solo salen si el caller es staff de la comisión del episodio (este
+    # endpoint no exige ese control para el resto de la respuesta).
     desanimo = senales_de_desanimo(
         [
             ev["payload"]["content"]
@@ -1060,6 +1079,22 @@ async def get_n_level_distribution(
             and isinstance((ev["payload"] or {}).get("content"), str)
         ]
     )
+    if desanimo:
+        from ctr_service.models import Episode
+
+        async with ctr_maker() as ctr_s:
+            await set_tenant_rls(ctr_s, tenant_id)
+            comision_id = (
+                await ctr_s.execute(
+                    select(Episode.comision_id)
+                    .where(Episode.id == episode_id)
+                    .where(Episode.tenant_id == tenant_id)
+                )
+            ).scalar_one_or_none()
+        if comision_id is None or not await _tiene_acceso_a_comision(
+            user_id, comision_id, tenant_id
+        ):
+            desanimo = []
     logger.info(
         "n_level_distribution_computed tenant_id=%s user_id=%s episode_id=%s "
         "n_events=%d labeler_version=%s",
@@ -1435,6 +1470,11 @@ async def get_student_episodes(
     from platform_ops import RealLongitudinalDataSource, set_tenant_rls
     from sqlalchemy.ext.asyncio import async_sessionmaker
 
+    # HU-072: las citas de desánimo solo para el staff de la comisión. El
+    # guard del endpoint deja pasar al alumno que pide su propio progreso sin
+    # mirar la comisión; las citas no.
+    con_desanimo = await _tiene_acceso_a_comision(user_id, comision_id, tenant_id)
+
     ctr_engine = get_ctr_engine()
     cls_engine = get_classifier_engine()
     acad_engine = get_academic_engine()
@@ -1451,7 +1491,7 @@ async def get_student_episodes(
             student_pseudonym=student_pseudonym,
             comision_id=comision_id,
             academic_session=acad_s,
-            con_desanimo=True,
+            con_desanimo=con_desanimo,
         )
 
     logger.info(
