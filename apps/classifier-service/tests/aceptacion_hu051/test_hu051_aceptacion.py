@@ -477,8 +477,23 @@ def test_n01_no_toca_ctr_ni_tutor() -> None:
     raiz = Path(__file__).resolve()
     while not (raiz / ".git").exists() and raiz != raiz.parent:
         raiz = raiz.parent
+    # HU-066 (30/11, orquestador): al traer `main` a la rama, comparar contra
+    # `BASE_SHA` fijo marca como «tocados» los cambios de tutor que llegaron
+    # de main (HU-054/059/060). Lo que mide N01 es lo que aporta ESTA rama:
+    # se compara contra el merge-base con `origin/main` si existe, y si no,
+    # contra `BASE_SHA` como antes.
+    base = BASE_SHA
+    mb = subprocess.run(
+        ["git", "merge-base", "HEAD", "origin/main"],
+        cwd=raiz,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if mb.returncode == 0 and mb.stdout.strip():
+        base = mb.stdout.strip()
     r = subprocess.run(  # noqa: S603
-        ["git", "diff", "--name-only", BASE_SHA, "--", "apps/ctr-service", "apps/tutor-service"],
+        ["git", "diff", "--name-only", base, "--", "apps/ctr-service", "apps/tutor-service"],
         cwd=raiz,
         capture_output=True,
         text=True,
