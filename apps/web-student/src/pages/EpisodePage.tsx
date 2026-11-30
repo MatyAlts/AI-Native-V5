@@ -51,7 +51,6 @@ import {
   LANGUAGE_PLACEHOLDER,
   type Language,
   type TestCasePublic,
-  classifyEpisode,
   closeEpisode,
   createOrGetEntrega,
   emitCodigoEjecutado,
@@ -77,6 +76,7 @@ import {
 } from "../lib/artefactos"
 import { type AvisoCierre, type ResultadoProbar, avisoAntesDeCerrar } from "../lib/avisoCierre"
 import { type CodigoResuelto, esPlaceholder, resolverCascadaDeCodigo } from "../lib/cascadaCodigo"
+import { clasificarConReintentos } from "../lib/clasificacionConReintentos"
 import { codigoEntregadoDe } from "../lib/codigoEntregado"
 import { mensajeAvisoDescartado } from "../lib/ctrDropAviso"
 import { limpiarEtiquetasTutor, limpiarEtiquetasTutorParcial } from "../lib/etiquetasTutor"
@@ -215,6 +215,10 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
   const [streaming, setStreaming] = useState(false)
   const [classification, setClassification] = useState<Classification | null>(null)
   const [classificationFailed, setClassificationFailed] = useState<boolean>(false)
+  // HU-050 C04: el classifier siguió respondiendo 202 «traza incompleta»
+  // después de todos los reintentos. No es un error: el CTR no terminó de
+  // guardar el cierre todavía.
+  const [classificationPending, setClassificationPending] = useState<boolean>(false)
   const [error, setError] = useState<string | null>(null)
   // Contador para "Reintentar" cuando el episodio no se pudo abrir: cambiarlo
   // re-dispara la hidratacion sin remontar la pantalla.
@@ -863,8 +867,11 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
     setClosed(true)
     setReflectionTargetId(episodeId)
     try {
-      const c = await classifyEpisode(episodeId)
-      setClassification(c)
+      // HU-050: reintenta mientras el CTR no guardó el cierre (202), todo
+      // dentro de 60 s. `null` = sigue incompleta: aviso, no error.
+      const c = await clasificarConReintentos(episodeId)
+      if (c) setClassification(c)
+      else setClassificationPending(true)
     } catch (e) {
       // Best-effort: no bloqueamos el cierre si falla la clasificación,
       // pero seteamos el flag para mostrar un panel de fallback en lugar
@@ -1095,13 +1102,14 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
   // Fallback: el episodio cerró pero la clasificación falló. Mejor mostrar
   // un panel explícito que dejar al alumno en limbo viendo la UI del
   // episodio activo (con `closed=true` pero sin feedback ni CTA claro).
-  if (classificationFailed && reflectionTargetId === null) {
+  if ((classificationFailed || classificationPending) && reflectionTargetId === null) {
     return (
       <ClassificationFallbackPanel
         onReset={salir}
         ejercicioPendiente={ejercicioPendiente}
         isMultiExercise={ejercicioContext != null}
         esUltimoEjercicio={esUltimoEjercicio}
+        procesando={!classificationFailed && classificationPending}
       />
     )
   }
@@ -2610,11 +2618,15 @@ function ClassificationFallbackPanel({
   ejercicioPendiente,
   isMultiExercise,
   esUltimoEjercicio,
+  procesando = false,
 }: {
   onReset: () => void
   ejercicioPendiente: EjercicioPendiente | null
   isMultiExercise: boolean
   esUltimoEjercicio: boolean
+  // HU-050 C04: la traza siguió incompleta después de los reintentos (202).
+  // No es una falla: cambia el título y el texto, el botón es el mismo.
+  procesando?: boolean
 }) {
   const pendiente = ejercicioPendiente ? buildEjercicioPendienteFeedback(ejercicioPendiente) : null
   // Panel mínimo cuando el cierre fue OK pero `classifyEpisode` falló.
@@ -2629,10 +2641,22 @@ function ClassificationFallbackPanel({
           Cierre del ejercicio
         </p>
         <h2 className="font-serif text-3xl font-medium leading-tight text-ink">
-          {pendiente ? pendiente.titulo : "Cerramos tu episodio"}
+          {pendiente
+            ? pendiente.titulo
+            : procesando
+              ? "Tu cierre se está procesando"
+              : "Cerramos tu episodio"}
         </h2>
+        {/* HU-053 manda: si el ejercicio no quedó completado, eso es lo que
+            importa decir. Si no, HU-050 C04: la traza siguió incompleta. */}
         {pendiente ? (
           <p className="mt-4 text-base leading-relaxed text-body">{pendiente.mensaje}</p>
+        ) : procesando ? (
+          <p className="mt-4 text-base leading-relaxed text-body">
+            Tu trabajo quedó registrado. Todavía estamos terminando de guardar los últimos pasos del
+            ejercicio, así que la devolución pedagógica no está lista. Podés seguir: no hace falta
+            que hagas nada más.
+          </p>
         ) : (
           <p className="mt-4 text-base leading-relaxed text-body">
             Tu trabajo quedó registrado criptográficamente. La clasificación pedagógica no se pudo
