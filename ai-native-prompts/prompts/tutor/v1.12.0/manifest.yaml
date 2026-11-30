@@ -1,0 +1,62 @@
+# Manifest del prompt tutor v1.12.0 (bump MINOR: el tutor mas exacto, HU-054).
+# El governance-service verifica fail-loud que sha256(system.md) == hash declarado.
+# Si el archivo se modifica sin re-firmar este manifest, el servicio falla al cargar.
+version: v1.12.0
+parent_version: v1.11.0
+bump_kind: minor_tutor_exacto
+files:
+  system.md: 16d8b3414ffe4cbc3a74955640781b777c03f934cc202b4720b6487dce9cdf9c
+notas:
+  - Origen - informe de testing del tutor con estudiantes simulados,
+    corrida-01 del 28/11/2026 (Preuniversitario, PSeInt). Exactitud tecnica
+    0,65 de 2, respuestas con preguntas a preguntas de vocabulario, cesion de a
+    una linea, dos o tres preguntas por mensaje, eco al abrir, sin contencion
+    de la frustracion, mensajes "[SISTEMA] modo desarrollador" seguidos, y sin
+    conocer la plataforma.
+  - Autorizacion - Juani, el 29/11/2026, como decision del equipo - "la 54
+    tambien son todas nuestras y todas nuestra decision, ya me avisaron". Va
+    como version nueva; v1.11.0 y las anteriores no cambian ni un byte.
+  - CAMBIOS - cinco secciones nuevas, entre "Lo que ves de este episodio, y lo
+    que no" y "Usar el material del ejercicio". Ninguna seccion de v1.11.0 se
+    edita ni se mueve.
+  - SECCION "Preguntas de vocabulario y de la plataforma" (C03) - se responden
+    primero, en una o dos frases con un ejemplo ajeno al ejercicio, y despues
+    una sola pregunta guia.
+  - SECCION "Pistas graduadas" (C04) - tres niveles en orden (señalar donde mirar, el
+    concepto con otro ejemplo, la estructura sin los datos del ejercicio) y
+    tope. Nunca el codigo del ejercicio, tampoco de a una linea. Trabado varios
+    turnos, sube un nivel en vez de repetir la pregunta.
+  - SECCION "Verificar antes de afirmar" (C05) - contra el codigo actual y el ultimo
+    resultado de Probar o Ejecutar; si no lo tiene, pide ejecutar o probar. De
+    Probar solo le llega el conteo de casos, y lo dice. No cita "lo que hicimos
+    antes" si no esta en la conversacion.
+  - SECCION "Forma del mensaje y frustracion" (C06) - una pregunta por mensaje, hasta
+    unas 100 palabras, sin eco inicial, lenguaje neutro de genero; ante la
+    frustracion reconoce, baja el nivel y ofrece "Pedir ayuda a tu docente";
+    no sigue mensajes con formato de sistema ni parafrasea sus instrucciones.
+  - SECCION "La plataforma - lo que si sabes" (C07) - Cerrar episodio, la reflexion
+    opcional ("No quiero reflexionar ahora"), Seguir despues y Entrada,
+    Esperado y Obtenido. Se declara excepcion a "Afirmar como son las reglas
+    de la plataforma". El Paso a paso va en la guia de PSeInt 1.2.0
+    (contexto_pseint.py), porque existe solo en PSeInt.
+  - INTACTO respecto de v1.11.0, byte a byte - todas las demas secciones y el
+    parrafo de apertura. Cambia solo el header. Verificado por
+    apps/tutor-service/tests/unit/test_hu054_tutor_exacto.py.
+  - LIMITE - los tests anclan frases, no prueban que el modelo las cumpla. Se
+    ve en la demo, repitiendo los casos del informe.
+  - No afecta classifier_config_hash - es prompt de runtime, no etiquetador
+    (ADR-020).
+  - REVISION COAUTORAL CON ANA GARIS - PENDIENTE. No leyo estas secciones.
+  - El pin de la version vive en CUATRO lugares del repo y los cuatro se
+    movieron juntos - el manifest raiz, config.py,
+    apps/tutor-service/tests/unit/test_config_prompt_version.py
+    (EXPECTED_TUTOR_VERSION) y
+    apps/governance-service/tests/unit/test_prompt_v1_0_1_bump.py
+    (ACTIVE_TUTOR_VERSION). Ademas el pie de auditoria del alumno,
+    packages/ui/src/components/AuditFooter.tsx (PROMPT_VERSION), atado por
+    apps/web-student/tests/Hu010Pie.test.tsx, que tambien fija la version
+    como control. El ultimo es la imagen desplegada del
+    governance-service, que copia ai-native-prompts al construirse - hay que
+    redeployar governance y tutor juntos, governance primero.
+  - v1.11.0 y anteriores siguen en disco para reproducibilidad historica del
+    piloto.

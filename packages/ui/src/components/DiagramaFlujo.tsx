@@ -18,6 +18,7 @@ import {
   type AristaDiagrama,
   type Diagrama,
   type NodoDiagrama,
+  PERFIL_PLATAFORMA,
   type PuntoDiagrama,
   type TipoNodo,
   construirDiagramas,
@@ -50,7 +51,8 @@ const ACENTO_SUAVE = "var(--color-accent-brand-soft)"
 const FLECHA = "var(--color-muted)"
 
 export function DiagramaFlujo({ fuente, className }: DiagramaFlujoProps) {
-  const resultado = useMemo(() => construirDiagramas(fuente), [fuente])
+  // El perfil de la plataforma (HU-059 + HU-061): `x = 5` es una asignación.
+  const resultado = useMemo(() => construirDiagramas(fuente, PERFIL_PLATAFORMA), [fuente])
   if (!resultado.ok) {
     return (
       <div

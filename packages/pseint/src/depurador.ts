@@ -24,6 +24,7 @@ import {
   resultadoDeExcepcion,
 } from "./interprete"
 import { parsear } from "./parser"
+import { PERFIL_OFICIAL } from "./perfil"
 
 export interface VariableVisible {
   nombre: string
@@ -72,11 +73,13 @@ export type ResultadoDepurador =
   | { ok: false; error: ErrorPseint }
 
 /**
- * Prepara la ejecución paso a paso. `leer`, `escribir` y `maxPasos` funcionan
- * igual que en `ejecutar`. Con un error de sintaxis no se crea el depurador.
+ * Prepara la ejecución paso a paso. `leer`, `escribir`, `maxPasos` y `perfil`
+ * funcionan igual que en `ejecutar`. Con un error de sintaxis no se crea el
+ * depurador.
  */
 export function crearDepurador(fuente: string, opciones: OpcionesEjecucion): ResultadoDepurador {
-  const { programa, error } = parsear(fuente)
+  const perfil = opciones.perfil ?? PERFIL_OFICIAL
+  const { programa, error } = parsear(fuente, perfil)
   if (!programa) return { ok: false, error: { linea: error!.linea, mensaje: error!.mensaje } }
 
   const maxPasos = opciones.maxPasos ?? MAX_PASOS_POR_DEFECTO
@@ -90,6 +93,7 @@ export function crearDepurador(fuente: string, opciones: OpcionesEjecucion): Res
     maxPasos,
   )
   interprete.depurando = true
+  interprete.forzarDefinir = perfil.forzarDefinir
   const gen = interprete.principal()
   const filas: FilaPrueba[] = []
   let resultado: ResultadoEjecucion | null = null

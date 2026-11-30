@@ -8,7 +8,8 @@
  *      una fila por paso.
  * C09  `Leer` pide el dato en su paso, con el mismo diálogo que Ejecutar.
  * C10  Al terminar, la salida queda en la consola.
- * N02  Python y Java no tienen paso a paso.
+ * N02  Python y Java no tienen paso a paso. (HU-056, 29/11/2026: Python sí
+ *      lo tiene ahora; queda Java.)
  * N03  El paso a paso no emite codigo_ejecutado ni tests (decisión: no se
  *      mezcla con los datos del estudio hasta que Alberto decida medirlo).
  * N04  Editar el código durante el paso a paso lo detiene (no se sigue con un
@@ -143,13 +144,9 @@ describe("C09 Leer en el paso a paso", () => {
 })
 
 describe("N02/N03/N04", () => {
-  it("Python y Java no tienen paso a paso", async () => {
-    render(<CodeEditor initialCode="print(1)" language="python" />)
-    await esperarEditor()
-    expect(boton(/^Paso a paso/)).toBeNull()
-  })
-
-  it("Java tampoco", async () => {
+  // HU-056 (29/11/2026): Python ahora SÍ tiene paso a paso, a propósito; lo
+  // cubre hu056PasoAPasoPython.test.tsx. Acá queda solo Java.
+  it("Java no tiene paso a paso", async () => {
     render(<CodeEditor initialCode="class Main {}" language="java" ejercicioId="ej-1" />)
     await esperarEditor()
     expect(boton(/^Paso a paso/)).toBeNull()
