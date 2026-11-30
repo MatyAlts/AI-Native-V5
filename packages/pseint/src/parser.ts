@@ -9,6 +9,7 @@
  */
 
 import { type Token, analizar } from "./lexer"
+import { PERFIL_OFICIAL, type PerfilPseint } from "./perfil"
 
 export type Tipo = "entero" | "real" | "caracter" | "logico"
 
@@ -227,7 +228,15 @@ class Parser {
   /** Cada identificador usado como variable o llamada, en orden de aparición. */
   usos: Uso[] = []
 
-  constructor(private toks: Token[]) {}
+  constructor(
+    private toks: Token[],
+    private perfil: PerfilPseint,
+  ) {}
+
+  /** `=` como operador de asignación (solo con `igualAsigna`). */
+  private esAsignacion(): boolean {
+    return this.es("<-") || this.es(":=") || (this.perfil.igualAsigna && this.es("="))
+  }
 
   private get act(): Token {
     return this.toks[this.i]!
@@ -525,12 +534,14 @@ class Parser {
       throw new ErrorSintaxis(linea, "Instrucción no válida.")
     }
     const s = this.sig()
-    if (s.t === "op" && (s.v === "<-" || s.v === ":=" || s.v === "[")) {
+    const igualAsigna = this.perfil.igualAsigna
+    if (
+      s.t === "op" &&
+      (s.v === "<-" || s.v === ":=" || s.v === "[" || (igualAsigna && s.v === "="))
+    ) {
       const destino = this.destino("la asignación")
-      if (this.es("=") || this.es("==")) {
-        throw new ErrorSintaxis(linea, "Para asignar un valor se usa <-, no =. Por ejemplo: x <- 3")
-      }
-      if (!this.es("<-") && !this.es(":=")) {
+      if (!this.esAsignacion()) {
+        if (this.es("=") || this.es("==")) throw new ErrorSintaxis(linea, this.mensajeIgual())
         throw new ErrorSintaxis(linea, "Instrucción no válida: falta <- para asignar.")
       }
       this.avanzar()
@@ -539,7 +550,7 @@ class Parser {
       return { k: "asignar", destino, e, linea }
     }
     if (s.t === "op" && (s.v === "=" || s.v === "==")) {
-      throw new ErrorSintaxis(linea, "Para asignar un valor se usa <-, no =. Por ejemplo: x <- 3")
+      throw new ErrorSintaxis(linea, this.mensajeIgual())
     }
     if (s.t === "nl" || s.t === "eof" || (s.t === "op" && (s.v === "(" || s.v === ";"))) {
       this.avanzar()
@@ -553,6 +564,14 @@ class Parser {
       return { k: "llamada", nombre: t.v, clave: t.k, args, linea }
     }
     throw new ErrorSintaxis(linea, "Instrucción no válida.")
+  }
+
+  /** Una instrucción `x = 3` (perfil oficial) o `x == 3` (cualquier perfil). */
+  private mensajeIgual(): string {
+    if (this.perfil.igualAsigna) {
+      return "Instrucción no válida: == compara, no asigna. Para asignar un valor se usa <- o =. Por ejemplo: x <- 3"
+    }
+    return "Para asignar un valor se usa <-, no =. Por ejemplo: x <- 3"
   }
 
   private definir(): Instr {
@@ -707,7 +726,7 @@ class Parser {
     const linea = this.avanzar().linea
     const id = this.identificador("la variable del Para")
     this.usarVariable(id.nombre, id.clave, id.linea)
-    if (!this.es("<-") && !this.es(":=")) {
+    if (!this.esAsignacion()) {
       throw new ErrorSintaxis(linea, `Falta <- para darle el valor inicial a ${id.nombre}.`)
     }
     this.avanzar()
@@ -990,8 +1009,8 @@ export interface ResultadoParseo {
   error: ErrorSintaxis | null
 }
 
-export function parsear(fuente: string): ResultadoParseo {
-  const parser = new Parser(analizar(fuente))
+export function parsear(fuente: string, perfil: PerfilPseint = PERFIL_OFICIAL): ResultadoParseo {
+  const parser = new Parser(analizar(fuente), perfil)
   let programa: Programa | null = null
   let error: ErrorSintaxis | null = null
   try {

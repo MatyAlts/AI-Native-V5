@@ -13,6 +13,7 @@
  */
 import type { ErrorPseint } from "./index"
 import { type Expr, type Funcion, type Instr, parsear } from "./parser"
+import { PERFIL_OFICIAL, type PerfilPseint } from "./perfil"
 
 /**
  * Formas, con la convención de PSeInt:
@@ -718,10 +719,15 @@ function cabeceraDeFuncion(f: Funcion, lineas: string[]): { inicio: string; fin:
 /**
  * Arma un diagrama por algoritmo: primero el `Algoritmo`/`Proceso` principal
  * y después cada `Funcion`/`SubProceso` en el orden del fuente. Con un error
- * de sintaxis no dibuja nada y devuelve el error (línea y mensaje).
+ * de sintaxis no dibuja nada y devuelve el error (línea y mensaje). El
+ * `perfil` decide qué es sintaxis válida (con `igualAsigna`, `x = 5` es una
+ * asignación); por defecto, el oficial.
  */
-export function construirDiagramas(fuente: string): ResultadoDiagrama {
-  const { programa, error } = parsear(fuente)
+export function construirDiagramas(
+  fuente: string,
+  perfil: PerfilPseint = PERFIL_OFICIAL,
+): ResultadoDiagrama {
+  const { programa, error } = parsear(fuente, perfil)
   if (!programa) {
     return {
       ok: false,
