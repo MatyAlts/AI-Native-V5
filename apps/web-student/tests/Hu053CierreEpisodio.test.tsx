@@ -12,11 +12,11 @@
  *      «Todavía no pasan todas las pruebas» (o «Todavía no probaste tu
  *      código») con dos opciones: volver al ejercicio, o cerrar igual.
  *        - Volver al ejercicio: el episodio NO se cierra.
- *        - Cerrar igual: el episodio se cierra, pero el ejercicio NO queda
- *          completado en la entrega (ningún PATCH con `completado: true`,
- *          tampoco desde la reflexión ni desde la pantalla de cierre; por eso
- *          el siguiente sigue bloqueado) y NO aparece «Resolviste el
- *          ejercicio».
+ *        - Cerrar igual: el episodio se cierra y NO aparece «Resolviste el
+ *          ejercicio». (Opción B original: el ejercicio quedaba pendiente.
+ *          Reemplazada por la HU-063, decisión P1 = C del 30/11/2026: ahora
+ *          queda completado con el conteo de pruebas; ver
+ *          Hu063CerrarRojoCompleta.test.tsx.)
  *      Si el último Probar pasó todo, el cierre es como hoy: sin advertencia
  *      y el ejercicio queda completado. Un ejercicio sin pruebas públicas
  *      cierra como hoy.
