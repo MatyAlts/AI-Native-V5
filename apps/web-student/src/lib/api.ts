@@ -1490,12 +1490,24 @@ export async function listMisEntregas(
  * (mas robusto que orden ante reordenamientos futuros). El `orden` en el
  * path param queda por compat con el shape del endpoint.
  */
+/**
+ * HU-063: cuántas pruebas públicas pasaron en el último «Probar» antes de
+ * cerrar. Cerrar con pruebas en rojo completa el ejercicio igual; el conteo es
+ * lo que le deja ver al docente que no estaba resuelto. Sin Probar no hay
+ * conteo (va `null`).
+ */
+export interface ConteoPruebasAlCerrar {
+  pasadas: number
+  total: number
+}
+
 export async function markEjercicioCompleted(
   entregaId: string,
   orden: number,
   episodeId: string,
   ejercicioId: string,
   getToken?: TokenGetter,
+  pruebas?: ConteoPruebasAlCerrar | null,
 ): Promise<Entrega> {
   const r = await fetch(`/api/v1/entregas/${entregaId}/ejercicio/${orden}`, {
     method: "PATCH",
@@ -1504,6 +1516,8 @@ export async function markEjercicioCompleted(
       completado: true,
       episode_id: episodeId,
       ejercicio_id: ejercicioId,
+      pruebas_pasadas: pruebas?.pasadas ?? null,
+      pruebas_total: pruebas?.total ?? null,
     }),
   })
   if (!r.ok) throw new Error(`mark ejercicio completed failed: ${r.status}`)

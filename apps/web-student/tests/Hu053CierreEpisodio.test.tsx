@@ -337,7 +337,10 @@ describe("HU-053 C02 · cerrar con pruebas en rojo avisa antes", () => {
     expect(window.sessionStorage.getItem("active-episode-id")).toBe(EP)
   })
 
-  it("«Cerrar igual»: cierra el episodio pero el ejercicio NO queda completado ni dice «Resolviste»", async () => {
+  // HU-063 (decisión C de Juani, 30/11/2026) reemplazó la opción B: «Cerrar
+  // igual» ahora SÍ completa el ejercicio (una vez). Lo que se mantiene es que
+  // no dice «Resolviste el ejercicio».
+  it("«Cerrar igual»: cierra el episodio, completa el ejercicio una vez y no dice «Resolviste» (HU-063)", async () => {
     const { llamadas, vista } = montar({ appropriation: "apropiacion_superficial" })
     await escribir("print(int(input()) + int(input()))")
     await probar(UNO_FALLA)
@@ -355,10 +358,11 @@ describe("HU-053 C02 · cerrar con pruebas en rojo avisa antes", () => {
     await act(async () => {
       fireEvent.click(volver)
     })
-    expect(completados(llamadas)).toHaveLength(0)
+    expect(completados(llamadas)).toHaveLength(1)
   })
 
-  it("«Cerrar igual» sin haber probado nunca: tampoco queda completado", async () => {
+  // HU-063 (decisión C): sin haber probado, «Cerrar igual» también completa.
+  it("«Cerrar igual» sin haber probado nunca: también queda completado, una vez (HU-063)", async () => {
     const { llamadas, vista } = montar()
     await escribir("print(int(input()) + int(input()))")
     await tocarCerrar(vista)
@@ -375,7 +379,7 @@ describe("HU-053 C02 · cerrar con pruebas en rojo avisa antes", () => {
     await act(async () => {
       fireEvent.click(volver)
     })
-    expect(completados(llamadas)).toHaveLength(0)
+    expect(completados(llamadas)).toHaveLength(1)
   })
 
   it("último Probar pasó todo: cierra sin advertencia y el ejercicio queda completado", async () => {
