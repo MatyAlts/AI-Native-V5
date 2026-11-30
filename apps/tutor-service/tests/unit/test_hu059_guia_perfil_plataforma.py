@@ -38,7 +38,10 @@ def _guia() -> str:
 
 
 def test_c06_la_version_de_la_guia_sube_a_1_3_0() -> None:
-    assert modulo_guia.CONTEXTO_PSEINT_VERSION == "1.3.0"
+    # HU-064 (30/11/2026): la guía sigue subiendo (1.4.0, `=` no se corrige).
+    # Acá se exige que no baje de 1.3.0.
+    version = tuple(int(n) for n in modulo_guia.CONTEXTO_PSEINT_VERSION.split("."))
+    assert version >= (1, 3, 0)
 
 
 def test_c06_dice_que_hay_que_declarar_con_definir() -> None:

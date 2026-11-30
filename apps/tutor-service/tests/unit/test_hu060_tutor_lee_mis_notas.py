@@ -460,7 +460,11 @@ HUELLA_PROMPTS_TUTOR = "4d01ef255d89e98b00108fdce610b3d555db3422e49be9ce9b9c75d2
 def _huella(raiz: Path) -> str:
     h = hashlib.sha256()
     for f in sorted(raiz.rglob("*")):
-        if f.is_file():
+        # HU-064 (30/11/2026): la huella cubre las versiones que existían en
+        # esta historia (hasta v1.12.0). Una versión NUEVA (v1.12.1) no es una
+        # edición de las existentes. Mismo criterio que HU-030 N04.
+        version = tuple(int(n) for n in f.relative_to(raiz).parts[0].lstrip("v").split("."))
+        if f.is_file() and version <= (1, 12, 0):
             h.update(str(f.relative_to(raiz)).encode())
             h.update(f.read_bytes())
     return h.hexdigest()
@@ -469,9 +473,12 @@ def _huella(raiz: Path) -> str:
 def test_n01_el_prompt_v1_12_0_sigue_activo_y_sin_cambios() -> None:
     from tutor_service.config import Settings
 
-    assert Settings().default_prompt_version == "v1.12.0"
+    # HU-064 (30/11/2026) activó v1.12.1, que hereda v1.12.0 intacta: acá se
+    # exige v1.12.0 o posterior, la misma en config y manifest raíz.
+    activa = Settings().default_prompt_version
+    assert tuple(int(n) for n in activa.lstrip("v").split(".")) >= (1, 12, 0)
     raiz = yaml.safe_load((RAIZ / "ai-native-prompts/manifest.yaml").read_text())
-    assert raiz["active"]["default"]["tutor"] == "v1.12.0"
+    assert raiz["active"]["default"]["tutor"] == activa
     sha = hashlib.sha256((PROMPTS / "v1.12.0" / "system.md").read_bytes()).hexdigest()
     assert sha == SHA_V1_12_0
 
