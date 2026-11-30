@@ -24,8 +24,15 @@ def _tp(language: str, tipo: str) -> dict:
         "enunciado": "Resolve los ejercicios.",
         "language": language,
         "test_cases": [
-            {"id": "c1", "name": "caso", "type": tipo, "code": "3", "expected": "6",
-             "is_public": True, "weight": 1.0}
+            {
+                "id": "c1",
+                "name": "caso",
+                "type": tipo,
+                "code": "3",
+                "expected": "6",
+                "is_public": True,
+                "weight": 1.0,
+            }
         ],
     }
 
