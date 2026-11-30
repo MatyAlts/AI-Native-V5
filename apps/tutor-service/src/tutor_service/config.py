@@ -109,8 +109,12 @@ class Settings(BaseSettings):
     # (vocabulario primero, pistas graduadas con tope, verificar antes de
     # afirmar, forma del mensaje y frustracion, y lo que si sabe de la
     # plataforma). Revision de Ana Garis pendiente.
+    # v1.12.1 (2026-11-30, HU-064, corrida 02 de testing): seis secciones
+    # nuevas (= tambien asigna, codigo de otro lenguaje, preguntas fuera del
+    # ejercicio, vocabulario aunque venga con saludo, contencion y no dictar la
+    # linea). Revision de Ana Garis pendiente.
     default_prompt_name: str = "tutor"
-    default_prompt_version: str = "v1.12.0"
+    default_prompt_version: str = "v1.12.1"
     # Cambiado 2026-05-19: default a gpt-4o-mini para usar copilot-api proxy
     # (Mistral free tier saturado, ver SESSION-LOG). Restaurar a
     # mistral-small-latest si se vuelve a usar la BYOK key de Mistral.

@@ -185,9 +185,25 @@
 #   - No afecta classifier_config_hash: es prompt de runtime, no etiquetador.
 #   - Deploy: reconstruir y redeployar governance-service y despues
 #     tutor-service, o el tutor pide v1.12.0 y recibe 404.
+# Activacion tutor v1.12.1 (2026-11-30, HU-064, corrida 02 de testing del
+# tutor v1.12.0, Preuniversitario en PSeInt):
+#   - Seis secciones nuevas: `=` tambien asigna y nunca se marca como error;
+#     codigo de otro lenguaje se nombra directo ("eso es de Python"); las
+#     preguntas fuera del ejercicio se reconocen y se derivan sin repetir el
+#     saludo; el vocabulario se responde aunque el mensaje empiece con un
+#     saludo; contencion antes de seguir con el ejercicio; y no dictar la
+#     condicion, la linea del Definir ni que funcion usar. Donde contradicen
+#     una seccion vieja, lo dicen y mandan.
+#   - Todas las secciones de v1.12.0 intactas byte a byte y en el mismo orden
+#     (apps/tutor-service/tests/unit/test_hu064_tutor_v1_12_1.py).
+#   - Va junto con la guia de PSeInt 1.4.0 (contexto_pseint.py).
+#   - Revision coautoral con Ana Garis: PENDIENTE.
+#   - No afecta classifier_config_hash: es prompt de runtime, no etiquetador.
+#   - Deploy: reconstruir y redeployar governance-service y despues
+#     tutor-service, o el tutor pide v1.12.1 y recibe 404.
 active:
   default:
-    tutor: v1.12.0
+    tutor: v1.12.1
     classifier: v1.0.0
     correccion: v1.0.0
     reflection: v1.0.0
