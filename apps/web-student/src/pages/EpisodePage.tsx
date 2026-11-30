@@ -14,7 +14,7 @@
  * limpiamos sessionStorage y llamamos onExit().
  */
 import { CTRClient } from "@platform/ctr-client"
-import { HelpButton, MarkdownRenderer } from "@platform/ui"
+import { HelpButton, MarkdownRenderer, Modal } from "@platform/ui"
 import {
   BookOpen,
   Bot,
@@ -53,6 +53,7 @@ import {
   type TestCasePublic,
   classifyEpisode,
   closeEpisode,
+  createOrGetEntrega,
   emitCodigoEjecutado,
   emitCopiaIntentada,
   emitEdicionCodigo,
@@ -74,9 +75,11 @@ import {
   readArtefactoDraft,
   saveArtefactoDraft,
 } from "../lib/artefactos"
+import { type AvisoCierre, type ResultadoProbar, avisoAntesDeCerrar } from "../lib/avisoCierre"
 import { type CodigoResuelto, esPlaceholder, resolverCascadaDeCodigo } from "../lib/cascadaCodigo"
 import { codigoEntregadoDe } from "../lib/codigoEntregado"
 import { mensajeAvisoDescartado } from "../lib/ctrDropAviso"
+import { limpiarEtiquetasTutor, limpiarEtiquetasTutorParcial } from "../lib/etiquetasTutor"
 import {
   marcarActividad,
   msDeLecturaContables,
@@ -330,6 +333,29 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
   // cerrar Y pausar: son mutuamente excluyentes (no cerrar y abandonar a la vez).
   const actionInFlightRef = useRef(false)
 
+  // HU-053 C02: resultado del ULTIMO "Probar" de este episodio (null = nunca
+  // lo toco). Decide si cerrar pide confirmacion (`avisoAntesDeCerrar`).
+  const ultimoProbarRef = useRef<ResultadoProbar | null>(null)
+  const [avisoCierre, setAvisoCierre] = useState<AvisoCierre | null>(null)
+  // "Cerrar igual": el episodio se cierra pero el ejercicio NO se marca
+  // completado por ningun camino (cierre, reflexion, pantalla de cierre). La
+  // ref frena el marcado en el acto; el state cambia lo que dice la pantalla.
+  const cierreSinResolverRef = useRef(false)
+  const [cierreSinResolver, setCierreSinResolver] = useState(false)
+  // HU-053 C03: el marcado del ejercicio fallo (crear la entrega o el PATCH).
+  // La pantalla de cierre lo dice en vez de felicitar.
+  const [registroFallido, setRegistroFallido] = useState(false)
+  // HU-053 C03: el episodio monto SIN contexto de ejercicio (no paso por la
+  // pagina del TP) pero su estado dice de que ejercicio es. Con esto el cierre
+  // obtiene la entrega (POST /entregas, idempotente) y marca el ejercicio.
+  const ejercicioServidorRef = useRef<{
+    tareaId: string
+    comisionId: string
+    ejercicioId: string
+    ejercicioOrden: number
+  } | null>(null)
+  const entregaObtenidaRef = useRef<string | null>(null)
+
   // P-17: cliente CTR con cola persistente (localStorage) + reintentos con
   // backoff + preservacion de orden por episodio. Hoy solo cablea los eventos
   // `pestana_*` (side-channel de bajo riesgo, ver nota abajo). Ante una falla
@@ -535,6 +561,18 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
         // no. Sin esto, un F5 dejaba la ejecucion server-side sin el id del
         // ejercicio y el boton volvia a "no disponible".
         if (state.ejercicio_id) setEjercicioId(state.ejercicio_id)
+        ejercicioServidorRef.current =
+          entregaId == null &&
+          state.ejercicio_id &&
+          state.ejercicio_orden != null &&
+          state.comision_id
+            ? {
+                tareaId: state.tarea_practica_id,
+                comisionId: state.comision_id,
+                ejercicioId: state.ejercicio_id,
+                ejercicioOrden: state.ejercicio_orden,
+              }
+            : null
 
         // F1 + codigo inicial (ADR-047). Para TPs multi-ejercicio el ejercicio
         // y sus test cases PUBLICOS viven en el banco; los traemos una sola vez
@@ -768,7 +806,20 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
     await handleSend(msg)
   }
 
-  async function handleClose() {
+  // HU-053 C02: "Cerrar episodio" con pruebas publicas en rojo (o sin haber
+  // probado) pregunta antes, en un modal de la plataforma (no un confirm
+  // nativo). Sin aviso, cierra como siempre.
+  function pedirCierre() {
+    if (actionInFlightRef.current) return
+    const aviso = avisoAntesDeCerrar(testCases.length, language, ultimoProbarRef.current)
+    if (aviso) {
+      setAvisoCierre(aviso)
+      return
+    }
+    void handleClose()
+  }
+
+  async function handleClose(opciones: { sinResolver?: boolean } = {}) {
     // Guard doble-submit (NB-11): ref SINCRONICA (no el state async) — un segundo
     // click en el mismo tick ve el flag ya seteado y aborta. Consistente con NB-10.
     if (actionInFlightRef.current) return
@@ -791,15 +842,23 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
       setSubmitting(false)
       return
     }
+    if (opciones.sinResolver) {
+      // "Cerrar igual" (HU-053 C02): el ejercicio queda pendiente.
+      cierreSinResolverRef.current = true
+      setCierreSinResolver(true)
+    }
     // Hallazgo #1: cerrar el episodio TAMBIEN completa el ejercicio. Antes solo
     // lo marcaban "Siguiente ejercicio" y el cierre del modal de reflexion: si
     // el alumno cerraba y recargaba antes, el ejercicio quedaba pendiente.
     // Idempotente (markedCompletedRef) — los otros dos caminos pasan a no-op.
     // Best-effort: un fallo de marcado no debe romper reflexion ni clasificacion.
+    // Un fallo de marcado no rompe reflexion ni clasificacion: queda en
+    // `registroFallido` y la pantalla de cierre lo dice (HU-053 C03).
     try {
       await markEjercicioCompletedOnce()
     } catch (e) {
-      console.warn("mark ejercicio completed on close failed (best-effort):", e)
+      console.warn("mark ejercicio completed on close failed:", e)
+      setRegistroFallido(true)
     }
     setClosed(true)
     setReflectionTargetId(episodeId)
@@ -860,7 +919,8 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
   // el segundo es no-op. Si el marcado falla, liberamos el guard para permitir
   // que el otro camino lo reintente (best-effort — no bloquea la navegacion).
   async function markEjercicioCompletedOnce() {
-    if (!ejercicioContext) return
+    if (cierreSinResolverRef.current) return
+    if (!ejercicioContext && !ejercicioServidorRef.current) return
     if (markedCompletedRef.current) return
 
     // FLUSH ANTES DE MARCAR (QA 2026-08-31). El borrador solo se guarda desde
@@ -872,6 +932,18 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
     // call-sites. Llegaba tarde: para cuando el editor volcaba el buffer, el
     // ejercicio ya estaba marcado.
     flushEditorRef.current?.()
+
+    // HU-053 C03: a que entrega y ejercicio va el marcado. Sin contexto de
+    // navegacion la entrega puede no existir todavia: se obtiene (o se crea)
+    // con el mismo POST que usa la pagina del TP.
+    let destino: EjercicioContext
+    try {
+      destino = await destinoDelMarcado()
+    } catch (e) {
+      console.warn("no se pudo obtener la entrega para marcar el ejercicio:", e)
+      setRegistroFallido(true)
+      return
+    }
 
     // Y si despues del flush TODAVIA no hay codigo, no se marca completado.
     //
@@ -893,9 +965,7 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
     // va a encontrar y el submit iba a rechazarlo igual — pero mas tarde y en
     // el estado del que no se sale. Esto adelanta el fallo a donde todavia hay
     // arreglo.
-    const hayCodigo =
-      collectArtefactoDrafts(ejercicioContext.entregaId, [ejercicioContext.ejercicioOrden]).length >
-      0
+    const hayCodigo = collectArtefactoDrafts(destino.entregaId, [destino.ejercicioOrden]).length > 0
     if (!hayCodigo) {
       // Cerrar SIN editar un ejercicio que el editor mostro con codigo propio
       // del alumno (snapshot, incluido el heredado por REAPERTURA, o el codigo
@@ -910,9 +980,9 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
         (siembra.origen === "snapshot" || siembra.origen === "codigo-entregado") &&
         siembra.codigo.trim() !== ""
       if (huboEdicionRef.current || !esCodigoPropio) return
-      saveArtefactoDraft(ejercicioContext.entregaId, {
-        orden: ejercicioContext.ejercicioOrden,
-        ejercicio_id: ejercicioContext.ejercicioId,
+      saveArtefactoDraft(destino.entregaId, {
+        orden: destino.ejercicioOrden,
+        ejercicio_id: destino.ejercicioId,
         episode_id: episodeId,
         codigo: siembra.codigo,
         language,
@@ -922,13 +992,49 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
     markedCompletedRef.current = true
     try {
       await markEjercicioCompleted(
-        ejercicioContext.entregaId,
-        ejercicioContext.ejercicioOrden,
+        destino.entregaId,
+        destino.ejercicioOrden,
         episodeId,
-        ejercicioContext.ejercicioId,
+        destino.ejercicioId,
       )
-    } catch {
+      setRegistroFallido(false)
+    } catch (e) {
+      // Se libera el guard para que otro camino (reflexion, pantalla de
+      // cierre) lo reintente; mientras tanto la pantalla avisa (HU-053 C03).
+      console.warn("mark ejercicio completed failed:", e)
       markedCompletedRef.current = false
+      setRegistroFallido(true)
+    }
+  }
+
+  async function destinoDelMarcado(): Promise<EjercicioContext> {
+    if (ejercicioContext) return ejercicioContext
+    const ej = ejercicioServidorRef.current
+    if (!ej) throw new Error("el episodio no es de un ejercicio")
+    if (!entregaObtenidaRef.current) {
+      const entrega = await createOrGetEntrega(
+        { tarea_practica_id: ej.tareaId, comision_id: ej.comisionId },
+        getToken,
+      )
+      entregaObtenidaRef.current = entrega.id
+    }
+    const entregaObtenida = entregaObtenidaRef.current
+    // Sin contexto, el editor guardo el borrador con el scope del episodio
+    // (`onEditDebounced`). Se copia al de la entrega, que es de donde lo lee
+    // la entrega del TP.
+    const borrador = readArtefactoDraft(episodeId, MONOLITHIC_ORDEN)
+    if (borrador && borrador.episode_id === episodeId) {
+      saveArtefactoDraft(entregaObtenida, {
+        ...borrador,
+        orden: ej.ejercicioOrden,
+        ejercicio_id: ej.ejercicioId,
+      })
+    }
+    return {
+      entregaId: entregaObtenida,
+      ejercicioId: ej.ejercicioId,
+      ejercicioOrden: ej.ejercicioOrden,
+      tareaId: ej.tareaId,
     }
   }
 
@@ -960,11 +1066,20 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
   // guard, el classify async terminaba en ~2s y el component swap dejaba al
   // modal huérfano (montado por 1 frame y desaparecido). ADR-035 declara la
   // reflexion metacognitiva como señal canónica N4 — no opcional saltearla.
+  // HU-053: la pantalla de cierre no felicita si el ejercicio no quedo
+  // completado, sea porque el alumno cerro igual o porque no se pudo registrar.
+  const ejercicioPendiente: EjercicioPendiente | null = cierreSinResolver
+    ? "sin-resolver"
+    : registroFallido
+      ? "sin-registrar"
+      : null
+
   if (classification && reflectionTargetId === null) {
     return (
       <ClassificationPanel
         classification={classification}
         skippedReflection={skippedReflection}
+        ejercicioPendiente={ejercicioPendiente}
         isMultiExercise={ejercicioContext != null}
         esUltimoEjercicio={esUltimoEjercicio}
         onReset={async () => {
@@ -984,6 +1099,7 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
     return (
       <ClassificationFallbackPanel
         onReset={salir}
+        ejercicioPendiente={ejercicioPendiente}
         isMultiExercise={ejercicioContext != null}
         esUltimoEjercicio={esUltimoEjercicio}
       />
@@ -1124,6 +1240,7 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
         onToggleMaximize={isMobile ? undefined : toggleEditorMaximized}
         onTestsRun={(result) => {
           marcarActividad()
+          ultimoProbarRef.current = { total: result.total, failed: result.failed }
           // F1: correr tests es actividad de EJECUCION (N3), igual que "Ejecutar".
           setMaxActividad((a) => (a < 3 ? 3 : a))
           // Emitir tests_ejecutados al CTR (conteos agregados). Va por la cola
@@ -1293,6 +1410,15 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
           const isLastTutor =
             m.role === "tutor" && messages.findLastIndex((mm) => mm.role === "tutor") === i
           const isUser = m.role === "user"
+          // HU-053 C01: el alumno no ve las etiquetas internas del metodo. Es
+          // solo presentacion: `m.content` (y la traza) quedan como vinieron.
+          // Mientras el ultimo mensaje se esta escribiendo, se esconde tambien
+          // una etiqueta que llego partida entre chunks.
+          const contenido = isUser
+            ? m.content
+            : streaming && isLastTutor
+              ? limpiarEtiquetasTutorParcial(m.content)
+              : limpiarEtiquetasTutor(m.content)
           return (
             <div
               key={`${m.ts}-${i}`}
@@ -1329,9 +1455,9 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
                       se veian los asteriscos crudos). El mensaje del alumno queda
                       como texto plano (whitespace-pre-wrap). */}
                   {isUser ? (
-                    m.content
-                  ) : m.content ? (
-                    <MarkdownRenderer content={m.content} />
+                    contenido
+                  ) : contenido ? (
+                    <MarkdownRenderer content={contenido} />
                   ) : streaming ? (
                     <span className="inline-flex gap-1 items-center text-muted">
                       <span className="inline-block w-1.5 h-1.5 rounded-full bg-muted animate-pulse-soft" />
@@ -1549,7 +1675,7 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
           )}
           <button
             type="button"
-            onClick={handleClose}
+            onClick={pedirCierre}
             disabled={submitting}
             data-testid="close-episode-button"
             // ED-2: "Cerrar episodio" es la accion que TERMINA el episodio y
@@ -1679,6 +1805,44 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
           </Panel>
         </PanelGroup>
       )}
+
+      {/* HU-053 C02: cerrar con pruebas en rojo pregunta antes. */}
+      <Modal
+        isOpen={avisoCierre !== null}
+        onClose={() => setAvisoCierre(null)}
+        title={
+          avisoCierre === "sin-probar"
+            ? "Todavía no probaste tu código"
+            : "Todavía no pasan todas las pruebas"
+        }
+        size="sm"
+      >
+        <p className="text-sm leading-relaxed text-body">
+          {avisoCierre === "sin-probar"
+            ? "Este ejercicio tiene pruebas y todavía no las corriste con «Probar»."
+            : "La última vez que tocaste «Probar», alguna prueba no pasó."}{" "}
+          Si cerrás ahora, el ejercicio no queda resuelto y el siguiente sigue bloqueado.
+        </p>
+        <div className="mt-5 flex flex-wrap justify-end gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setAvisoCierre(null)
+              void handleClose({ sinResolver: true })
+            }}
+            className="press-shrink px-4 py-2 text-sm font-medium border border-border rounded-md text-body hover:bg-surface-alt transition-colors"
+          >
+            Cerrar igual
+          </button>
+          <button
+            type="button"
+            onClick={() => setAvisoCierre(null)}
+            className="press-shrink px-4 py-2 text-sm font-medium rounded-md bg-accent-brand text-white hover:bg-accent-brand-deep transition-colors"
+          >
+            Volver al ejercicio
+          </button>
+        </div>
+      </Modal>
 
       <ReflectionModal
         isOpen={reflectionTargetId !== null}
@@ -2303,9 +2467,41 @@ export function buildPedagogicalFeedback(c: Classification): {
   }
 }
 
+type EjercicioPendiente = "sin-resolver" | "sin-registrar"
+
+/**
+ * HU-053: cierre en el que el ejercicio NO quedo completado. Manda sobre el
+ * feedback de la clasificacion (que puede decir "Resolviste el ejercicio") y
+ * sobre el de "sin reflexion" (que dice "Tu trabajo quedo registrado").
+ */
+function buildEjercicioPendienteFeedback(pendiente: EjercicioPendiente): {
+  tono: "positivo" | "neutro" | "atencion"
+  titulo: string
+  mensaje: string
+  sugerencias: string[]
+} {
+  if (pendiente === "sin-registrar") {
+    return {
+      tono: "atencion",
+      titulo: "No pudimos registrar el ejercicio",
+      mensaje:
+        "Tu episodio se cerró, pero el ejercicio no quedó marcado en tu entrega. Volvé al TP y fijate cómo figura; si sigue pendiente, entrá de nuevo al ejercicio y cerralo otra vez.",
+      sugerencias: [],
+    }
+  }
+  return {
+    tono: "neutro",
+    titulo: "El ejercicio quedó pendiente",
+    mensaje:
+      "Cerraste el episodio antes de que pasaran todas las pruebas, así que el ejercicio no quedó resuelto. Podés volver a entrar cuando quieras, ajustar tu código y probarlo de nuevo.",
+    sugerencias: [],
+  }
+}
+
 function ClassificationPanel({
   classification,
   skippedReflection,
+  ejercicioPendiente,
   isMultiExercise,
   esUltimoEjercicio,
   onReset,
@@ -2316,13 +2512,16 @@ function ClassificationPanel({
   // Resolviste el ejercicio" que la rama apropiacion_superficial muestra.
   // La honestidad tecnica es asset academico (PRODUCT.md §"Design Principles").
   skippedReflection?: boolean
+  ejercicioPendiente?: EjercicioPendiente | null
   isMultiExercise?: boolean
   esUltimoEjercicio?: boolean
   onReset: () => void
 }) {
-  const feedback = skippedReflection
-    ? buildSinReflexionFeedback()
-    : buildPedagogicalFeedback(classification)
+  const feedback = ejercicioPendiente
+    ? buildEjercicioPendienteFeedback(ejercicioPendiente)
+    : skippedReflection
+      ? buildSinReflexionFeedback()
+      : buildPedagogicalFeedback(classification)
 
   const tonoStyles: Record<typeof feedback.tono, string> = {
     positivo: "bg-success-soft border-success/40 text-success",
@@ -2408,13 +2607,16 @@ function ClosingWaitPanel() {
 
 function ClassificationFallbackPanel({
   onReset,
+  ejercicioPendiente,
   isMultiExercise,
   esUltimoEjercicio,
 }: {
   onReset: () => void
+  ejercicioPendiente: EjercicioPendiente | null
   isMultiExercise: boolean
   esUltimoEjercicio: boolean
 }) {
+  const pendiente = ejercicioPendiente ? buildEjercicioPendienteFeedback(ejercicioPendiente) : null
   // Panel mínimo cuando el cierre fue OK pero `classifyEpisode` falló.
   // Antes de este componente, el alumno quedaba en limbo: `closed=true`
   // pero sin classification, la UI seguía mostrando el episodio activo.
@@ -2427,13 +2629,17 @@ function ClassificationFallbackPanel({
           Cierre del ejercicio
         </p>
         <h2 className="font-serif text-3xl font-medium leading-tight text-ink">
-          Cerramos tu episodio
+          {pendiente ? pendiente.titulo : "Cerramos tu episodio"}
         </h2>
-        <p className="mt-4 text-base leading-relaxed text-body">
-          Tu trabajo quedó registrado criptográficamente. La clasificación pedagógica no se pudo
-          calcular en este momento — el sistema la va a procesar más tarde y vas a poder verla en{" "}
-          <strong>Mis reflexiones</strong>.
-        </p>
+        {pendiente ? (
+          <p className="mt-4 text-base leading-relaxed text-body">{pendiente.mensaje}</p>
+        ) : (
+          <p className="mt-4 text-base leading-relaxed text-body">
+            Tu trabajo quedó registrado criptográficamente. La clasificación pedagógica no se pudo
+            calcular en este momento — el sistema la va a procesar más tarde y vas a poder verla en{" "}
+            <strong>Mis reflexiones</strong>.
+          </p>
+        )}
       </div>
       <div className="flex justify-end">
         <button
