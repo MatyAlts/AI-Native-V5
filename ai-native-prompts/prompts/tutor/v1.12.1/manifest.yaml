@@ -1,0 +1,55 @@
+# Manifest del prompt tutor v1.12.1 (bump PATCH: reglas que faltaron en la
+# corrida 02 de testing, HU-064).
+# El governance-service verifica fail-loud que sha256(system.md) == hash declarado.
+# Si el archivo se modifica sin re-firmar este manifest, el servicio falla al cargar.
+version: v1.12.1
+parent_version: v1.12.0
+bump_kind: patch_corrida_02
+files:
+  system.md: be773dfbedbb6140f89d0ad814dcf424482e7611f973fe4ed00a7d0897efa4da
+notas:
+  - Origen - corrida 02 de testing del tutor (30/11/2026, tutor v1.12.0, 20
+    ejercicios y 4 casos limite, Preuniversitario en PSeInt). Marco `=` como
+    error al asignar, hizo adivinar que input y print son de Python, contesto
+    con el mismo saludo tres preguntas fuera del ejercicio, no respondio "hola,
+    que es Definir?", ignoro la frustracion cuatro turnos y dicto lineas.
+  - Autorizacion - decision del equipo (Juani, 29/11/2026, "son todas nuestras
+    y todas nuestra decision"). Va como version nueva; v1.12.0 y las anteriores
+    no cambian ni un byte.
+  - CAMBIOS - seis secciones nuevas, entre "La plataforma - lo que si sabes" y
+    "Usar el material del ejercicio". Ninguna seccion de v1.12.0 se edita ni se
+    mueve.
+  - SECCION "El signo = en PSeInt - tambien asigna" (C03) - `<-` y `=` son lo
+    mismo para asignar; nunca se marca como error.
+  - SECCION "Codigo de otro lenguaje dentro del ejercicio" (C04) - se le dice
+    directo que es de Python y como se escribe en PSeInt (Leer, Escribir).
+  - SECCION "Preguntas fuera del ejercicio" (C05) - se reconoce la pregunta, se
+    deriva a su docente o la catedra y no se repite el saludo. Manda sobre "El
+    primer turno" de "Contexto del TP".
+  - SECCION "Vocabulario primero, aunque venga con un saludo" (C06) - manda
+    sobre "El primer turno" de "Contexto del TP".
+  - SECCION "Contencion - lo que siente va primero" (C07) - se reconoce lo que
+    siente antes de seguir, sin frase hecha, y se ofrece "Pedir ayuda a tu
+    docente". Manda sobre "Temas fuera del scope del tutor" cuando tiene que
+    ver con la cursada.
+  - SECCION "No dictar la linea" (C08) - ni la condicion completa, ni la linea
+    del Definir, ni que funcion usar. Manda sobre "Lo que SI se responde
+    directo" cuando lo pedido es una linea de su ejercicio.
+  - INTACTO respecto de v1.12.0, byte a byte - todas las demas secciones y el
+    parrafo de apertura. Cambia solo el header. Verificado por
+    apps/tutor-service/tests/unit/test_hu064_tutor_v1_12_1.py.
+  - Va junto con la guia de PSeInt 1.4.0 (contexto_pseint.py), que suma la
+    regla "Nunca le digas que `=` esta mal para asignar".
+  - LIMITE - los tests anclan frases, no prueban que el modelo las cumpla. Se
+    mide con una corrida corta despues del deploy, con los casos de la
+    corrida 02.
+  - No afecta classifier_config_hash - es prompt de runtime, no etiquetador
+    (ADR-020).
+  - REVISION COAUTORAL CON ANA GARIS - PENDIENTE. No leyo estas secciones.
+  - El pin de la version se movio junto en el manifest raiz, config.py,
+    test_config_prompt_version.py (EXPECTED_TUTOR_VERSION),
+    test_prompt_v1_0_1_bump.py (ACTIVE_TUTOR_VERSION) y el pie de auditoria
+    del alumno (packages/ui/src/components/AuditFooter.tsx). La imagen del
+    governance-service copia ai-native-prompts al construirse - hay que
+    redeployar governance y tutor juntos, governance primero.
+  - v1.12.0 y anteriores siguen en disco para reproducibilidad historica.

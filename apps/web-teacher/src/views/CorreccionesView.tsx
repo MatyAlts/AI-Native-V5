@@ -57,6 +57,7 @@ import {
   sugerirPuntajesDesdeCorrecciones,
 } from "../utils/correccionIA"
 import { studentShortLabel } from "../utils/docenteLabels"
+import { etiquetaEstadoEjercicio } from "../utils/estadoEjercicio"
 import { helpContent } from "../utils/helpContent"
 import { textoPedidosReentrega } from "../utils/pedidosCorreccion"
 
@@ -904,6 +905,8 @@ interface EjercicioGrupo {
   titulo: string
   // El alumno completo el ejercicio (dato de `ejercicio_estados`).
   completado: boolean
+  // HU-063: «Completado · 1/3 pruebas», «Completado» o «Pendiente».
+  etiquetaEstado: string
   resolvedEpisodeId: string | null
   rows: RubricaRow[]
 }
@@ -1389,6 +1392,7 @@ function GradingFormView({
         ejercicioId: ej.ejercicio_id ?? tp?.ejercicio_id ?? null,
         titulo: resolveTituloEjercicio(ej, tpEjercicios) ?? `Ejercicio ${ej.orden}`,
         completado: ej.completado,
+        etiquetaEstado: etiquetaEstadoEjercicio(ej),
         resolvedEpisodeId: resolvedEpisodeMap[ej.orden] ?? null,
         rows: rowsByKey.get(k) ?? [],
       })
@@ -1406,6 +1410,7 @@ function GradingFormView({
         ejercicioId: t.ejercicio_id ?? null,
         titulo: t.ejercicio.titulo || `Ejercicio ${t.orden}`,
         completado: false,
+        etiquetaEstado: "Pendiente",
         resolvedEpisodeId: null,
         rows,
       })
@@ -2008,6 +2013,12 @@ function GradingFormView({
                     </span>
                     <span className="flex-1 min-w-0 text-sm font-medium text-ink truncate">
                       {grupo.titulo}
+                    </span>
+                    <span
+                      data-testid={`ej-estado-etiqueta-${grupo.orden}`}
+                      className="text-[11px] text-muted shrink-0"
+                    >
+                      {grupo.etiquetaEstado}
                     </span>
                     {grupo.resolvedEpisodeId && (
                       <span className="hidden sm:inline text-[11px] font-mono text-muted-soft shrink-0">

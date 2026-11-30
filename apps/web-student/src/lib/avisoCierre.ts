@@ -4,7 +4,9 @@
  *
  * Si el ejercicio tiene pruebas publicas y el ULTIMO «Probar» del episodio no
  * paso todas, o el alumno nunca lo toco, cerrar pide confirmacion: volver al
- * ejercicio o cerrar igual (y el ejercicio no queda completado).
+ * ejercicio o cerrar igual. Desde HU-063 (decision C, 30/11/2026) cerrar
+ * igual completa el ejercicio y guarda cuantas pruebas pasaron; lo que cambia
+ * es la pantalla de cierre, que no felicita.
  *
  * Solo para los lenguajes cuyo «Probar» corre en el navegador (Python en
  * Pyodide y PSeInt): son los que le avisan el resultado a la pagina por
