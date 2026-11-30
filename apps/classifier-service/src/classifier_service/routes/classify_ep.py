@@ -235,6 +235,35 @@ def _traza_completa(events: list[dict]) -> bool:
     return any(e.get("event_type") == "episodio_cerrado" for e in events)
 
 
+def _eventos_hasta_el_cierre(events: list[dict]) -> int:
+    """HU-066: cuántos eventos cuentan para la clasificación.
+
+    Los eventos hasta el `episodio_cerrado` inclusive, por `seq`. Lo que llega
+    después del cierre (`reflexion_completada`, ADR-035; `tp_entregada`,
+    `tp_calificada`) no cambia nada de lo clasificado (`pipeline.py`,
+    `_EXCLUDED_FROM_FEATURES`): si contara, cada reflexión recalcularía y
+    volvería a llamar al juez, que no es determinista, y la etiqueta oficial
+    podría cambiar sin que cambie nada. Un evento anterior al cierre que la
+    cola guardó tarde (seq menor que el del cierre) sí cuenta (HU-050 C03).
+
+    Es la única cuenta: la usan tanto `eventos_vistos` como la comparación
+    «¿hay más eventos que los vistos?». Sin cierre, cuentan todos. Un evento
+    sin `seq` entero toma su posición en la lista.
+    """
+
+    def _seq(i: int, e: dict) -> int:
+        s = e.get("seq")
+        return s if isinstance(s, int) and not isinstance(s, bool) else i
+
+    cierres = [
+        _seq(i, e) for i, e in enumerate(events) if e.get("event_type") == "episodio_cerrado"
+    ]
+    if not cierres:
+        return len(events)
+    tope = min(cierres)
+    return sum(1 for i, e in enumerate(events) if _seq(i, e) <= tope)
+
+
 def _marcar_para_revision(features: dict, result: object, razon: str) -> None:
     """Conserva la etiqueta del proxy conductual (subgrupo) y marca revisión humana.
 
@@ -468,16 +497,26 @@ async def classify_episode(
       - Traza sin `episodio_cerrado` (la cola del CTR todavía no guardó el
         cierre) → 202 ACCEPTED «traza incompleta», sin persistir nada ni
         llamar al juez. El cliente reintenta.
+      - Episodio que terminó en `episodio_abandonado` (sin `episodio_cerrado`)
+        → también 202, a propósito: un abandonado puede retomarse (vuelve a
+        `open`) y clasificarlo congelaría una etiqueta a medias. El barrido
+        de la HU-051 lo deja de intentar a los 7 días; si el alumno lo
+        retoma y lo cierra, se clasifica entonces.
       - Episodio nuevo con la traza completa → 201 CREATED + classification
         recién insertada, con `features['eventos_vistos']` = cantidad de
-        eventos que devolvió el CTR.
+        eventos hasta el `episodio_cerrado` inclusive, por `seq` (HU-066,
+        `_eventos_hasta_el_cierre`).
       - Re-POST con MISMO classifier_config_hash y los mismos eventos → 200
         OK + classification existente (no-op idempotente, sin juez).
-      - Re-POST con MISMO hash y MÁS eventos que los vistos por la última
-        fila de ese hash → 201 CREATED + fila nueva (la traza terminó de
-        guardarse después del primer POST); la anterior queda
+      - Re-POST con MISMO hash y MÁS eventos hasta el cierre que los vistos
+        por la última fila de ese hash → 201 CREATED + fila nueva (la traza
+        terminó de guardarse después del primer POST); la anterior queda
         `is_current=false` (append-only ADR-010). Si una revisión humana
         gobierna, la nueva entra `is_current=false` (`persist_classification`).
+      - Re-POST con MISMO hash y eventos nuevos SÓLO después del cierre
+        (reflexión, entrega, calificación) → 200 OK + la fila existente, sin
+        recalcular ni llamar al juez (HU-066): no cambian nada de lo
+        clasificado y el juez no es determinista.
       - Fila con ese hash SIN `eventos_vistos` (todas las previas a la
         HU-050) → 200 OK con esa fila, sin traer la traza: recalcular la
         historia es una decisión aparte (HU-051).
@@ -523,7 +562,8 @@ async def classify_episode(
         raise _error_de_acceso_del_ctr(e) from None
 
     events = episode.get("events", [])
-    if existing is not None and vistos is not None and len(events) <= vistos:
+    cuenta = _eventos_hasta_el_cierre(events)
+    if existing is not None and vistos is not None and cuenta <= vistos:
         # HU-050 N02/N03: la fila ya se calculó con esta traza. No cambia.
         response.status_code = status.HTTP_200_OK
         return _salida(existing)
@@ -540,8 +580,8 @@ async def classify_episode(
 
     result = classify_episode_from_events(events, reference_profile=profile)
     # HU-050 C03: cuántos eventos vio esta clasificación. Un POST posterior que
-    # encuentre más la recalcula.
-    result.features = {**(result.features or {}), "eventos_vistos": len(events)}
+    # encuentre más la recalcula. HU-066: sólo hasta el cierre, por `seq`.
+    result.features = {**(result.features or {}), "eventos_vistos": cuenta}
     # Juez LLM del eje fino: GOBIERNA la etiqueta oficial de los con-tutor
     # no-delegación (v4.0.0). No-op si el flag está OFF; degrada a proxy +
     # needs_review si el juez no responde "ok" o el gateway falla.
