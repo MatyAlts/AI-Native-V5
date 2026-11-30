@@ -1945,6 +1945,10 @@ export interface EjercicioEstado {
   // Backend serializa `completed_at` (no `completado_at` — el contrato TS
   // estaba en drift; ver evaluation-service/schemas/entrega.py EjercicioEstadoSchema).
   completed_at: string | null
+  // HU-063: pruebas públicas que pasaron en el último Probar antes de cerrar.
+  // Ausentes o null en entregas viejas y en cierres sin haber probado.
+  pruebas_pasadas?: number | null
+  pruebas_total?: number | null
 }
 
 export interface EntregaDocente {
