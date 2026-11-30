@@ -477,23 +477,32 @@ def test_n01_no_toca_ctr_ni_tutor() -> None:
     raiz = Path(__file__).resolve()
     while not (raiz / ".git").exists() and raiz != raiz.parent:
         raiz = raiz.parent
-    # HU-066 (30/11, orquestador): al traer `main` a la rama, comparar contra
-    # `BASE_SHA` fijo marca como «tocados» los cambios de tutor que llegaron
-    # de main (HU-054/059/060). Lo que mide N01 es lo que aporta ESTA rama:
-    # se compara contra el merge-base con `origin/main` si existe, y si no,
-    # contra `BASE_SHA` como antes.
-    base = BASE_SHA
-    mb = subprocess.run(
-        ["git", "merge-base", "HEAD", "origin/main"],
+    # 30/11, después del merge: la HU-051 ya está en `main` (#168, merge
+    # `f5d285e`). Comparar el árbol de trabajo contra un merge-base pone en
+    # rojo a cualquier rama futura que toque tutor o ctr. N01 mide lo que
+    # aportó la HU-051, así que se compara el merge del #168 contra su primer
+    # padre (`main` justo antes). Sin esa historia (clon superficial) no hay
+    # nada que medir.
+    padre, merge = "ab89bfe", "f5d285e"
+    hay = subprocess.run(  # noqa: S603
+        ["git", "cat-file", "-e", f"{merge}^{{commit}}"],
         cwd=raiz,
         capture_output=True,
-        text=True,
         check=False,
     )
-    if mb.returncode == 0 and mb.stdout.strip():
-        base = mb.stdout.strip()
+    if hay.returncode != 0:
+        pytest.skip("sin la historia del merge del #168 (clon superficial)")
     r = subprocess.run(  # noqa: S603
-        ["git", "diff", "--name-only", base, "--", "apps/ctr-service", "apps/tutor-service"],
+        [
+            "git",
+            "diff",
+            "--name-only",
+            padre,
+            merge,
+            "--",
+            "apps/ctr-service",
+            "apps/tutor-service",
+        ],
         cwd=raiz,
         capture_output=True,
         text=True,
