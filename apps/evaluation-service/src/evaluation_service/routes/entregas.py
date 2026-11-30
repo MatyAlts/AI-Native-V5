@@ -545,6 +545,12 @@ async def mark_ejercicio_completado(
     completado = body.completado if body else True
     episode_id = body.episode_id if body else None
     ejercicio_id = body.ejercicio_id if body else None
+    # HU-063: cerrar con pruebas en rojo completa igual; el conteo del último
+    # Probar queda guardado para que el docente lo distinga de uno resuelto.
+    pruebas = {
+        "pruebas_pasadas": body.pruebas_pasadas if body else None,
+        "pruebas_total": body.pruebas_total if body else None,
+    }
 
     # Plazo al des-marcar (F20 de HU-020): con la TP vencida, "Volver a abrir"
     # dejaba el ejercicio pendiente y después no se podía abrir el episodio,
@@ -599,6 +605,10 @@ async def mark_ejercicio_completado(
             est["completed_at"] = datetime.now(UTC).isoformat() if completado else None
             if episode_id:
                 est["episode_id"] = str(episode_id)
+            # Volver a marcar completado (reabrir y cerrar de nuevo) actualiza el
+            # conteo; des-marcar no lo toca.
+            if completado:
+                est.update(pruebas)
             # Backfill `ejercicio_id` si llegó por primera vez en esta llamada
             if ejercicio_id is not None and est.get("ejercicio_id") is None:
                 est["ejercicio_id"] = str(ejercicio_id)
@@ -617,6 +627,7 @@ async def mark_ejercicio_completado(
                 "episode_id": str(episode_id) if episode_id else None,
                 "completado": True,
                 "completed_at": datetime.now(UTC).isoformat(),
+                **pruebas,
             }
         )
 
