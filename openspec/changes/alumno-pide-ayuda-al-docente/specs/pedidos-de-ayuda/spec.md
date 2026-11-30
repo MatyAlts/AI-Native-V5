@@ -113,7 +113,7 @@ Crear, listar o resolver un pedido MUST NOT emitir eventos al CTR, MUST NOT pasa
 - **THEN** el log `pedido_ayuda_creado` lleva ids y categoría, y no lleva el texto del mensaje
 
 ### Requirement: Botón de pedir ayuda en la pantalla del alumno
-web-student SHALL mostrar un botón "Pedir ayuda a tu docente" en la pantalla del episodio (incluida la pantalla de error cuando el ejercicio no terminó de abrirse) y en la lista de ejercicios de la TP. El modal MUST pedir la categoría, ofrecer el mensaje opcional, aclarar que el pedido va al docente y no al tutor, confirmar el envío, mostrar los pedidos propios de la TP con su estado, y mostrar en lenguaje claro los rechazos por límite.
+web-student SHALL mostrar un botón "Pedir ayuda a tu docente" en la pantalla del episodio (incluida la pantalla de error cuando el ejercicio no terminó de abrirse) y en la lista de ejercicios de la TP. El modal MUST pedir la categoría, ofrecer el mensaje opcional, aclarar que el pedido le llega al docente (HU-062: sin la frase «no al tutor»), confirmar el envío, mostrar los pedidos propios de la TP con su estado, y mostrar en lenguaje claro los rechazos por límite.
 
 #### Scenario: Pedido desde la pantalla de error
 - **WHEN** el ejercicio no terminó de abrirse y el alumno toca "Pedir ayuda a tu docente", elige "Error de la plataforma" y envía
