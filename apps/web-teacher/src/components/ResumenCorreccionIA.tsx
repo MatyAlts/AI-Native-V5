@@ -19,7 +19,7 @@
 import { HelpButton } from "@platform/ui"
 import { AlertTriangle, Calculator } from "lucide-react"
 import { useState } from "react"
-import type { CorreccionIA } from "../lib/api"
+import type { CasoDePruebaCorreccion, CorreccionIA } from "../lib/api"
 import { type EjercicioDelTP, chequearAritmetica, resumirCorrecciones } from "../utils/correccionIA"
 import { helpContent } from "../utils/helpContent"
 
@@ -204,7 +204,7 @@ export function ResumenCorreccionIA({
  */
 function Desgloses({ correcciones }: { correcciones: CorreccionIA[] }) {
   const conDesglose = correcciones.filter(
-    (c) => c.estado === "done" && c.desglose && c.desglose.length > 0,
+    (c) => c.estado === "done" && ((c.desglose && c.desglose.length > 0) || casosDe(c).length > 0),
   )
   if (conDesglose.length === 0) return null
 
@@ -226,8 +226,15 @@ function Desgloses({ correcciones }: { correcciones: CorreccionIA[] }) {
                 // cosas distintas, y solo una es culpa del alumno: mostrarlas
                 // iguales es el mismo modo de falla que le reportamos al motor.
                 const sinVerificar = criterio.sin_ejecucion === true
+                // HU-068 (C10): el por que de cada criterio, tal como lo escribio
+                // el motor.
+                const justificacion =
+                  typeof criterio.justificacion === "string" ? criterio.justificacion.trim() : ""
                 return (
-                  <li key={`${c.id}-${i}`} className="flex items-baseline justify-between gap-3">
+                  <li
+                    key={`${c.id}-${i}`}
+                    className="flex flex-wrap items-baseline justify-between gap-x-3"
+                  >
                     <span className={sinVerificar ? "text-muted" : "text-body"}>
                       {String(criterio.nombre ?? criterio.criterio ?? `Criterio ${i + 1}`)}
                     </span>
@@ -244,10 +251,16 @@ function Desgloses({ correcciones }: { correcciones: CorreccionIA[] }) {
                         {String(criterio.puntaje ?? criterio.puntos ?? criterio.score ?? "—")}
                       </span>
                     )}
+                    {justificacion && (
+                      <p className="basis-full text-[11px] leading-relaxed text-muted">
+                        {justificacion}
+                      </p>
+                    )}
                   </li>
                 )
               })}
             </ul>
+            <CasosEjecutados correccion={c} />
             {c.desglose.some((cr) => cr.sin_ejecucion === true) && (
               <p
                 className="mt-2 flex items-start gap-1.5 text-xs text-warning"
@@ -293,6 +306,53 @@ function Desgloses({ correcciones }: { correcciones: CorreccionIA[] }) {
           </div>
         )
       })}
+    </div>
+  )
+}
+
+function casosDe(c: CorreccionIA): CasoDePruebaCorreccion[] {
+  const casos = c.tests_snapshot?.casos
+  return Array.isArray(casos) ? casos : []
+}
+
+/**
+ * HU-068 (C10): los casos de prueba que corrieron antes de pedir la
+ * correccion, con su resultado. Los ocultos se rotulan como ocultos (no traen
+ * la salida esperada). Sin casos (correcciones viejas, lenguaje no ejecutado)
+ * no se muestra nada: el aviso de "pruebas no ejecutadas" es de HU-015.
+ */
+function CasosEjecutados({ correccion }: { correccion: CorreccionIA }) {
+  const casos = casosDe(correccion)
+  if (casos.length === 0) return null
+  return (
+    <div
+      className="mt-2 border-t border-border-soft pt-2"
+      data-testid={`resumen-casos-${correccion.orden}`}
+    >
+      <p className="mb-1 text-[10px] font-mono uppercase tracking-wider text-muted-soft">
+        Casos de prueba ejecutados
+      </p>
+      <ul className="space-y-0.5 text-xs">
+        {casos.map((caso, i) => {
+          const oculto = caso.es_publico === false
+          return (
+            <li
+              key={`${correccion.id}-caso-${caso.id ?? i}`}
+              className="flex items-baseline justify-between gap-3"
+            >
+              <span className="text-body">
+                {caso.nombre || `Caso ${i + 1}`}
+                {oculto && <span className="ml-1 text-muted">(oculto)</span>}
+              </span>
+              <span
+                className={`shrink-0 font-mono ${caso.paso === true ? "text-success" : "text-danger"}`}
+              >
+                {caso.paso === true ? "pasó" : "no pasó"}
+              </span>
+            </li>
+          )
+        })}
+      </ul>
     </div>
   )
 }

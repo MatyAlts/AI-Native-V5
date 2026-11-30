@@ -1515,6 +1515,10 @@ export interface EpisodeClassification {
   regimen_llm: RegimenLLM | null
   // Ver `TrajectoryPoint.pasiva_por_sobreuso` (HU-007). Ausente = false.
   pasiva_por_sobreuso?: boolean
+  // HU-068: el juez no decidio y nadie lo reviso (`platform_ops.sin_veredicto`).
+  // `appropriation` es entonces la etiqueta del proxy conductual. Ausente = false.
+  sin_veredicto?: boolean
+  needs_review_reason?: string | null
 }
 
 export async function getEpisodeClassification(
@@ -1542,6 +1546,8 @@ export interface ReviewQueueItem {
   appropriation: AppropriationLabel
   needs_review_reason: string | null
   estado_juez: string | null
+  /** HU-068: cuando se clasifico (ISO). Ausente en backends anteriores. */
+  classified_at?: string | null
 }
 
 export interface ReviewQueueOut {
@@ -1559,6 +1565,34 @@ export async function getReviewQueue(
   })
   await throwIfNotOk(r)
   return r.json()
+}
+
+/**
+ * HU-068: quien, que y cuando de cada episodio de la cola de revision
+ * (`GET /api/v1/analytics/cohort/{comision_id}/episodes/resumen`). Solo trae
+ * episodios de esa comision; un id ajeno no vuelve.
+ */
+export interface EpisodeResumen {
+  episode_id: string
+  student_pseudonym: string
+  tarea_titulo: string | null
+  ejercicio_titulo: string | null
+  opened_at: string | null
+}
+
+export async function getEpisodesResumen(
+  comisionId: string,
+  episodeIds: string[],
+  getToken?: TokenGetter,
+): Promise<EpisodeResumen[]> {
+  if (episodeIds.length === 0) return []
+  const qs = `?episode_ids=${encodeURIComponent(episodeIds.join(","))}`
+  const r = await fetch(`/api/v1/analytics/cohort/${comisionId}/episodes/resumen${qs}`, {
+    headers: await authHeaders(getToken),
+  })
+  await throwIfNotOk(r)
+  const body = (await r.json()) as { items?: EpisodeResumen[] }
+  return Array.isArray(body?.items) ? body.items : []
 }
 
 export interface ReviewIn {
@@ -1744,6 +1778,13 @@ export interface StudentEpisode {
   subgrupo_key?: string | null
   pasiva_por_sobreuso?: boolean
   classified_at: string | null
+  /** HU-068: ejercicio del episodio (`Episode.meta`), o null en TPs sin ejercicios. */
+  ejercicio_id?: string | null
+  /**
+   * HU-068: el juez no decidio y ningun docente lo reviso (`platform_ops.sin_veredicto`).
+   * La etiqueta es la del proxy conductual: se muestra «sin veredicto». Ausente = false.
+   */
+  sin_veredicto?: boolean
 }
 
 export interface StudentEpisodesPayload {
@@ -2829,6 +2870,17 @@ export async function sincronizarTP(
 
 export type EstadoCorreccionIA = "pending" | "running" | "done" | "error"
 
+/** HU-068: un caso de prueba ejecutado antes de corregir con IA. */
+export interface CasoDePruebaCorreccion {
+  id?: string | null
+  nombre?: string | null
+  paso?: boolean
+  /** Salida real del codigo del alumno (recortada). */
+  salida_obtenida?: string
+  /** `false` = caso oculto. Ausente = publico (mismo criterio que el backend). */
+  es_publico?: boolean
+}
+
 export interface CorreccionIA {
   id: string
   entrega_id: string
@@ -2853,6 +2905,9 @@ export interface CorreccionIA {
     /** HU-015: `false` si el sandbox no ejecuto ningun caso (todos saltados).
      *  Ausente en correcciones viejas: tratarlo como ejecutado. */
     ejecutado?: boolean
+    /** HU-068: cada caso ejecutado en el sandbox (`ResultadoTests.casos`). Los
+     *  ocultos vienen sin la salida esperada. Ausente en correcciones viejas. */
+    casos?: CasoDePruebaCorreccion[]
   } & Record<string, unknown>
   artefacto_sha256: string
   error_code: string | null

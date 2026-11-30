@@ -30,11 +30,26 @@
  * viven en `ctr_store` (otra base) y el classifier-service no hace joins
  * cross-base. Por eso cada fila linkea a la vista de episodio existente
  * (`/episode-n-level`) en vez de traer ese detalle acá.
+ *
+ * HU-068 (A4): cada fila dice quién, qué y cuándo. El alumno, el ejercicio y la
+ * tarea salen de analytics (`/cohort/{id}/episodes/resumen`, una llamada por
+ * comisión) y el nombre de los perfiles de la comisión; la fecha, de
+ * `classified_at`. El motivo se muestra sin el código técnico del juez
+ * (`juez_…:`). El UUID queda como dato secundario.
  */
 import { Badge, PageContainer, StateMessage } from "@platform/ui"
 import { Link } from "@tanstack/react-router"
 import { useCallback, useEffect, useState } from "react"
-import { type ReviewQueueItem, type TokenGetter, getReviewQueue, submitReview } from "../lib/api"
+import {
+  type EpisodeResumen,
+  type ReviewQueueItem,
+  type TokenGetter,
+  getEpisodesResumen,
+  getReviewQueue,
+  listStudentProfiles,
+  submitReview,
+} from "../lib/api"
+import { studentShortLabel } from "../utils/docenteLabels"
 import { helpContent } from "../utils/helpContent"
 
 interface Props {
@@ -184,6 +199,80 @@ function groupItems(items: ReviewQueueItem[]): { config: GroupConfig; items: Rev
   return grupos.filter((g) => g.items.length > 0)
 }
 
+// HU-068 (A4): el motivo sin el codigo tecnico del juez. Los motivos vienen
+// como `juez_<version>_<estado>: <detalle>`. Los codigos cuyo detalle es un
+// error tecnico (excepcion, JSON) se cambian por una frase; el resto muestra
+// el detalle, que ya esta en castellano.
+const MOTIVO_POR_CODIGO: Record<string, string> = {
+  error_gateway: "No se pudo consultar al modelo de IA: el servicio respondio con un error.",
+  error_parseo: "El modelo respondio algo que no se pudo leer como una lectura del episodio.",
+  proveedor_no_disponible: "No habia un modelo de IA real conectado cuando se clasifico.",
+}
+
+function motivoLegible(motivo: string | null): string {
+  if (!motivo) return "Sin motivo registrado."
+  const m = /^juez_[a-z0-9_]*?(error_gateway|error_parseo|proveedor_no_disponible)?:\s*(.*)$/s.exec(
+    motivo,
+  )
+  if (m) {
+    const codigo = m[1]
+    if (codigo && MOTIVO_POR_CODIGO[codigo]) return MOTIVO_POR_CODIGO[codigo]
+    const detalle = (m[2] ?? "").trim()
+    return detalle || "El juez no dejo una descripcion del motivo."
+  }
+  if (/^juez_[a-z0-9_]+$/.test(motivo)) return "El juez no dejo una descripcion del motivo."
+  return motivo
+}
+
+// dd/mm hh:mm en hora de Argentina (la de la comision).
+function fechaCorta(iso: string | null | undefined): string | null {
+  if (!iso) return null
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return null
+  return d.toLocaleString("es-AR", {
+    day: "2-digit",
+    month: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+    timeZone: "America/Argentina/Buenos_Aires",
+  })
+}
+
+interface ContextoFila {
+  resumen: Map<string, EpisodeResumen>
+  nombres: Map<string, string>
+}
+
+// Una llamada de resumen y una de perfiles por comision de la cola. Si alguna
+// falla, la fila cae al dato que haya (el UUID sigue visible).
+async function cargarContexto(
+  items: ReviewQueueItem[],
+  getToken: TokenGetter,
+): Promise<ContextoFila> {
+  const porComision = new Map<string, string[]>()
+  for (const i of items) {
+    const ids = porComision.get(i.comision_id) ?? []
+    ids.push(i.episode_id)
+    porComision.set(i.comision_id, ids)
+  }
+  const resumen = new Map<string, EpisodeResumen>()
+  const nombres = new Map<string, string>()
+  await Promise.all(
+    [...porComision.entries()].map(async ([comision, ids]) => {
+      const [filas, perfiles] = await Promise.all([
+        getEpisodesResumen(comision, ids, getToken).catch(() => []),
+        listStudentProfiles(comision, getToken).catch(() => []),
+      ])
+      for (const f of Array.isArray(filas) ? filas : []) resumen.set(f.episode_id, f)
+      for (const p of Array.isArray(perfiles) ? perfiles : []) {
+        if (p.full_name) nombres.set(p.student_pseudonym, p.full_name)
+      }
+    }),
+  )
+  return { resumen, nombres }
+}
+
 // Errores de dominio de `submitReview`: `throwIfNotOk` (lib/api.ts) adjunta
 // `status` y `detail` al Error. 400 → `detail` es un string (mensaje del
 // dominio, ya legible). 409 → `detail` es `{message, retryable}`; el mensaje
@@ -209,6 +298,11 @@ export function RevisionColaView({ comisionId, getToken }: Props) {
   const [error, setError] = useState<string | null>(null)
   const [expandedId, setExpandedId] = useState<string | null>(null)
 
+  const [contexto, setContexto] = useState<ContextoFila>({
+    resumen: new Map(),
+    nombres: new Map(),
+  })
+
   const fetchQueue = useCallback(() => getReviewQueue(comisionId, getToken), [comisionId, getToken])
 
   useEffect(() => {
@@ -217,7 +311,11 @@ export function RevisionColaView({ comisionId, getToken }: Props) {
     setError(null)
     fetchQueue()
       .then((res) => {
-        if (!cancelled) setItems(res.items)
+        if (cancelled) return
+        setItems(res.items)
+        cargarContexto(res.items, getToken).then((ctx) => {
+          if (!cancelled) setContexto(ctx)
+        })
       })
       .catch((e) => {
         if (!cancelled) setError(String(e))
@@ -228,7 +326,7 @@ export function RevisionColaView({ comisionId, getToken }: Props) {
     return () => {
       cancelled = true
     }
-  }, [fetchQueue])
+  }, [fetchQueue, getToken])
 
   const handleReviewed = (episodeId: string) => {
     setItems((prev) => prev?.filter((i) => i.episode_id !== episodeId) ?? prev)
@@ -240,7 +338,7 @@ export function RevisionColaView({ comisionId, getToken }: Props) {
   return (
     <PageContainer
       title="Cola de revisión"
-      description="Episodios que el clasificador no pudo resolver solo. Cada grupo te pide una decisión distinta."
+      description="Episodios que el clasificador no pudo resolver solo. En cada uno decidís qué etiqueta de apropiación le corresponde, después de mirar su traza; esa decisión pasa a ser la del episodio."
       eyebrow="Inicio · Cola de revisión"
       helpContent={helpContent.revisionCola}
     >
@@ -279,6 +377,8 @@ export function RevisionColaView({ comisionId, getToken }: Props) {
                     onReviewed={() => handleReviewed(item.episode_id)}
                     getToken={getToken}
                     decidible={config.decidible !== false}
+                    resumen={contexto.resumen.get(item.episode_id)}
+                    nombres={contexto.nombres}
                   />
                 ))}
               </ul>
@@ -297,13 +397,25 @@ interface ReviewRowProps {
   onReviewed: () => void
   getToken: TokenGetter
   decidible: boolean
+  resumen: EpisodeResumen | undefined
+  nombres: Map<string, string>
 }
 
-function ReviewRow({ item, expanded, onToggle, onReviewed, getToken, decidible }: ReviewRowProps) {
+function ReviewRow({
+  item,
+  expanded,
+  onToggle,
+  onReviewed,
+  getToken,
+  decidible,
+  resumen,
+  nombres,
+}: ReviewRowProps) {
   const [verdict, setVerdict] = useState("")
   const [reason, setReason] = useState("")
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
+  const fecha = fechaCorta(item.classified_at ?? resumen?.opened_at)
 
   const handleSubmit = async () => {
     setSubmitting(true)
@@ -322,9 +434,19 @@ function ReviewRow({ item, expanded, onToggle, onReviewed, getToken, decidible }
     <li data-testid={`review-row-${item.episode_id}`} className="p-3">
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div className="min-w-0">
-          <div className="font-mono text-xs text-ink break-all">{item.episode_id}</div>
-          <div className="text-xs text-muted mt-0.5">
-            {item.needs_review_reason ?? "sin motivo registrado"}
+          <div className="flex flex-wrap items-baseline gap-x-2 text-sm text-ink">
+            <span className="font-semibold">
+              {resumen ? studentShortLabel(resumen.student_pseudonym, nombres) : "Alumno"}
+            </span>
+            {resumen?.ejercicio_titulo && <span>· {resumen.ejercicio_titulo}</span>}
+            {resumen?.tarea_titulo && (
+              <span className="text-xs text-muted">({resumen.tarea_titulo})</span>
+            )}
+            {fecha && <span className="text-xs text-muted tabular-nums">· {fecha}</span>}
+          </div>
+          <div className="text-xs text-muted mt-0.5">{motivoLegible(item.needs_review_reason)}</div>
+          <div className="font-mono text-[11px] text-muted-soft break-all mt-0.5">
+            {item.episode_id}
           </div>
         </div>
         <div className="flex items-center gap-2 shrink-0">
