@@ -152,8 +152,8 @@ export function PedirAyudaModal({
     <Modal isOpen={isOpen} onClose={onClose} title="Pedir ayuda a tu docente" size="sm">
       <div className="space-y-4" data-testid="pedir-ayuda-modal">
         <p className="text-xs text-muted leading-relaxed">
-          Esto le llega a tu docente, no al tutor. No es una pista: el tutor sigue siendo tu ayuda
-          para resolver el ejercicio.
+          Esto le llega a tu docente. No es una pista: el tutor sigue siendo tu ayuda para resolver
+          el ejercicio.
         </p>
 
         {enviado ? (
