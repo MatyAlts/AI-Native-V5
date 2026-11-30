@@ -118,6 +118,9 @@ class TareaPracticaUpdate(BaseModel):
     def check_test_case_types(self) -> TareaPracticaUpdate:
         if self.test_cases is not None:
             _validar_tipos_de_test_case(self.test_cases)
+        # HU-058: PATCH parcial, solo se cruza si vienen los dos campos. Si viene
+        # uno solo, lo cruza `TareaPracticaService.update` contra lo guardado.
+        validar_casos_pseint(self.language, self.test_cases)
         return self
 
 
