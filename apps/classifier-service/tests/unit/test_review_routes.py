@@ -45,7 +45,8 @@ class _SesionConVigente:
 
     async def execute(self, *_a: Any, **_k: Any) -> Any:
         vigente = SimpleNamespace(comision_id=uuid4())
-        return SimpleNamespace(scalar_one_or_none=lambda: vigente)
+        # HU-068: `all` para la consulta de fechas de la cola de revisión.
+        return SimpleNamespace(scalar_one_or_none=lambda: vigente, all=lambda: [])
 
 
 @contextlib.asynccontextmanager

@@ -13,7 +13,7 @@ from uuid import UUID
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from platform_ops import pasiva_por_sobreuso
+from platform_ops import pasiva_por_sobreuso, sin_veredicto
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -100,6 +100,13 @@ class ClassificationOut(BaseModel):
     # no da el consejo de CII con menos de 3. None en clasificaciones previas a
     # HU-009, que no lo persistieron: el front no muestra el consejo.
     cii_iteraciones: int | None = None
+    # HU-068: el juez no decidió y ningún docente lo revisó, así que
+    # `appropriation` es la etiqueta del proxy conductual y no un veredicto. La
+    # calcula `platform_ops.sin_veredicto`, único lugar de la regla; la pantalla
+    # del episodio dice «Sin veredicto» en vez de mostrar la etiqueta.
+    sin_veredicto: bool = False
+    # Motivo crudo por el que el episodio quedó en revisión (`features`), o None.
+    needs_review_reason: str | None = None
 
     class Config:
         from_attributes = True
@@ -415,6 +422,9 @@ def _salida(c: Classification) -> ClassificationOut:
     out.pasiva_por_sobreuso = pasiva_por_sobreuso(c.appropriation, c.features)
     iteraciones = (feats.get("cii") or {}).get("iterations")
     out.cii_iteraciones = iteraciones if isinstance(iteraciones, int) else None
+    out.sin_veredicto = sin_veredicto(c.features)
+    motivo = feats.get("needs_review_reason")
+    out.needs_review_reason = motivo if isinstance(motivo, str) else None
     return out
 
 

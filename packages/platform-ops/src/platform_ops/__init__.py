@@ -79,6 +79,7 @@ from platform_ops.longitudinal import (
     build_trajectories,
     ordinal_progreso,
     pasiva_por_sobreuso,
+    sin_veredicto,
     subgrupo_key_de,
     summarize_cohort,
 )
@@ -180,6 +181,7 @@ __all__ = [
     "position_in_quartiles",
     "resolve_episode_languages",
     "set_tenant_rls",
+    "sin_veredicto",
     "subgrupo_key_de",
     "summarize_cohort",
 ]

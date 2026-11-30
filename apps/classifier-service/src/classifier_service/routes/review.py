@@ -12,6 +12,7 @@ prefijo) — no hace falta tocar el `ROUTE_MAP`.
 from __future__ import annotations
 
 import logging
+from datetime import datetime
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -93,6 +94,8 @@ class ReviewQueueItemOut(BaseModel):
     appropriation: str
     needs_review_reason: str | None
     estado_juez: str | None
+    # HU-068: la cola muestra la fecha de cada episodio.
+    classified_at: datetime | None = None
 
 
 class ReviewQueueOut(BaseModel):
@@ -120,6 +123,17 @@ async def get_review_queue(
         )
     async with tenant_session(user.tenant_id) as session:
         items = await list_review_queue(session, comision_id=comision_id)
+        # HU-068: la fecha de cada fila. Se lee aparte, por id de la
+        # clasificación, porque `services/review.py` está congelado por la
+        # aceptación de HU-007 (N03) y su `ReviewQueueItem` no la trae.
+        fechas: dict[int, datetime] = {}
+        if items:
+            filas = await session.execute(
+                select(Classification.id, Classification.classified_at).where(
+                    Classification.id.in_([i.classification_id for i in items])
+                )
+            )
+            fechas = {fila.id: fila.classified_at for fila in filas.all()}
     if filtrar:
         visibles: dict[UUID, bool] = {}
         for c in {i.comision_id for i in items}:
@@ -141,6 +155,7 @@ async def get_review_queue(
                 appropriation=i.appropriation,
                 needs_review_reason=i.needs_review_reason,
                 estado_juez=i.estado_juez,
+                classified_at=fechas.get(i.classification_id),
             )
             for i in items
         ],
