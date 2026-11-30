@@ -1527,7 +1527,9 @@ export async function markEjercicioCompleted(
       pruebas_total: pruebas?.total ?? null,
     }),
   })
-  if (!r.ok) throw new Error(`mark ejercicio completed failed: ${r.status}`)
+  // HU-071: con el status, para que la pantalla de cierre distinga el 409 (la
+  // entrega ya no esta en draft/returned: el TP ya fue entregado).
+  if (!r.ok) throw await apiErrorDe("mark ejercicio completed", r)
   return (await r.json()) as Entrega
 }
 
