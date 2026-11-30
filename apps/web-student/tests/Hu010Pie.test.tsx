@@ -27,8 +27,9 @@ function versionDelTutor(): string {
 
 describe("HU-010 · el pie dice la version real del tutor (C03)", () => {
   // HU-064 (2026-11-30): el control se mueve a v1.12.1 junto con config.py.
-  it("la config del tutor esta en v1.12.1 (control)", () => {
-    expect(versionDelTutor()).toBe("v1.12.1")
+  // HU-069 (2026-11-30): el control se mueve a v1.12.2 junto con config.py.
+  it("la config del tutor esta en v1.12.2 (control)", () => {
+    expect(versionDelTutor()).toBe("v1.12.2")
   })
 
   it("el pie muestra la misma version que corre el tutor", () => {
