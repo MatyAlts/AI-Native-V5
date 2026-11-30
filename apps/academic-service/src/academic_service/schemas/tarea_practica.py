@@ -14,7 +14,7 @@ from decimal import Decimal
 from typing import Any, Literal
 from uuid import UUID
 
-from platform_contracts.academic import DEFAULT_LANGUAGE, Language
+from platform_contracts.academic import DEFAULT_LANGUAGE, Language, validar_casos_pseint
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 # Tipos de test case admitidos. Espeja el `Literal` de
@@ -87,6 +87,8 @@ class TareaPracticaCreate(TareaPracticaBase):
     @model_validator(mode="after")
     def check_test_case_types(self) -> TareaPracticaCreate:
         _validar_tipos_de_test_case(self.test_cases)
+        # HU-058: una TP PSeInt solo acepta casos de entrada y salida.
+        validar_casos_pseint(self.language, self.test_cases)
         return self
 
 
