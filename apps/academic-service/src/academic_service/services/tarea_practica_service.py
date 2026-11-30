@@ -31,6 +31,7 @@ from platform_contracts.academic import (
     Language,
     TpEjercicioCreate,
     TpEjerciciosValidator,
+    validar_casos_pseint,
     validar_lenguaje_unico,
     validar_tp_no_vacia,
 )
@@ -149,6 +150,18 @@ class TareaPracticaService:
         changes = data.model_dump(exclude_unset=True, exclude_none=True)
         # Quitar unidad_id de changes para aplicarlo por separado (acepta None)
         changes.pop("unidad_id", None)
+
+        # HU-058: el schema solo cruza language y test_cases si vienen juntos.
+        # Un PATCH con uno solo se cruza contra lo guardado, antes de tocar el objeto.
+        try:
+            validar_casos_pseint(
+                changes.get("language", obj.language),
+                changes.get("test_cases", obj.test_cases),
+            )
+        except ValueError as e:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(e)
+            ) from e
 
         # Drift detection (ADR-016): si la instancia viene del template y todavía
         # no está drifteada, ver si alguno de los campos canónicos del patch
