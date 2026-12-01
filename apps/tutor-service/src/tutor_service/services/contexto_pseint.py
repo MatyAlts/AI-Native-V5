@@ -33,7 +33,13 @@ from __future__ import annotations
 #   está mal para asignar». En la corrida 02 de testing (tutor v1.12.0) el
 #   tutor le marcó `=` como error a quien asignaba con `=`, aunque la
 #   plataforma lo acepta (HU-061).
-CONTEXTO_PSEINT_VERSION = "1.4.0"
+# 1.5.0 (30/11/2026, HU-070): suma a la ficha tres hechos verificados con el
+#   intérprete de la plataforma: cada `Definir` lleva un solo tipo, los
+#   nombres de variable pueden llevar tildes y ñ, y después de `Entonces` o
+#   `Hacer` no van dos puntos. En la corrida 03 de testing (tutor v1.12.1) el
+#   tutor enseñó `Definir edad, precio Como Entero, Real`, dijo que los
+#   nombres no pueden tener tildes y pidió dos puntos después de `Si`.
+CONTEXTO_PSEINT_VERSION = "1.5.0"
 
 LENGUAJE_PSEINT = "pseint"
 
@@ -114,8 +120,17 @@ FICHA_PSEINT = (
     "sumar un texto con un número es un error.\n"
     "- `Imprimir` y `Mostrar` son sinónimos de Escribir: escriben igual.\n"
     "- Los paréntesis en Escribir valen: `Escribir (x + 1)` es correcto.\n"
+    "- Cada Definir lleva un solo tipo: `Definir edad, precio Como Entero, "
+    "Real` es un error. Se escribe en dos líneas: `Definir edad Como Entero` "
+    "y `Definir precio Como Real`. Varias variables del mismo tipo sí van "
+    "juntas: `Definir a, b Como Entero` es correcto.\n"
+    "- Los nombres de variable pueden llevar tildes y ñ: `cólor` y `año` "
+    "andan.\n"
     "- `y`, `o`, `no` y `mod` son palabras reservadas: no pueden ser nombres "
-    "de variable (`Definir x, y` es un error).\n"
+    "de variable (`Definir x, y` es un error porque `y` es reservada, no por "
+    "la coma).\n"
+    "- Después de `Entonces` o `Hacer` no van dos puntos: "
+    "`Si x > 1 Entonces:` es un error.\n"
     "- En ejercicios con ciclos, o cuando no entiende qué hace su código, "
     'ofrecele el botón "Paso a paso": hace la prueba de escritorio y le '
     "muestra el valor de cada variable en cada paso."
