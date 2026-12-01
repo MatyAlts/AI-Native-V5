@@ -96,7 +96,9 @@ describe("veredicto del episodio en vista docente", () => {
     await waitFor(() => {
       expect(screen.getByText("Uso intensivo del tutor")).toBeInTheDocument()
     })
-    expect(screen.queryByText(/Delegacion pasiva/i)).not.toBeInTheDocument()
+    // HU-075: la escala «Delegación pasiva · Superficial · Reflexiva» está
+    // siempre a la vista; lo que no puede pasar es que la sobreuso la marque.
+    expect(screen.queryByRole("listitem", { current: true })).toBeNull()
     // El label y la accion persistidos del subgrupo tampoco se muestran.
     expect(screen.queryByText("Dependiente (sobreuso)")).not.toBeInTheDocument()
     expect(screen.queryByText(/Intervenir - se apoya/i)).not.toBeInTheDocument()
@@ -117,9 +119,9 @@ describe("veredicto del episodio en vista docente", () => {
       }),
     })
     renderWithRouter(<EpisodeNLevelView getToken={async () => "t"} initialEpisodeId={EPISODE_ID} />)
-    await waitFor(() => {
-      expect(screen.getByText("Delegacion pasiva")).toBeInTheDocument()
-    })
+    // HU-075: el veredicto es el punto resaltado de la escala, con tilde.
+    const resaltado = await screen.findByRole("listitem", { current: true })
+    expect(resaltado).toHaveTextContent("Delegación pasiva")
     expect(screen.queryByText("Uso intensivo del tutor")).not.toBeInTheDocument()
   })
 })

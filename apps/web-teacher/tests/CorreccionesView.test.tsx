@@ -337,6 +337,8 @@ describe("CorreccionesView — GradingFormView", () => {
       target: { value: "Buen trabajo" },
     })
     fireEvent.click(screen.getByTestId("calificar-btn"))
+    // HU-075 C04: publicar pide confirmación; se confirma en el diálogo.
+    fireEvent.click(await screen.findByTestId("confirmar-publicar-btn"))
 
     await waitFor(() => {
       expect(screen.getByTestId("devolver-btn")).toBeDefined()
@@ -379,6 +381,8 @@ describe("CorreccionesView — GradingFormView", () => {
     fireEvent.change(screen.getByTestId("nota-final-input"), { target: { value: "7" } })
     fireEvent.change(screen.getByTestId("feedback-input"), { target: { value: "Correcto" } })
     fireEvent.click(screen.getByTestId("calificar-btn"))
+    // HU-075 C04: publicar pide confirmación; se confirma en el diálogo.
+    fireEvent.click(await screen.findByTestId("confirmar-publicar-btn"))
 
     await waitFor(() => {
       expect(screen.getByTestId("devolver-btn")).toBeDefined()
@@ -714,6 +718,8 @@ describe("CorreccionesView — re-entrega (submitted con calificacion previa)", 
     fireEvent.change(screen.getByTestId("nota-final-input"), { target: { value: "9" } })
     fireEvent.change(screen.getByTestId("feedback-input"), { target: { value: "Mejoró mucho" } })
     fireEvent.click(screen.getByTestId("calificar-btn"))
+    // HU-075 C04: publicar pide confirmación; se confirma en el diálogo.
+    fireEvent.click(await screen.findByTestId("confirmar-publicar-btn"))
   }
 
   const escrituras = (calls: { method: string; url: string }[]) =>
