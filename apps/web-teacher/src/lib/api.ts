@@ -2023,6 +2023,11 @@ export interface EntregaDocente {
   es_reentrega?: boolean
   /** Nota de la calificacion vigente (la anterior, si es una re-entrega). */
   nota_final?: number | null
+  /** Fecha de la calificacion vigente; `null` sin calificacion. */
+  graded_at?: string | null
+  /** Codigo y titulo del TP, resueltos por el listado (null si no son visibles). */
+  tarea_codigo?: string | null
+  tarea_titulo?: string | null
 }
 
 export interface ArtefactoEjercicio {
@@ -2113,6 +2118,33 @@ export async function listEntregas(
     meta: { cursor_next: string | null; total?: number | null; limit?: number | null }
   }
   return { data: body.data, meta: body.meta }
+}
+
+/**
+ * Totales por estado de `GET /api/v1/entregas/conteos`. Cada numero es igual al
+ * total del listado con ese `estado` (mismo alcance en el servidor), asi que la
+ * lista los muestra tal cual en vez de contar lo cargado.
+ */
+export interface EntregaConteos {
+  draft: number
+  submitted: number
+  graded: number
+  returned: number
+  /** Parte de `submitted` que ya tenia una calificacion vigente. */
+  reentregas: number
+}
+
+export async function contarEntregas(
+  params: { comision_id: string; tarea_practica_id?: string },
+  getToken?: TokenGetter,
+): Promise<EntregaConteos> {
+  const qs = new URLSearchParams({ comision_id: params.comision_id })
+  if (params.tarea_practica_id) qs.set("tarea_practica_id", params.tarea_practica_id)
+  const r = await fetch(`/api/v1/entregas/conteos?${qs.toString()}`, {
+    headers: await authHeaders(getToken),
+  })
+  await throwIfNotOk(r)
+  return (await r.json()) as EntregaConteos
 }
 
 export async function getEntrega(id: string, getToken?: TokenGetter): Promise<EntregaDocente> {
@@ -2213,6 +2245,7 @@ export async function getEntregaArtefacto(
 
 export const entregasDocenteApi = {
   list: listEntregas,
+  conteos: contarEntregas,
   get: getEntrega,
   calificar: calificarEntrega,
   devolver: devolverEntrega,

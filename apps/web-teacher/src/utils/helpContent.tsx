@@ -755,34 +755,46 @@ export const helpContent: HelpContentMap = {
     <div className="space-y-4 text-sidebar-text-muted">
       <p className="text-lg font-medium text-[var(--text-inverse)]">Correcciones</p>
       <p>
-        Lista las entregas de trabajos practicos de los estudiantes de la comision. Cada fila
-        muestra el estudiante (pseudonimo), la TP, el estado actual y la fecha de entrega.
+        Las entregas de la comision, agrupadas en cuatro secciones segun lo que tenes que hacer con
+        cada una. Los numeros de arriba son los totales reales de la comision (no lo que se ve en
+        pantalla) y cada uno lleva a su seccion.
       </p>
       <ul className="list-disc list-inside space-y-2 ml-4">
         <li>
-          <strong>Enviada:</strong> el estudiante entrego todos los ejercicios y espera correccion.
-          Usa el boton "Corregir" para abrir el formulario de calificacion.
+          <strong>Pendiente a corregir:</strong> el estudiante entrego y espera tu nota. Estan
+          ordenadas de la mas vieja a la mas nueva. Usa "Corregir" para abrir el formulario de
+          calificacion, o "Corregir en lote" para encadenarlas sin volver a la lista. En el lote, "Corregir con
+          IA cada entrega" deja la IA corrigiendo una entrega por delante.
         </li>
         <li>
-          <strong>Calificada:</strong> ya tiene la nota publicada (el estudiante la ve apenas la
+          <strong>Re-entrega:</strong> una entrega que el estudiante volvio a mandar tras una
+          devolucion aparece en Pendiente a corregir con "Re-entrega · antes N" (la nota anterior)
+          y, si pediste ejercicios puntuales, cuales rehizo.
+        </li>
+        <li>
+          <strong>Correcciones devueltas para mejoras:</strong> le pediste al estudiante que rehaga
+          algun ejercicio. No tenes que hacer nada hasta que lo vuelva a entregar; ahi pasa a
+          Pendiente a corregir.
+        </li>
+        <li>
+          <strong>Corregido:</strong> ya tiene la nota publicada (el estudiante la ve apenas la
           guardas con "Publicar nota"). Si queres que corrija algo, usa "Pedir correccion": es
-          opcional y elegis que ejercicios tiene que rehacer.
+          opcional y elegis que ejercicios tiene que rehacer. Si la nota esta aprobada (6 o mas),
+          te avisa antes, porque devolver le vuelve a dejar el trabajo pendiente al alumno; podes
+          devolverlo igual.
         </li>
         <li>
-          <strong>Devuelta:</strong> el estudiante tiene que corregir los ejercicios que pediste;
-          los demas quedan como los entrego.
+          <strong>Trabajos en proceso:</strong> el estudiante abrio el TP pero todavia no lo
+          entrego. Sirve para ver quien esta trabajando y cuantos ejercicios lleva.
         </li>
         <li>
-          <strong>Re-entrega:</strong> la tarjeta de una entrega que el estudiante volvio a mandar
-          tras una devolucion dice "Re-entrega · antes N" (la nota anterior) y, si pediste corregir
-          ejercicios puntuales, cuales. "Solo re-entregas" deja en la lista unicamente esas, y
-          "Corregir en lote" arranca solo con ellas.
+          <strong>Filtro por TP:</strong> el selector "Trabajo practico" deja en las cuatro
+          secciones, en sus totales y en "Corregir en lote" solo las entregas del TP que elijas. Al
+          cambiar de comision vuelve a "Todos los TPs".
         </li>
         <li>
-          <strong>Filtro por TP:</strong> el selector "Todos los TP" deja en la lista solo las
-          entregas del trabajo practico que elijas. Se combina con el estado, "Solo re-entregas" y
-          la busqueda por alumno, y "Cargar mas" y "Corregir en lote" lo respetan. Al cambiar de
-          comision vuelve a "Todos los TP".
+          <strong>Busqueda por alumno:</strong> recorre las secciones abiertas, hasta 200 trabajos
+          por seccion.
         </li>
         <li>
           <strong>Drill-down de episodios:</strong> en la vista de correccion, cada ejercicio
@@ -802,6 +814,19 @@ export const helpContent: HelpContentMap = {
         La nota la decidis vos, siempre.
       </p>
       <ul className="list-disc list-inside space-y-2 ml-4">
+        <li>
+          <strong>"Corregir todo con IA" corrige todos los ejercicios de una vez.</strong> Antes de
+          gastar te muestra cuales se corrigen, cuales ya estaban corregidos con el mismo codigo (no
+          se vuelven a pagar), cuales no se pueden corregir y por que, y cuantas correcciones te
+          quedan hoy. Nada se corrige hasta que confirmas. Salen de a 3 a la vez, y el estado de
+          cada ejercicio se actualiza solo, sin desplegarlo.
+        </li>
+        <li>
+          <strong>En "Corregir en lote" la IA va una entrega por delante.</strong> Con "Corregir con
+          IA cada entrega" prendido, corrige la entrega que estas viendo y, cuando termina de
+          mandarla, la siguiente mientras revisas. No lanza la cola entera: se quedaria sin cuota y
+          la mayoria fallaria esperando turno. Si se termina la cuota, se apaga sola y seguis a mano.
+        </li>
         <li>
           <strong>El promedio muestra el calculo.</strong> Cada ejercicio pondera por su
           `peso_en_tp`. Si falta la correccion de alguno, NO se promedia: un promedio sobre 3 de 4

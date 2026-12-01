@@ -6,6 +6,7 @@ Flujo de estado:
 Endpoints:
   POST   /api/v1/entregas                      crear draft (idempotente)
   GET    /api/v1/entregas                      listar con filtros
+  GET    /api/v1/entregas/conteos              totales por estado (mismo alcance)
   GET    /api/v1/entregas/{id}                 detalle
   POST   /api/v1/entregas/{id}/submit          draft -> submitted + audit tp_entregada
   PATCH  /api/v1/entregas/{id}/ejercicio/{n}   marcar ejercicio completado
@@ -27,7 +28,7 @@ from uuid import UUID
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from sqlalchemy import and_, bindparam, exists, not_, select, text
+from sqlalchemy import and_, bindparam, exists, func, not_, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -42,6 +43,7 @@ from evaluation_service.schemas.entrega import (
     CalificacionOut,
     CalificacionUpdate,
     EntregaArtefactoOut,
+    EntregaConteosOut,
     EntregaCreate,
     EntregaListMeta,
     EntregaListResponse,
@@ -180,6 +182,122 @@ async def list_entregas(
 
     Orden estable por `id` ASC para que el cursor sea determinista.
     """
+    conditions = await _condiciones_de_listado(
+        db,
+        user,
+        tarea_practica_id=tarea_practica_id,
+        comision_id=comision_id,
+        estado=estado,
+        student_pseudonym=student_pseudonym,
+        reentrega=reentrega,
+        propias=propias,
+    )
+
+    if cursor is not None:
+        conditions.append(Entrega.id > cursor)
+
+    stmt = select(Entrega).where(and_(*conditions)).order_by(Entrega.id.asc()).limit(limit)
+    rows = (await db.execute(stmt)).scalars().all()
+    # Una sola consulta para TODO el lote (hasta `limit` filas), no una por
+    # fila — ver `_tp_metadata`/`_notas_metadata`.
+    tp_meta = await _tp_metadata(db, {r.tarea_practica_id for r in rows})
+    notas_meta = await _notas_metadata(db, {r.id for r in rows})
+    data = [_entrega_out_con_tp(r, tp_meta, notas_meta) for r in rows]
+    cursor_next = str(rows[-1].id) if len(rows) == limit else None
+    return EntregaListResponse(
+        data=data,
+        meta=EntregaListMeta(cursor_next=cursor_next, limit=limit),
+    )
+
+
+# Declarada ANTES de `/{entrega_id}`: FastAPI matchea en orden de registro, y
+# con la otra primero "conteos" se intenta parsear como UUID y responde 422.
+@router.get("/conteos", response_model=EntregaConteosOut)
+async def contar_entregas(
+    comision_id: UUID | None = None,
+    tarea_practica_id: UUID | None = None,
+    user: User = Depends(require_permission("entrega", "read")),
+    db: AsyncSession = Depends(get_db),
+) -> EntregaConteosOut:
+    """Cuantas entregas hay en cada estado, con el MISMO alcance que el listado.
+
+    Sirve a la lista de Correcciones del web-teacher (change
+    `correcciones-lista-secciones`): los totales de cada seccion salian de
+    contar lo cargado en pantalla, y al filtrar por estado los demas bajaban a 0.
+
+    Una comision ajena no da 403: da todo en 0, igual que el listado devuelve
+    una lista vacia. Asi no se distingue "no tiene entregas" de "no es tuya".
+    """
+    conditions = await _condiciones_de_listado(
+        db,
+        user,
+        tarea_practica_id=tarea_practica_id,
+        comision_id=comision_id,
+        estado=None,
+        student_pseudonym=None,
+        reentrega=None,
+        propias=False,
+        ocultar_draft_sin_estado=False,
+    )
+    stmt = (
+        select(
+            Entrega.estado,
+            func.count(),
+            func.count().filter(_es_reentrega()),
+        )
+        .where(and_(*conditions))
+        .group_by(Entrega.estado)
+    )
+    totales = EntregaConteosOut()
+    for estado, n, n_reentregas in (await db.execute(stmt)).all():
+        # Un estado fuera de los cuatro conocidos no se cuela como otro: se
+        # ignora (el CHECK de la tabla hoy no lo permite).
+        if estado in ("draft", "submitted", "graded", "returned"):
+            setattr(totales, estado, n)
+        totales.reentregas += n_reentregas
+    return totales
+
+
+def _es_reentrega() -> ColumnElement[bool]:
+    """Re-entrega = `submitted` + calificacion vigente (D1 de
+    `reentregas-marcadas-en-pendientes`). Una sola definicion para el filtro del
+    listado y para el total de `/conteos`: si divergen, el numero de arriba y
+    las filas marcadas dejan de coincidir."""
+    return and_(
+        Entrega.estado == "submitted",
+        exists().where(
+            Calificacion.entrega_id == Entrega.id,
+            Calificacion.deleted_at.is_(None),
+        ),
+    )
+
+
+async def _condiciones_de_listado(
+    db: AsyncSession,
+    user: User,
+    *,
+    tarea_practica_id: UUID | None,
+    comision_id: UUID | None,
+    estado: str | None,
+    student_pseudonym: UUID | None,
+    reentrega: bool | None,
+    propias: bool,
+    ocultar_draft_sin_estado: bool = True,
+) -> list[ColumnElement[bool]]:
+    """Las condiciones WHERE de lo que el caller puede ver, con sus filtros.
+
+    La comparten `list_entregas` y `contar_entregas` A PROPOSITO, y no es por
+    prolijidad: el alcance (que comisiones ve un docente, cuando un docente se
+    degrada a alumno, la rama del alumno) es la parte sensible de este archivo.
+    Con dos copias, el dia que alguien endurezca una, la otra queda contando
+    entregas que el listado ya no muestra — o peor, revelando cuantas hay en
+    una comision ajena. El caso del 02/10 (comentario de abajo) es exactamente
+    ese tipo de divergencia entre ramas.
+
+    `ocultar_draft_sin_estado`: el listado sin estado esconde los `draft`
+    (NEW-004). `/conteos` cuenta cada estado como si se lo hubiera pedido
+    explicito, asi que pasa `False` y agrupa. NO cambia nada mas.
+    """
     # Con `propias` la vista alumno no depende del rol: entra como alumno.
     is_docente = not propias and bool(
         user.roles & frozenset({"superadmin", "docente_admin", "docente", "jtp", "auxiliar"})
@@ -244,17 +362,10 @@ async def list_entregas(
     if estado:
         conditions.append(Entrega.estado == estado)
     if reentrega is not None:
-        # Re-entrega = `submitted` + calificacion vigente (D1). En SQL y no en
-        # Python: la lista pagina con cursor y un recorte posterior daria
-        # paginas incompletas (D2). Va ANTES del aislamiento por comision, que
-        # se agrega despues sin tocarse.
-        es_reentrega = and_(
-            Entrega.estado == "submitted",
-            exists().where(
-                Calificacion.entrega_id == Entrega.id,
-                Calificacion.deleted_at.is_(None),
-            ),
-        )
+        # En SQL y no en Python: la lista pagina con cursor y un recorte
+        # posterior daria paginas incompletas (D2). Va ANTES del aislamiento por
+        # comision, que se agrega despues sin tocarse.
+        es_reentrega = _es_reentrega()
         conditions.append(es_reentrega if reentrega else not_(es_reentrega))
 
     if is_docente:
@@ -279,26 +390,12 @@ async def list_entregas(
         # un `student_pseudonym` concreto es un lookup puntual (ej. reabrir un
         # episodio para que el alumno retome) y ahi SI hay que ver su draft, que
         # es justamente la entrega en curso a resetear.
-        if not estado and not student_pseudonym:
+        if ocultar_draft_sin_estado and not estado and not student_pseudonym:
             conditions.append(Entrega.estado != "draft")
     else:
         conditions.append(Entrega.student_pseudonym == user.id)
 
-    if cursor is not None:
-        conditions.append(Entrega.id > cursor)
-
-    stmt = select(Entrega).where(and_(*conditions)).order_by(Entrega.id.asc()).limit(limit)
-    rows = (await db.execute(stmt)).scalars().all()
-    # Una sola consulta para TODO el lote (hasta `limit` filas), no una por
-    # fila — ver `_tp_metadata`/`_notas_metadata`.
-    tp_meta = await _tp_metadata(db, {r.tarea_practica_id for r in rows})
-    notas_meta = await _notas_metadata(db, {r.id for r in rows})
-    data = [_entrega_out_con_tp(r, tp_meta, notas_meta) for r in rows]
-    cursor_next = str(rows[-1].id) if len(rows) == limit else None
-    return EntregaListResponse(
-        data=data,
-        meta=EntregaListMeta(cursor_next=cursor_next, limit=limit),
-    )
+    return conditions
 
 
 @router.get("/{entrega_id}", response_model=EntregaOut)

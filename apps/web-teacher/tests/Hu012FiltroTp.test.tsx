@@ -12,9 +12,16 @@
  *
  * C01  El selector existe, arranca en "Todos los TP" y lista los TP.
  * C02  Elegir un TP pide al servidor `tarea_practica_id` y muestra solo esas.
- * C03  Se combina con "Solo re-entregas" (los dos parametros en el pedido).
- * C04  "Cargar mas" mantiene el TP elegido.
- * C05  Un TP sin entregas lo dice: "No hay entregas de este TP".
+ * C03  Con un TP elegido, "Corregir en lote" cuenta solo ese TP.
+ * C04  "Ver las N restantes" mantiene el TP elegido.
+ * C05  Un TP sin entregas lo dice: "No hay trabajos de este TP en esta seccion".
+ *
+ * Revision 2026-12-01 (change `correcciones-lista-secciones`, propuesta y mockup
+ * aprobados por Neyen): el toggle "Solo re-entregas" y el boton "Cargar mas" se
+ * quitaron de la UI. C03 dejo de probar el toggle y prueba la cola del lote con
+ * el TP (spec "Filtro por trabajo practico"); C04 y C05 siguen el texto nuevo.
+ * El contrato del selector (aria-label, "Todos los TP...", un TP por opcion) no
+ * cambio.
  * N01  Con "Todos los TP" el pedido no lleva `tarea_practica_id` (como hoy).
  * N02  Al cambiar de comision el filtro vuelve a "Todos los TP".
  */
@@ -103,6 +110,19 @@ function stubFetch(opts: { paginar?: boolean } = {}) {
       }
       const m = u.match(/\/api\/v1\/tareas-practicas\/([0-9a-f-]+)/)
       if (m) return json(TPS.find((t) => t.id === m[1]) ?? TPS[0])
+      if (u.includes("/api/v1/entregas/conteos?")) {
+        let data = TODAS.filter((e) => e.comision_id === q.get("comision_id"))
+        const tpId = q.get("tarea_practica_id")
+        if (tpId) data = data.filter((e) => e.tarea_practica_id === tpId)
+        const n = (estado: string) => data.filter((e) => e.estado === estado).length
+        return json({
+          draft: n("draft"),
+          submitted: n("submitted"),
+          graded: n("graded"),
+          returned: n("returned"),
+          reentregas: data.filter((e) => e.es_reentrega).length,
+        })
+      }
       if (u.includes("/api/v1/entregas?")) {
         let data = TODAS.filter((e) => e.comision_id === q.get("comision_id"))
         const tpId = q.get("tarea_practica_id")
@@ -182,20 +202,18 @@ describe("HU-012 · filtro por TP en Correcciones", () => {
     expect(ultimo?.get("tarea_practica_id")).toBe(TP2)
   })
 
-  it("C03: se combina con Solo re-entregas", async () => {
-    const urls = stubFetch()
+  it("C03: con un TP elegido, Corregir en lote cuenta solo ese TP", async () => {
+    stubFetch()
     renderWithRouter(<CorreccionesView comisionId={COM_A} getToken={getToken} />)
     await waitFor(() => expect(filas().length).toBe(4))
+    expect(screen.getByTestId("lote-n").textContent).toBe("4")
     await elegir(await selectorTp(), TP1)
     await waitFor(() => expect(filas().length).toBe(2))
-    fireEvent.click(screen.getByTestId("solo-reentregas-toggle"))
-    await waitFor(() => expect(filas().length).toBe(1))
-    const ultimo = pedidosDeEntregas(urls).at(-1)
-    expect(ultimo?.get("tarea_practica_id")).toBe(TP1)
-    expect(ultimo?.get("reentrega")).toBe("true")
+    expect(screen.getByTestId("lote-n").textContent).toBe("2")
+    expect(screen.getByTestId("total-pendientes").textContent).toBe("2")
   })
 
-  it("C04: Cargar mas mantiene el TP elegido", async () => {
+  it("C04: Ver las restantes mantiene el TP elegido", async () => {
     const urls = stubFetch({ paginar: true })
     renderWithRouter(<CorreccionesView comisionId={COM_A} getToken={getToken} />)
     await waitFor(() => expect(filas().length).toBe(1))
@@ -204,7 +222,9 @@ describe("HU-012 · filtro por TP en Correcciones", () => {
       const ultimo = pedidosDeEntregas(urls).at(-1)
       expect(ultimo?.get("tarea_practica_id")).toBe(TP2)
     })
-    fireEvent.click(await screen.findByRole("button", { name: /cargar m[aá]s/i }))
+    fireEvent.click(
+      await screen.findByRole("button", { name: /ver (la restante|las \d+ restantes)/i }),
+    )
     await waitFor(() => expect(filas().length).toBe(2))
     const conCursor = pedidosDeEntregas(urls).filter((q) => q.has("cursor"))
     expect(conCursor.length).toBeGreaterThan(0)
@@ -216,7 +236,8 @@ describe("HU-012 · filtro por TP en Correcciones", () => {
     renderWithRouter(<CorreccionesView comisionId={COM_A} getToken={getToken} />)
     await waitFor(() => expect(filas().length).toBe(4))
     await elegir(await selectorTp(), TP_VACIO)
-    expect(await screen.findByText(/no hay entregas de este tp/i)).toBeTruthy()
+    // Las dos secciones abiertas lo dicen.
+    expect((await screen.findAllByText(/no hay trabajos de este tp en esta secci/i)).length).toBe(2)
   })
 
   it("N02: al cambiar de comision el filtro vuelve a Todos los TP", async () => {

@@ -317,3 +317,18 @@ class EntregaListResponse(BaseModel):
 
     data: list[EntregaOut]
     meta: EntregaListMeta
+
+
+class EntregaConteosOut(BaseModel):
+    """Totales por estado para `GET /api/v1/entregas/conteos`.
+
+    Cada numero es igual al total de `GET /api/v1/entregas?estado=<X>` con los
+    mismos filtros, recorriendo todas sus paginas. `reentregas` es la parte de
+    `submitted` que ya tenia una calificacion vigente.
+    """
+
+    draft: int = 0
+    submitted: int = 0
+    graded: int = 0
+    returned: int = 0
+    reentregas: int = 0

@@ -13,26 +13,35 @@
  *     - Boton "Calificar" → POST /api/v1/entregas/{id}/calificar.
  *     - Boton "Devolver" (visible si ya fue calificada) → POST .../return.
  */
-import { Badge, Input, Modal, PageContainer } from "@platform/ui"
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query"
+import { Badge, Modal, PageContainer } from "@platform/ui"
 import { Link } from "@tanstack/react-router"
 import {
-  ArrowRight,
+  AlertTriangle,
   CheckCircle2,
   ChevronDown,
   ChevronLeft,
   FileCheck,
-  Inbox,
   Layers,
-  Search,
   SkipForward,
-  X,
 } from "lucide-react"
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { CorreccionIAPanel } from "../components/CorreccionIAPanel"
+import { CorregirTodoIA } from "../components/CorregirTodoIA"
 import { ResumenCorreccionIA } from "../components/ResumenCorreccionIA"
+import {
+  type ColaCorreccionIA,
+  MENSAJE_SIN_CUOTA,
+  type TrabajoIA,
+  sinTerminar,
+  useColaCorreccionIA,
+} from "../hooks/useColaCorreccionIA"
 import { useStudentProfiles } from "../hooks/useStudentProfiles"
-import { type ArtefactoEjercicio, type CorreccionIA, listarCorreccionesIA } from "../lib/api"
+import {
+  type ArtefactoEjercicio,
+  type CorreccionIA,
+  listarCorreccionesIA,
+  pedirCorreccionIA,
+} from "../lib/api"
 import {
   type Calificacion,
   type CalificacionCriterio,
@@ -46,11 +55,9 @@ import {
   extractFinalCode,
   getEpisodeEvents,
   getStudentEpisodes,
-  tareasPracticasApi,
   tpEjerciciosApi,
 } from "../lib/api"
-import { useTutorialDeVista } from "../tour/useTutorialDeVista"
-import { correccionesTour } from "../tour/vistas"
+import { estaAprobada } from "../utils/aprobacion"
 import {
   completarCriteriosDesdeCorrecciones,
   ejerciciosParaResumen,
@@ -59,7 +66,7 @@ import {
 import { studentShortLabel } from "../utils/docenteLabels"
 import { etiquetaEstadoEjercicio } from "../utils/estadoEjercicio"
 import { helpContent } from "../utils/helpContent"
-import { textoPedidosReentrega } from "../utils/pedidosCorreccion"
+import { ListaSecciones, type QueueItem } from "./correcciones/ListaSecciones"
 
 interface Props {
   comisionId: string
@@ -82,14 +89,6 @@ const ESTADO_VARIANT: Record<EntregaEstado, "default" | "info" | "success" | "wa
 
 // ─── Tipos internos ────────────────────────────────────────────────────
 
-// Un item de la cola de corrección en lote (F5): la entrega + su TP ya
-// resuelta (para el título/código en la cabecera del form). El `tarea` puede ser
-// `null` si el enriquecimiento best-effort de la TP falló en la lista.
-interface QueueItem {
-  entrega: EntregaDocente
-  tarea: TareaPractica | null
-}
-
 type CorreccionesPageView =
   | { kind: "list" }
   | { kind: "grading"; entrega: EntregaDocente; tarea: TareaPractica | null }
@@ -107,11 +106,11 @@ export function CorreccionesView({ comisionId, getToken }: Props) {
     return (
       <PageContainer
         title="Correcciones"
-        description="Listado de entregas de la comisión. Filtrá por estado y abrí cada entrega para revisar el código del estudiante y aplicar la rúbrica."
+        description="Las entregas de la comisión, agrupadas por lo que tenés que hacer con cada una. Abrí una entrega para revisar el código del estudiante y aplicar la rúbrica."
         eyebrow="Inicio · Correcciones"
         helpContent={helpContent.correcciones}
       >
-        <EntregasListView
+        <ListaSecciones
           comisionId={comisionId}
           getToken={getToken}
           onSelectEntrega={(entrega, tarea) => setView({ kind: "grading", entrega, tarea })}
@@ -153,513 +152,6 @@ export function CorreccionesView({ comisionId, getToken }: Props) {
         onUpdated={(updated) => setView({ kind: "grading", entrega: updated, tarea: view.tarea })}
       />
     </PageContainer>
-  )
-}
-
-// ─── EntregasListView (task 10.2) ──────────────────────────────────────
-
-interface EntregasListViewProps {
-  comisionId: string
-  getToken: () => Promise<string | null>
-  onSelectEntrega: (entrega: EntregaDocente, tarea: TareaPractica | null) => void
-  // Arranca la cola de corrección en lote (F5) con el snapshot de pendientes.
-  onStartBatch: (queue: QueueItem[]) => void
-}
-
-function EntregasListView({
-  comisionId,
-  getToken,
-  onSelectEntrega,
-  onStartBatch,
-}: EntregasListViewProps) {
-  const [tareasByID, setTareasByID] = useState<Record<string, TareaPractica>>({})
-  const [estadoFilter, setEstadoFilter] = useState<EntregaEstado | "">("")
-  // "Sólo re-entregas": filtro server-side (entra en la queryKey y reinicia la paginación).
-  const [soloReentregas, setSoloReentregas] = useState(false)
-  // Filtro por TP (HU-012): server-side como los otros dos. Se guarda junto a
-  // la comision en la que se eligio. Cualquier cambio de comision lo descarta:
-  // en ese mismo render el filtro ya vale "" (ningun pedido sale con la
-  // comision nueva y el TP viejo) y la seleccion se borra, para que volver a
-  // la comision anterior no la restaure (patron "ajustar estado en render").
-  const [tpSeleccion, setTpSeleccion] = useState<{ comisionId: string; tpId: string }>({
-    comisionId,
-    tpId: "",
-  })
-  if (tpSeleccion.comisionId !== comisionId) {
-    setTpSeleccion({ comisionId, tpId: "" })
-  }
-  const tpFilter = tpSeleccion.comisionId === comisionId ? tpSeleccion.tpId : ""
-  // Búsqueda por alumno (FR-5): filtra la lista en vivo por el dato de alumno
-  // que la fila ya muestra — el nombre real (si el alumno se logueó) o el
-  // pseudónimo corto (`Est. xxxxxx`). Se busca también contra el pseudónimo
-  // completo por si el docente pega/escribe el UUID.
-  const [studentQuery, setStudentQuery] = useState("")
-  const profilesMap = useStudentProfiles(comisionId, getToken)
-  // TPs que ya intentamos cargar (ok o falladas) para no re-pedirlas en cada
-  // render / página nueva. Enriquecimiento best-effort; una TP que falla no se
-  // reintenta. Keyeado por `tarea_practica_id` (UUID único por instancia,
-  // ADR-016) → no colisiona entre comisiones, no necesita reset.
-  const attemptedTareaIds = useRef<Set<string>>(new Set())
-
-  // Paginación real (FR-3): `entregasDocenteApi.list` pagina server-side por
-  // cursor. `useInfiniteQuery` sigue `meta.cursor_next` y acumula las páginas;
-  // el botón "Cargar más" hace append sin pisar lo previo. El filtro por estado
-  // es server-side (parte de la queryKey → resetea la cache al cambiar); la
-  // búsqueda por alumno (FR-5) es client-side sobre TODO el set acumulado.
-  const query = useInfiniteQuery({
-    queryKey: ["entregas-docente", comisionId, estadoFilter, soloReentregas, tpFilter],
-    queryFn: ({ pageParam }) =>
-      entregasDocenteApi.list(
-        {
-          comision_id: comisionId,
-          ...(estadoFilter ? { estado: estadoFilter as EntregaEstado } : {}),
-          ...(tpFilter ? { tarea_practica_id: tpFilter } : {}),
-          ...(soloReentregas ? { reentrega: true } : {}),
-          ...(pageParam ? { cursor: pageParam } : {}),
-        },
-        getToken,
-      ),
-    initialPageParam: undefined as string | undefined,
-    getNextPageParam: (lastPage) => lastPage.meta.cursor_next ?? undefined,
-    enabled: !!comisionId,
-  })
-
-  // TPs de la comision para el selector (HU-012). 200 es el tope del endpoint.
-  const tpsQuery = useQuery({
-    queryKey: ["tareas-practicas-comision", comisionId],
-    queryFn: () => tareasPracticasApi.list({ comision_id: comisionId, limit: 200 }, getToken),
-    enabled: !!comisionId,
-  })
-  const tpsComision = useMemo<TareaPractica[]>(
-    () => [...(tpsQuery.data?.data ?? [])].sort((a, b) => a.codigo.localeCompare(b.codigo)),
-    [tpsQuery.data],
-  )
-
-  // Los TP de la lista sirven tambien para el enriquecimiento de las filas:
-  // los marcamos como ya intentados para no pedirlos de a uno.
-  useEffect(() => {
-    if (tpsComision.length === 0) return
-    const map: Record<string, TareaPractica> = {}
-    for (const t of tpsComision) {
-      map[t.id] = t
-      attemptedTareaIds.current.add(t.id)
-    }
-    setTareasByID((prev) => ({ ...prev, ...map }))
-  }, [tpsComision])
-
-  // Entregas acumuladas across todas las páginas cargadas. El filtro de estado y
-  // la búsqueda operan sobre este set (que crece con cada "Cargar más").
-  const entregas = useMemo<EntregaDocente[]>(
-    () => query.data?.pages.flatMap((p) => p.data) ?? [],
-    [query.data],
-  )
-
-  // `loading` = primer fetch sin datos aún (muestra skeletons). Los fetch de
-  // páginas siguientes NO reemplazan la lista (van al botón "Cargar más").
-  const loading = query.isLoading && !!comisionId
-  const error = query.error ? String(query.error) : null
-
-  // Enriquecimiento de TPs (best-effort): por cada tarea_practica_id nuevo en el
-  // set acumulado que aún no intentamos, pedimos la TP para mostrar código +
-  // título en la fila. Marcamos el id como intentado antes de disparar para no
-  // duplicar pedidos entre páginas.
-  useEffect(() => {
-    if (entregas.length === 0) return
-    const missing = [...new Set(entregas.map((e) => e.tarea_practica_id))].filter(
-      (id) => !attemptedTareaIds.current.has(id),
-    )
-    if (missing.length === 0) return
-    for (const id of missing) attemptedTareaIds.current.add(id)
-    let cancelled = false
-    Promise.allSettled(
-      missing.map((id) => tareasPracticasApi.get(id, getToken).then((t) => ({ id, t }))),
-    ).then((results) => {
-      if (cancelled) return
-      const map: Record<string, TareaPractica> = {}
-      for (const r of results) {
-        if (r.status === "fulfilled") map[r.value.id] = r.value.t
-        // Si una TP falla, la fila cae al fallback "TP: {id}", pero dejamos
-        // rastro en consola (no lo tragamos).
-        else console.error("[CorreccionesView] no se pudo cargar una TP:", r.reason)
-      }
-      if (Object.keys(map).length > 0) setTareasByID((prev) => ({ ...prev, ...map }))
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [entregas, getToken])
-
-  // Tutorial de la vista (capa 2). Vive aca y no en `CorreccionesView` para que se
-  // dispare solo en el listado: la vista de correccion y la cola en lote son otro
-  // momento, y ahi un tour encima estorba.
-  useTutorialDeVista(correccionesTour, !loading)
-
-  if (!comisionId) {
-    return (
-      <div className="rounded-2xl border border-dashed border-border bg-surface p-10 text-center animate-fade-in-up">
-        <div className="inline-flex items-center justify-center rounded-full bg-surface-alt p-4 mb-4">
-          <Inbox className="h-7 w-7 text-muted" />
-        </div>
-        <p className="text-sm text-muted">Seleccioná una comisión para ver las entregas.</p>
-      </div>
-    )
-  }
-
-  const counts: Record<EntregaEstado | "all", number> = {
-    all: entregas.length,
-    draft: entregas.filter((e) => e.estado === "draft").length,
-    submitted: entregas.filter((e) => e.estado === "submitted").length,
-    graded: entregas.filter((e) => e.estado === "graded").length,
-    returned: entregas.filter((e) => e.estado === "returned").length,
-  }
-
-  // Filtro client-side por alumno sobre TODO lo cargado (FR-5). La vista ahora
-  // acumula páginas vía "Cargar más" (FR-3), así que la búsqueda alcanza cada
-  // entrega ya traída; para cubrir el resto de la comisión, el docente carga
-  // más páginas. Emparejamos contra el label visible (`studentShortLabel`:
-  // nombre real o `Est. xxxxxx`) y también contra el pseudónimo crudo.
-  // FOLLOW-UP: pasar el término al backend para búsqueda paginada server-side
-  // cuando `list` acepte un filtro por alumno.
-  const q = studentQuery.trim().toLowerCase()
-  const filteredEntregas = q
-    ? entregas.filter(
-        (e) =>
-          studentShortLabel(e.student_pseudonym, profilesMap).toLowerCase().includes(q) ||
-          e.student_pseudonym.toLowerCase().includes(q),
-      )
-    : entregas
-
-  // Cola de corrección en lote (F5): las entregas pendientes (`submitted`) del
-  // set ya filtrado — respeta comisión (prop), estado y búsqueda por alumno, o
-  // sea "lo que el docente ya tenía seleccionado". Orden de cola client-side por
-  // `submitted_at` ascendente (la más vieja primero) — el backend no garantiza
-  // ese orden. `tarea` se toma del enriquecimiento best-effort ya cargado.
-  // El filtro por TP (HU-012) es server-side, así que la cola ya lo hereda.
-  const pendientesQueue: QueueItem[] = filteredEntregas
-    .filter((e) => e.estado === "submitted")
-    .slice()
-    .sort(
-      (a, b) => new Date(a.submitted_at ?? 0).getTime() - new Date(b.submitted_at ?? 0).getTime(),
-    )
-    .map((e) => ({ entrega: e, tarea: tareasByID[e.tarea_practica_id] ?? null }))
-
-  return (
-    <div className="space-y-5" data-testid="entregas-list-view">
-      {/* Toolbar: filtro por estado + búsqueda por alumno */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        {/* Filter chips */}
-        <div
-          role="tablist"
-          aria-label="Filtro por estado"
-          data-tour="correcciones:filtros"
-          className="flex items-center gap-1 bg-surface border border-border rounded-lg p-1 w-fit shadow-[0_1px_2px_0_rgba(0,0,0,0.04)] animate-fade-in-up"
-        >
-          {(["", "draft", "submitted", "graded", "returned"] as const).map((f) => {
-            const label = f === "" ? "Todos" : ESTADO_LABEL[f as EntregaEstado]
-            const key = f === "" ? "all" : (f as EntregaEstado)
-            const active = estadoFilter === f
-            return (
-              <button
-                key={f || "all"}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setEstadoFilter(f)}
-                className={`press-shrink px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${
-                  active ? "bg-ink text-white" : "text-muted hover:text-ink hover:bg-surface-alt"
-                }`}
-              >
-                {label}
-                <span
-                  className={`ml-1.5 font-mono tabular-nums text-[10px] ${active ? "text-white/70" : "text-muted-soft"}`}
-                >
-                  {counts[key]}
-                </span>
-              </button>
-            )
-          })}
-        </div>
-
-        <button
-          type="button"
-          aria-pressed={soloReentregas}
-          onClick={() => setSoloReentregas((v) => !v)}
-          data-testid="solo-reentregas-toggle"
-          className={`press-shrink inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors ${
-            soloReentregas
-              ? "border-ink bg-ink text-white"
-              : "border-border bg-surface text-muted hover:text-ink hover:bg-surface-alt"
-          }`}
-        >
-          Sólo re-entregas
-        </button>
-
-        <select
-          aria-label="Filtro por TP"
-          value={tpFilter}
-          onChange={(e) => setTpSeleccion({ comisionId, tpId: e.target.value })}
-          data-testid="filtro-tp"
-          className="max-w-xs rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-medium text-ink"
-        >
-          <option value="">Todos los TP</option>
-          {tpsComision.map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.codigo} · {t.titulo}
-            </option>
-          ))}
-        </select>
-
-        {/* Acciones a la derecha: corregir en lote (F5) + búsqueda por alumno (FR-5) */}
-        {entregas.length > 0 && (
-          <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-            {/* Corregir en lote (F5): visible sólo si hay pendientes en el set
-                filtrado. Arranca la cola con ese snapshot de pendientes. */}
-            {pendientesQueue.length > 0 && (
-              <button
-                type="button"
-                onClick={() => onStartBatch(pendientesQueue)}
-                data-testid="corregir-en-lote-btn"
-                data-tour="correcciones:lote"
-                className="press-shrink inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-medium text-white transition-colors animate-fade-in-up"
-                style={{ backgroundColor: "var(--color-accent-brand)" }}
-                onMouseEnter={(e) => {
-                  e.currentTarget.style.backgroundColor = "var(--color-accent-brand-deep)"
-                }}
-                onMouseLeave={(e) => {
-                  e.currentTarget.style.backgroundColor = "var(--color-accent-brand)"
-                }}
-              >
-                <Layers className="h-4 w-4" aria-hidden="true" />
-                Corregir en lote
-                <span className="font-mono tabular-nums text-xs text-white/75">
-                  {pendientesQueue.length}
-                </span>
-              </button>
-            )}
-
-            <div className="relative w-full sm:w-64 animate-fade-in-up">
-              <Search
-                aria-hidden="true"
-                className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-soft"
-              />
-              <Input
-                type="text"
-                value={studentQuery}
-                onChange={(e) => setStudentQuery(e.target.value)}
-                placeholder="Buscar por alumno..."
-                aria-label="Buscar entregas por alumno"
-                data-testid="entregas-student-search"
-                className="pl-9 pr-9"
-              />
-              {studentQuery && (
-                <button
-                  type="button"
-                  onClick={() => setStudentQuery("")}
-                  aria-label="Limpiar busqueda"
-                  data-testid="entregas-student-search-clear"
-                  className="press-shrink absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-muted-soft hover:text-ink hover:bg-surface-alt transition-colors"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              )}
-            </div>
-          </div>
-        )}
-      </div>
-
-      {loading && (
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 animate-fade-in">
-          {[0, 1, 2].map((i) => (
-            <div key={i} className="skeleton h-32 rounded-xl" />
-          ))}
-        </div>
-      )}
-
-      {error && (
-        <div className="rounded-xl border border-danger/30 bg-danger-soft p-4 animate-fade-in-up">
-          <div className="text-sm font-semibold text-danger">No pudimos cargar las entregas</div>
-          <div className="mt-1.5 font-mono text-xs text-danger/85 break-all">{error}</div>
-        </div>
-      )}
-
-      {!loading && !error && entregas.length === 0 && (
-        <div className="rounded-2xl border border-dashed border-border bg-surface p-10 text-center animate-fade-in-up">
-          <div className="inline-flex items-center justify-center rounded-full bg-surface-alt p-4 mb-4">
-            <FileCheck className="h-7 w-7 text-muted" />
-          </div>
-          <p className="text-sm text-muted leading-relaxed max-w-md mx-auto">
-            {tpFilter
-              ? "No hay entregas de este TP."
-              : estadoFilter
-                ? `No hay entregas con estado "${ESTADO_LABEL[estadoFilter as EntregaEstado]}".`
-                : "Esta comision aun no tiene entregas registradas."}
-          </p>
-        </div>
-      )}
-
-      {/* Búsqueda sin resultados: hay entregas cargadas pero ninguna coincide. */}
-      {!loading && !error && entregas.length > 0 && filteredEntregas.length === 0 && (
-        <div
-          className="rounded-2xl border border-dashed border-border bg-surface p-10 text-center animate-fade-in-up"
-          data-testid="entregas-search-empty"
-        >
-          <div className="inline-flex items-center justify-center rounded-full bg-surface-alt p-4 mb-4">
-            <Search className="h-7 w-7 text-muted" />
-          </div>
-          <p className="text-sm text-muted leading-relaxed max-w-md mx-auto">
-            Ningún alumno coincide con “{studentQuery.trim()}”.
-            <span className="block mt-1 text-xs text-muted-soft">
-              {query.hasNextPage
-                ? "La búsqueda alcanza las entregas ya cargadas. Cargá más para ampliarla."
-                : "La búsqueda alcanza todas las entregas cargadas de esta comisión."}
-            </span>
-          </p>
-        </div>
-      )}
-
-      {!loading && !error && filteredEntregas.length > 0 && (
-        <ul
-          className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"
-          data-testid="entregas-table"
-          data-tour="correcciones:lista"
-        >
-          {filteredEntregas.map((entrega, idx) => {
-            const tarea = tareasByID[entrega.tarea_practica_id]
-            const isSubmitted = entrega.estado === "submitted"
-            return (
-              <li
-                key={entrega.id}
-                data-testid="entrega-row"
-                className="animate-fade-in-up"
-                style={{ animationDelay: `${Math.min(idx, 6) * 50}ms` }}
-              >
-                <button
-                  type="button"
-                  data-testid="entrega-drill-btn"
-                  onClick={() => onSelectEntrega(entrega, tarea ?? null)}
-                  className="hover-lift press-shrink group relative w-full overflow-hidden rounded-xl border border-border bg-surface flex flex-col h-full text-left shadow-[0_1px_2px_0_rgba(0,0,0,0.04)]"
-                >
-                  <div
-                    aria-hidden="true"
-                    className={`absolute left-0 top-0 bottom-0 w-1 transition-opacity ${
-                      isSubmitted
-                        ? "bg-accent-brand opacity-70 group-hover:opacity-100"
-                        : "bg-border-strong opacity-30 group-hover:opacity-60"
-                    }`}
-                  />
-                  <div className="p-4 flex-1 flex flex-col gap-3">
-                    <div className="flex items-center justify-between gap-2 flex-wrap">
-                      <span
-                        className="text-[11px] font-semibold tracking-wide text-ink px-2 py-0.5 rounded bg-surface-alt border border-border-soft"
-                        title={entrega.student_pseudonym}
-                      >
-                        {studentShortLabel(entrega.student_pseudonym, profilesMap)}
-                      </span>
-                      <span data-testid={`entrega-estado-${entrega.estado}`}>
-                        <Badge variant={ESTADO_VARIANT[entrega.estado]}>
-                          {ESTADO_LABEL[entrega.estado]}
-                        </Badge>
-                      </span>
-                      {entrega.es_reentrega && (
-                        <span data-testid="badge-reentrega">
-                          <Badge variant="warning">
-                            Re-entrega
-                            {entrega.nota_final != null ? ` · antes ${entrega.nota_final}` : ""}
-                          </Badge>
-                        </span>
-                      )}
-                    </div>
-                    {entrega.es_reentrega && textoPedidosReentrega(entrega.ejercicio_estados) && (
-                      <p className="text-xs text-muted" data-testid="pedidos-reentrega">
-                        Corrección pedida: {textoPedidosReentrega(entrega.ejercicio_estados)}
-                      </p>
-                    )}
-                    <div className="min-w-0">
-                      {tarea ? (
-                        <>
-                          <div className="text-[11px] font-mono text-muted mb-0.5">
-                            {tarea.codigo}
-                          </div>
-                          <h3
-                            className="text-[14px] font-semibold text-ink leading-tight tracking-tight line-clamp-2"
-                            title={tarea.titulo}
-                          >
-                            {tarea.titulo}
-                          </h3>
-                        </>
-                      ) : (
-                        <span className="font-mono text-xs text-muted">
-                          TP: {entrega.tarea_practica_id.slice(0, 8)}…
-                        </span>
-                      )}
-                    </div>
-                    <div className="flex items-center justify-between gap-2 mt-auto pt-2 border-t border-border-soft">
-                      <span className="text-[10px] uppercase tracking-wider text-muted-soft">
-                        Enviada
-                      </span>
-                      <span className="text-xs text-body tabular-nums font-mono">
-                        {entrega.submitted_at
-                          ? new Date(entrega.submitted_at).toLocaleString("es-AR", {
-                              day: "2-digit",
-                              month: "2-digit",
-                              year: "2-digit",
-                              hour: "2-digit",
-                              minute: "2-digit",
-                            })
-                          : "—"}
-                      </span>
-                    </div>
-                  </div>
-                  <footer
-                    className={`flex items-center justify-center gap-1.5 px-3 py-2.5 text-xs font-medium border-t border-border-soft ${
-                      isSubmitted
-                        ? "text-accent-brand-deep bg-accent-brand-soft/40 group-hover:bg-accent-brand-soft"
-                        : "text-muted group-hover:bg-surface-alt"
-                    } transition-colors`}
-                  >
-                    {isSubmitted ? "Corregir" : "Ver detalle"}
-                    <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />
-                  </footer>
-                </button>
-              </li>
-            )
-          })}
-        </ul>
-      )}
-
-      {/* Cargar más (FR-3): sigue `meta.cursor_next`. Se oculta cuando el backend
-          no devuelve más cursor (no hay más páginas). Mientras hay una búsqueda
-          activa, cargar más amplía el set sobre el que corre el filtro (FR-5). */}
-      {!loading && !error && query.hasNextPage && (
-        <div className="flex justify-center pt-1">
-          <button
-            type="button"
-            onClick={() => {
-              if (!query.isFetchingNextPage) void query.fetchNextPage()
-            }}
-            disabled={query.isFetchingNextPage}
-            data-testid="entregas-load-more"
-            className="press-shrink inline-flex items-center gap-2 rounded-md border border-border bg-surface px-4 py-2 text-sm font-medium text-ink hover:bg-surface-alt disabled:cursor-not-allowed disabled:opacity-60 transition-colors"
-          >
-            {query.isFetchingNextPage ? (
-              <>
-                <span
-                  aria-hidden="true"
-                  className="inline-block w-4 h-4 border-2 border-t-transparent rounded-full motion-safe:animate-spin"
-                  style={{
-                    borderColor: "var(--color-accent-brand)",
-                    borderTopColor: "transparent",
-                  }}
-                />
-                Cargando…
-              </>
-            ) : (
-              "Cargar más"
-            )}
-          </button>
-        </div>
-      )}
-    </div>
   )
 }
 
@@ -1104,6 +596,32 @@ async function recalificarEntrega(
 //   - Entrega ya calificada → `GradingFormView` en modo cola arranca editable
 //     (re-corregir permitido, NB-4).
 
+interface PreviaLote {
+  entregas: number
+  ejercicios: number
+  /** `null` si ninguna vista previa respondio: se muestra "sin dato". */
+  cuota: number | null
+}
+
+/** "Esta entrega: lista" / "Siguiente: corrigiendo 1 de 4". */
+function EstadoEntregaLote({ rotulo, trabajos }: { rotulo: string; trabajos: TrabajoIA[] }) {
+  const total = trabajos.length
+  const listos = trabajos.filter((t) => !sinTerminar(t)).length
+  const texto =
+    total === 0
+      ? `${rotulo}: en espera`
+      : listos === total
+        ? `${rotulo}: lista`
+        : `${rotulo}: corrigiendo ${listos} de ${total}`
+  const tono =
+    total > 0 && listos === total
+      ? "bg-success-soft text-success"
+      : total === 0
+        ? "border border-border-soft bg-surface-alt text-neutral"
+        : "bg-accent-brand-soft text-accent-brand-deep"
+  return <span className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${tono}`}>{texto}</span>
+}
+
 interface BatchGradingViewProps {
   queue: QueueItem[]
   getToken: () => Promise<string | null>
@@ -1121,6 +639,91 @@ function BatchGradingView({ queue, getToken, onExit }: BatchGradingViewProps) {
   const handleGraded = () => {
     setGradedCount((c) => c + 1)
     advance()
+  }
+
+  // -- Corregir con IA cada entrega (change corregir-todo-ia, D5) ----------
+  // Una cola para todo el lote: las correcciones de una entrega siguen
+  // corriendo aunque el docente pase a la siguiente.
+  const cola = useColaCorreccionIA(getToken)
+  const { encolar, descartarEsperando, reiniciarCuota, cuotaAgotada, trabajos } = cola
+  const [iaAuto, setIaAuto] = useState(false)
+  const [previaLote, setPreviaLote] = useState<PreviaLote | null>(null)
+  const [calculandoLote, setCalculandoLote] = useState(false)
+  const [avisoCuota, setAvisoCuota] = useState(false)
+  // Entregas ya encoladas por el modo automatico: cada una se encola una vez.
+  const encoladasRef = useRef(new Set<string>())
+
+  useEffect(() => {
+    if (!iaAuto) return
+    if (cuotaAgotada) {
+      setIaAuto(false)
+      setAvisoCuota(true)
+      return
+    }
+    const actual = queue[index]?.entrega
+    if (!actual) return
+    const sig = queue[index + 1]?.entrega
+    // Nunca trabajos esperando de mas de dos entregas: si el docente salteo
+    // rapido, lo que no salio de las que dejo atras no sale.
+    descartarEsperando(sig ? [actual.id, sig.id] : [actual.id])
+    if (!encoladasRef.current.has(actual.id)) {
+      encoladasRef.current.add(actual.id)
+      encolar(
+        actual.id,
+        actual.ejercicio_estados.map((e) => e.orden),
+      )
+      return
+    }
+    // La siguiente entra recien cuando de la actual ya salio todo.
+    const actualEspera = trabajos.some((t) => t.entregaId === actual.id && t.estado === "esperando")
+    if (!actualEspera && sig && !encoladasRef.current.has(sig.id)) {
+      encoladasRef.current.add(sig.id)
+      encolar(
+        sig.id,
+        sig.ejercicio_estados.map((e) => e.orden),
+      )
+    }
+  }, [iaAuto, index, queue, cuotaAgotada, trabajos, encolar, descartarEsperando])
+
+  async function abrirPreviaLote() {
+    setCalculandoLote(true)
+    try {
+      const restantes = queue.slice(index).map((q) => q.entrega)
+      const ejercicios = restantes.reduce((n, e) => n + e.ejercicio_estados.length, 0)
+      // La cuota sale de la vista previa de algun ejercicio (no gasta). Se
+      // prueban los primeros hasta que uno responda; si ninguno, "sin dato".
+      let cuota: number | null = null
+      const candidatos = restantes
+        .flatMap((e) => e.ejercicio_estados.map((ej) => [e.id, ej.orden] as const))
+        .slice(0, 5)
+      for (const [entregaId, orden] of candidatos) {
+        try {
+          const r = await pedirCorreccionIA(entregaId, orden, false, getToken)
+          if (!("estado" in r)) {
+            cuota = r.cuota_restante
+            break
+          }
+        } catch {
+          // siguiente candidato
+        }
+      }
+      setPreviaLote({ entregas: restantes.length, ejercicios, cuota })
+    } finally {
+      setCalculandoLote(false)
+    }
+  }
+
+  function prenderIA() {
+    setPreviaLote(null)
+    setAvisoCuota(false)
+    reiniciarCuota()
+    setIaAuto(true)
+  }
+
+  function apagarIA() {
+    setIaAuto(false)
+    // Lo que ya salio sigue en el servidor; lo que esperaba, no sale.
+    descartarEsperando([])
   }
 
   // Cola vacía (defensivo).
@@ -1211,7 +814,125 @@ function BatchGradingView({ queue, getToken, onExit }: BatchGradingViewProps) {
             style={{ width: `${pct}%`, backgroundColor: "var(--color-accent-brand)" }}
           />
         </div>
+
+        {/* Corregir con IA cada entrega (change corregir-todo-ia, D5). */}
+        <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={iaAuto}
+            data-testid="lote-ia-switch"
+            disabled={calculandoLote}
+            onClick={() => (iaAuto ? apagarIA() : void abrirPreviaLote())}
+            className="inline-flex items-center gap-2 text-[13px] text-ink disabled:opacity-60"
+          >
+            <span
+              aria-hidden="true"
+              className={`relative h-5 w-[34px] shrink-0 rounded-full transition-colors ${
+                iaAuto ? "bg-accent-brand" : "bg-border-strong"
+              }`}
+            >
+              <span
+                className={`absolute top-0.5 h-4 w-4 rounded-full bg-white transition-[left] ${
+                  iaAuto ? "left-[16px]" : "left-0.5"
+                }`}
+              />
+            </span>
+            {calculandoLote ? "Calculando…" : "Corregir con IA cada entrega"}
+          </button>
+          {iaAuto && (
+            <span className="flex flex-wrap gap-2" data-testid="lote-ia-estado">
+              <EstadoEntregaLote
+                rotulo="Esta entrega"
+                trabajos={trabajos.filter((t) => t.entregaId === current.entrega.id)}
+              />
+              {queue[index + 1] && (
+                <EstadoEntregaLote
+                  rotulo="Siguiente"
+                  trabajos={trabajos.filter((t) => t.entregaId === queue[index + 1]?.entrega.id)}
+                />
+              )}
+            </span>
+          )}
+        </div>
+        {avisoCuota && (
+          <p
+            className="mt-3 flex items-start gap-2 rounded-md bg-danger-soft px-3 py-2.5 text-[13px] text-body"
+            data-testid="lote-ia-sin-cuota"
+          >
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-danger" aria-hidden="true" />
+            {MENSAJE_SIN_CUOTA} Apagamos la corrección automática; lo que ya estaba corrigiéndose
+            sigue. Podés seguir calificando a mano.
+          </p>
+        )}
       </div>
+
+      {previaLote && (
+        <Modal
+          isOpen={true}
+          onClose={() => setPreviaLote(null)}
+          title="Corregir con IA cada entrega"
+          size="sm"
+        >
+          <div data-testid="lote-ia-previa" className="space-y-3 text-sm">
+            <p className="text-body">
+              La IA va a corregir cada entrega de la cola cuando llegues a ella, y la siguiente
+              mientras revisás. No escribe ninguna nota: la ponés vos.
+            </p>
+            <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1 rounded-md bg-surface-alt px-3 py-2.5 text-[13px]">
+              <dt>Entregas en la cola</dt>
+              <dd className="text-right font-semibold tabular-nums text-ink">
+                {previaLote.entregas}
+              </dd>
+              <dt>Ejercicios a corregir (como máximo)</dt>
+              <dd
+                className="text-right font-semibold tabular-nums text-ink"
+                data-testid="lote-ia-ejercicios"
+              >
+                {previaLote.ejercicios}
+              </dd>
+              <dt>Te quedan hoy</dt>
+              <dd
+                className="text-right font-semibold tabular-nums text-ink"
+                data-testid="lote-ia-cuota"
+              >
+                {previaLote.cuota ?? "sin dato"}
+              </dd>
+            </dl>
+            {previaLote.cuota !== null && previaLote.cuota < previaLote.ejercicios && (
+              <p className="flex items-start gap-2 rounded-md bg-warning-soft px-3 py-2.5 text-[13px] text-body">
+                <AlertTriangle
+                  className="mt-0.5 h-4 w-4 shrink-0 text-warning"
+                  aria-hidden="true"
+                />
+                Tu cuota no alcanza para toda la cola: cuando se termine, la corrección automática
+                se apaga y seguís a mano.
+              </p>
+            )}
+            <p className="text-[12.5px] text-muted">
+              Los ejercicios ya corregidos con el mismo código no se vuelven a pagar.
+            </p>
+            <div className="flex flex-wrap justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setPreviaLote(null)}
+                className="press-shrink rounded-md border border-border bg-surface px-4 py-2 text-sm font-medium text-ink hover:bg-surface-alt"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={prenderIA}
+                disabled={previaLote.cuota === 0}
+                data-testid="lote-ia-prender"
+                className="press-shrink rounded-md bg-accent-brand px-4 py-2 text-sm font-medium text-white hover:bg-accent-brand-deep disabled:opacity-60"
+              >
+                {previaLote.cuota === 0 ? "Sin cuota hoy" : "Prender"}
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
 
       {/* Form de calificación reusado en modo cola. `key` por entrega fuerza el
           remount al avanzar (limpia estado interno del form). */}
@@ -1223,6 +944,7 @@ function BatchGradingView({ queue, getToken, onExit }: BatchGradingViewProps) {
         onBack={onExit}
         onUpdated={handleGraded}
         queueControls={{ onSkip: advance, onExit }}
+        cola={cola}
       />
     </div>
   )
@@ -1241,6 +963,12 @@ interface GradingFormViewProps {
   // el padre vía `onUpdated`), se agregan "Saltar" y "Salir de la cola", y se
   // ocultan el back propio y "Devolver" (los provee la cola).
   queueControls?: { onSkip: () => void; onExit: () => void }
+  /**
+   * Cola de correcciones con IA compartida (change corregir-todo-ia). La pasa
+   * el lote, para que las correcciones sigan entre una entrega y otra; sin
+   * ella el form usa una propia.
+   */
+  cola?: ColaCorreccionIA
 }
 
 function GradingFormView({
@@ -1250,8 +978,13 @@ function GradingFormView({
   onBack,
   onUpdated,
   queueControls,
+  cola: colaExterna,
 }: GradingFormViewProps) {
   const profilesMap = useStudentProfiles(entrega.comision_id, getToken)
+  // La propia se crea siempre (un hook no puede ser condicional) y queda
+  // quieta cuando el lote pasa la suya.
+  const colaPropia = useColaCorreccionIA(getToken)
+  const colaIA = colaExterna ?? colaPropia
   const [nota, setNota] = useState<string>("")
   const [feedback, setFeedback] = useState("")
   const [submitting, setSubmitting] = useState(false)
@@ -1293,6 +1026,8 @@ function GradingFormView({
   const [openGrupos, setOpenGrupos] = useState<Record<string, boolean>>({})
 
   const yaCalificada = entrega.estado === "graded" || entrega.estado === "returned"
+  // Nota aprobada (>= 6): "Pedir corrección" avisa antes de devolver.
+  const aprobada = estaAprobada(calificacion?.nota_final)
   // Re-entrega (NB-4): el alumno re-envio una TP devuelta y la entrega quedo
   // `submitted` CON la calificacion vieja adherida. No es `yaCalificada` (nota
   // y feedback arrancan vacios; los criterios, precargados, HU-022) pero `POST /calificar` daria 409:
@@ -1330,6 +1065,21 @@ function GradingFormView({
       cancelled = true
     }
   }, [fetchCorrecciones])
+
+  // Lo que la cola va sabiendo de esta entrega llega al resumen sin desplegar
+  // ningun ejercicio (change corregir-todo-ia, D4). Se reemplaza por id, igual
+  // que lo que avisa el panel de cada ejercicio.
+  useEffect(() => {
+    const deEsta = colaIA.trabajos
+      .filter((t) => t.entregaId === entrega.id && t.correccion)
+      .map((t) => t.correccion as CorreccionIA)
+    if (deEsta.length === 0) return
+    setCorreccionesIA((prev) => {
+      const ids = new Set(deEsta.map((c) => c.id))
+      const igual = deEsta.every((c) => prev.some((p) => p === c)) && prev.length >= deEsta.length
+      return igual ? prev : [...prev.filter((p) => !ids.has(p.id)), ...deEsta]
+    })
+  }, [colaIA.trabajos, entrega.id])
 
   useEffect(() => {
     let cancelled = false
@@ -1461,7 +1211,11 @@ function GradingFormView({
       .sort()
       .join("\n")
   }, [entrega.estado, entrega.ejercicio_estados, ejercicioGrupos])
-  useEffect(() => {
+  // Layout effect, no effect: corre en el mismo commit que pinta los casilleros.
+  // Con `useEffect` habia una ventana entre que el casillero aparece y que se
+  // pre-llena, y lo tipeado en esa ventana se borraba (rojo intermitente de
+  // Hu016 bajo carga).
+  useLayoutEffect(() => {
     const excluir = new Set(clavesARehacer === "" ? [] : clavesARehacer.split("\n"))
     const filas = rubricaRows.filter((r) => !excluir.has(r.key))
     const { scores, comments } = mapSavedToInputs(filas, savedCriterios)
@@ -1917,6 +1671,20 @@ function GradingFormView({
           actividad, y puede faltarle lo último que el alumno escribió.
         </div>
       )}
+
+      {/* "Corregir todo con IA" (change corregir-todo-ia): un clic, una vista
+          previa con el costo y el estado de cada ejercicio a la vista. */}
+      <CorregirTodoIA
+        entregaId={entrega.id}
+        ordenes={entrega.ejercicio_estados.map((e) => e.orden)}
+        tituloDe={(orden) => {
+          const ej = entrega.ejercicio_estados.find((e) => e.orden === orden)
+          return ej ? resolveTituloEjercicio(ej, tpEjercicios) : null
+        }}
+        correcciones={correccionesIA}
+        cola={colaIA}
+        getToken={getToken}
+      />
 
       {/* Sugerencia de Active-IA. Va ARRIBA de las tarjetas porque es un
           resumen de todas, y MUESTRA: no escribe la nota. */}
@@ -2390,6 +2158,27 @@ function GradingFormView({
                   size="sm"
                 >
                   <div data-testid="pedir-correccion-modal" className="space-y-3">
+                    {/* Aviso, no bloqueo (change aviso-devolver-aprobada): con
+                        nota aprobada, devolver suele ser un error de clic. Se
+                        puede igual; el backend no lo impide a proposito. */}
+                    {aprobada && calificacion && (
+                      <p
+                        data-testid="pedir-correccion-aviso-aprobada"
+                        className="flex items-start gap-2 rounded-md bg-warning-soft px-3 py-2.5 text-sm text-body"
+                      >
+                        <AlertTriangle
+                          className="mt-0.5 h-4 w-4 shrink-0 text-warning"
+                          aria-hidden="true"
+                        />
+                        <span>
+                          <strong className="font-semibold text-ink">
+                            Este trabajo está aprobado (nota{" "}
+                            {calificacion.nota_final.toLocaleString("es-AR")}).
+                          </strong>{" "}
+                          Pedir corrección lo vuelve a dejar pendiente para el alumno.
+                        </span>
+                      </p>
+                    )}
                     <p className="text-sm text-body">
                       Elegí qué ejercicios tiene que rehacer el alumno. Los demás quedan como están,
                       con el código que entregó.
@@ -2435,7 +2224,11 @@ function GradingFormView({
                         className="px-4 py-2 rounded text-sm font-medium text-white disabled:opacity-60"
                         style={{ backgroundColor: "var(--color-accent-brand)" }}
                       >
-                        {devolviendo ? "Pidiendo..." : "Confirmar"}
+                        {devolviendo
+                          ? "Pidiendo..."
+                          : aprobada
+                            ? "Pedir corrección igual"
+                            : "Confirmar"}
                       </button>
                     </div>
                   </div>
