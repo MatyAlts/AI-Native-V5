@@ -763,8 +763,8 @@ export const helpContent: HelpContentMap = {
         <li>
           <strong>Pendiente a corregir:</strong> el estudiante entrego y espera tu nota. Estan
           ordenadas de la mas vieja a la mas nueva. Usa "Corregir" para abrir el formulario de
-          calificacion, o "Corregir en lote" para encadenarlas sin volver a la lista. En el lote, "Corregir con
-          IA cada entrega" deja la IA corrigiendo una entrega por delante.
+          calificacion, o "Corregir en lote" para encadenarlas sin volver a la lista. En el lote,
+          "Corregir con IA cada entrega" deja la IA corrigiendo una entrega por delante.
         </li>
         <li>
           <strong>Re-entrega:</strong> una entrega que el estudiante volvio a mandar tras una
@@ -779,8 +779,8 @@ export const helpContent: HelpContentMap = {
         <li>
           <strong>Corregido:</strong> ya tiene la nota publicada (el estudiante la ve apenas la
           guardas con "Publicar nota"). Si queres que corrija algo, usa "Pedir correccion": es
-          opcional y elegis que ejercicios tiene que rehacer. Si la nota esta aprobada (6 o mas),
-          te avisa antes, porque devolver le vuelve a dejar el trabajo pendiente al alumno; podes
+          opcional y elegis que ejercicios tiene que rehacer. Si la nota esta aprobada (6 o mas), te
+          avisa antes, porque devolver le vuelve a dejar el trabajo pendiente al alumno; podes
           devolverlo igual.
         </li>
         <li>
@@ -825,7 +825,8 @@ export const helpContent: HelpContentMap = {
           <strong>En "Corregir en lote" la IA va una entrega por delante.</strong> Con "Corregir con
           IA cada entrega" prendido, corrige la entrega que estas viendo y, cuando termina de
           mandarla, la siguiente mientras revisas. No lanza la cola entera: se quedaria sin cuota y
-          la mayoria fallaria esperando turno. Si se termina la cuota, se apaga sola y seguis a mano.
+          la mayoria fallaria esperando turno. Si se termina la cuota, se apaga sola y seguis a
+          mano.
         </li>
         <li>
           <strong>El promedio muestra el calculo.</strong> Cada ejercicio pondera por su
