@@ -36,9 +36,16 @@
  *     (inconsistente, abstención o error del juez) → Sin poder evaluar · el
  *     juez no pudo decidir.
  *
- * Ojo para la demo: C05 pide «Todavía sin veredicto del juez» y C05b «Sin
- * poder evaluar · el juez no pudo decidir» para el mismo caso. Las dos
- * pruebas conviven si la pantalla dice las dos cosas.
+ * Decisión del orquestador (01/12, resuelve C05 vs C05b):
+ *   - el juez falló o fue inconsistente (`sin_veredicto`), o hubo pocos datos
+ *     (`sin_clasificar`) → «Sin poder evaluar» con su motivo («el juez no pudo
+ *     decidir» / «hubo pocos datos»); NO se exige «Todavía sin veredicto del
+ *     juez»;
+ *   - el episodio todavía no tiene clasificación (`GET /classifications/{id}`
+ *     responde 404: pendiente, sin respuesta del classifier) → «Todavía sin
+ *     veredicto del juez».
+ *   En los dos casos la escala no resalta ningún punto y no aparece la
+ *   etiqueta del contador.
  *
  * La pantalla se monta SIN `analytics-view-mode` en localStorage (un solo
  * modo, C01) y, en un caso, con el valor viejo «investigador» guardado: un
@@ -139,10 +146,12 @@ const JUEZ_NO_DECIDIO = {
   },
 }
 
+/** `null` = el classifier todavía no tiene clasificación (404). */
 function montar(c: unknown, desanimo: string[] = []) {
   setupFetchMock({
     "/n-level-distribution": () => nLevel(desanimo),
-    "/api/v1/classifications/": () => c,
+    "/api/v1/classifications/":
+      c === null ? { ok: false, status: 404, body: () => ({ detail: "not found" }) } : () => c,
   })
   renderWithRouter(<EpisodeNLevelView getToken={getToken} initialEpisodeId={EP} />)
 }
@@ -200,14 +209,26 @@ describe("HU-075 C05 · la pantalla del episodio", () => {
     })
   }
 
-  it("C05 sin veredicto: «Todavía sin veredicto del juez», nada resaltado y sin la etiqueta del contador", async () => {
+  it("C05 el juez no pudo decidir: «Sin poder evaluar», nada resaltado y sin la etiqueta del contador", async () => {
     montar(clasificacion(JUEZ_NO_DECIDIO))
     const lista = await escala()
     expect(marcado(lista)).toEqual([])
     const bloque = screen.getByTestId("veredicto-principal")
-    expect(bloque).toHaveTextContent(/Todavía sin veredicto del juez/)
+    expect(bloque.contains(lista)).toBe(true)
+    expect(bloque).toHaveTextContent(/Sin poder evaluar/)
+    expect(bloque).toHaveTextContent(/el juez no pudo decidir/i)
     expect(bloque).not.toHaveTextContent(/Colaborador reflexivo/)
     expect(bloque).not.toHaveTextContent(/Apropiaci[oó]n reflexiva/i)
+  })
+
+  it("C05 todavía sin clasificación (404): «Todavía sin veredicto del juez» y nada resaltado", async () => {
+    montar(null)
+    const lista = await escala()
+    expect(marcado(lista)).toEqual([])
+    const bloque = screen.getByTestId("veredicto-principal")
+    expect(bloque.contains(lista)).toBe(true)
+    expect(bloque).toHaveTextContent(/Todavía sin veredicto del juez/)
+    expect(bloque).not.toHaveTextContent(/Sin poder evaluar/)
   })
 
   it("C05 un solo bloque de veredicto: la escala vive adentro y no hay otro «veredicto» afuera", async () => {
