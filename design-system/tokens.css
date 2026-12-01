@@ -1,0 +1,105 @@
+/*
+ * Design system — tokens portables (Revision 1).
+ *
+ * FUENTE: copia fiel de packages/ui/src/tokens/theme.css y motion.css, que es
+ * lo que la app usa HOY en producción. No es un rediseño.
+ *
+ * Esta carpeta sirve para los mockups HTML (que no pasan por Tailwind). La app
+ * sigue leyendo packages/ui/src/tokens/theme.css: si cambiás un valor acá,
+ * cambialo también allá (y bumpeá Revision en design-system/README.md).
+ *
+ * OJO: DESIGN.md (raíz) describe una paleta anterior (blue-600, slate) y está
+ * desactualizado respecto de theme.css. Ver README.md, "Decisiones abiertas".
+ */
+:root {
+  /* Texto */
+  --color-ink: #0a0a0a;
+  --color-body: #2a2a2a;
+  --color-muted: #6b7280;
+  --color-muted-soft: #94a3b8;
+
+  /* Canvas y superficies (papel) */
+  --color-canvas: #fafaf7;
+  --color-surface: #ffffff;
+  --color-surface-alt: #f5f5f0;
+
+  /* Bordes */
+  --color-border: #d4d4d2;
+  --color-border-strong: #a8a8a6;
+  --color-border-soft: #e8e8e6;
+
+  /* Sidebar (claro) */
+  --color-sidebar-bg: #fafaf7;
+  --color-sidebar-bg-edge: #f0f0eb;
+  --color-sidebar-text: #1a1a1a;
+  --color-sidebar-text-muted: #6b7280;
+
+  /* Acento de marca (Stack Blue del favicon, ~#185FA5) */
+  --color-accent-brand: oklch(0.43 0.13 245);
+  --color-accent-brand-deep: oklch(0.36 0.13 245);
+  --color-accent-brand-soft: oklch(0.9 0.08 245);
+
+  /* Severidad semántica */
+  --color-success: oklch(0.55 0.15 145);
+  --color-success-soft: oklch(0.95 0.04 145);
+  --color-warning: oklch(0.6 0.14 65);
+  --color-warning-soft: oklch(0.96 0.05 75);
+  --color-danger: oklch(0.55 0.22 27);
+  --color-danger-soft: oklch(0.95 0.05 27);
+  --color-neutral: oklch(0.55 0.02 250);
+
+  /* Modelo N4 */
+  --color-level-n1: oklch(0.62 0.16 145);
+  --color-level-n2: oklch(0.43 0.13 245);
+  --color-level-n3: oklch(0.65 0.15 90);
+  --color-level-n4: oklch(0.55 0.18 50);
+  --color-level-meta: oklch(0.55 0.02 250);
+
+  /* Tipografía (sin fuentes remotas: si Inter no está instalada, cae a system-ui) */
+  --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --text-display: 1.5rem;
+  --text-headline: 1.125rem;
+  --text-title: 0.875rem;
+  --text-body: 0.875rem;
+  --text-label: 0.75rem;
+  --text-micro: 0.6875rem;
+
+  /* Espaciado */
+  --space-xs: 4px;
+  --space-sm: 8px;
+  --space-md: 16px;
+  --space-lg: 24px;
+  --space-xl: 32px;
+
+  /* Radios */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --radius-pill: 9999px;
+
+  /* Sombras (chato por defecto) */
+  --shadow-card: 0 1px 2px 0 rgba(0, 0, 0, 0.04);
+  --shadow-hover: 0 4px 16px -2px rgba(0, 0, 0, 0.06), 0 2px 6px -1px rgba(0, 0, 0, 0.04);
+  --shadow-modal: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
+
+  /* Foco */
+  --focus-ring: 0 0 0 2px var(--color-surface), 0 0 0 4px var(--color-accent-brand);
+
+  /* Movimiento */
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-soft: cubic-bezier(0.4, 0, 0.2, 1);
+  --motion-fast: 150ms;
+  --motion-base: 250ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Design system — componentes</title>
+<link rel="stylesheet" href="tokens.css">
+<script src="brand.js"></script>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: var(--font-sans); font-size: var(--text-body); line-height: 1.55; color: var(--color-body); background: var(--color-canvas); }
+  main { max-width: 1100px; margin: 0 auto; padding: var(--space-lg) var(--space-md); }
+  header.top { display: flex; align-items: center; gap: var(--space-sm); margin-bottom: var(--space-lg); }
+  header.top img { width: 28px; height: 28px; }
+  h1 { font-size: var(--text-display); font-weight: 600; letter-spacing: -0.011em; color: var(--color-ink); margin: 0; line-height: 1.15; }
+  h2 { font-size: var(--text-headline); font-weight: 600; color: var(--color-ink); margin: var(--space-xl) 0 var(--space-sm); }
+  p.lead { color: var(--color-muted); margin: 0 0 var(--space-md); }
+  .grid { display: grid; gap: var(--space-md); grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
+  .swatch { border: 1px solid var(--color-border); border-radius: var(--radius-lg); overflow: hidden; background: var(--color-surface); }
+  .swatch div { height: 48px; }
+  .swatch span { display: block; padding: 6px 8px; font-size: var(--text-label); }
+  .swatch code { display: block; padding: 0 8px 8px; font-family: var(--font-mono); font-size: var(--text-micro); color: var(--color-muted); }
+  .row { display: flex; flex-wrap: wrap; gap: var(--space-sm); align-items: center; }
+  .btn { font: inherit; font-size: var(--text-body); font-weight: 500; border-radius: var(--radius-lg); padding: 8px 14px; border: 1px solid transparent; cursor: pointer; }
+  .btn:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+  .btn-primary { background: var(--color-accent-brand); color: #fff; }
+  .btn-primary:hover { background: var(--color-accent-brand-deep); }
+  .btn-secondary { background: var(--color-surface); color: var(--color-ink); border-color: var(--color-border); }
+  .btn-secondary:hover { background: var(--color-surface-alt); }
+  .btn[disabled] { opacity: .5; cursor: not-allowed; }
+  .badge { display: inline-flex; align-items: center; gap: 4px; border-radius: var(--radius-pill); padding: 2px 10px; font-size: var(--text-label); font-weight: 500; }
+  .b-info { background: var(--color-accent-brand-soft); color: var(--color-accent-brand-deep); }
+  .b-success { background: var(--color-success-soft); color: var(--color-success); }
+  .b-warning { background: var(--color-warning-soft); color: var(--color-warning); }
+  .b-danger { background: var(--color-danger-soft); color: var(--color-danger); }
+  .b-default { background: var(--color-surface-alt); color: var(--color-muted); border: 1px solid var(--color-border-soft); }
+  .card { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-xl); box-shadow: var(--shadow-card); padding: var(--space-md); max-width: 340px; }
+  .card h3 { margin: 4px 0; font-size: var(--text-title); color: var(--color-ink); }
+  .card .meta { font-family: var(--font-mono); font-size: var(--text-micro); color: var(--color-muted); }
+  .input { font: inherit; height: 36px; padding: 4px 12px; border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); width: 260px; }
+  .input:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+  .banner { border-radius: var(--radius-lg); padding: 10px 12px; font-size: var(--text-label); border: 1px solid; max-width: 520px; }
+  .banner.warn { background: var(--color-warning-soft); color: var(--color-warning); border-color: color-mix(in oklch, var(--color-warning) 30%, transparent); }
+  .banner.err { background: var(--color-danger-soft); color: var(--color-danger); border-color: color-mix(in oklch, var(--color-danger) 30%, transparent); }
+  .mono { font-family: var(--font-mono); font-size: var(--text-label); }
+</style>
+</head>
+<body>
+<main>
+  <header class="top">
+    <img src="assets/logo.svg" alt="">
+    <h1 data-brand-name>Plataforma</h1>
+  </header>
+  <p class="lead">Design system, revisión 1. Es una copia fiel de lo que la app usa hoy (<span class="mono">packages/ui/src/tokens/theme.css</span>): no es un rediseño.</p>
+
+  <h2>Superficies y texto</h2>
+  <div class="grid">
+    <div class="swatch"><div style="background:var(--color-canvas)"></div><span>Canvas (papel)</span><code>--color-canvas</code></div>
+    <div class="swatch"><div style="background:var(--color-surface)"></div><span>Superficie</span><code>--color-surface</code></div>
+    <div class="swatch"><div style="background:var(--color-surface-alt)"></div><span>Superficie alt</span><code>--color-surface-alt</code></div>
+    <div class="swatch"><div style="background:var(--color-border)"></div><span>Borde</span><code>--color-border</code></div>
+    <div class="swatch"><div style="background:var(--color-ink)"></div><span>Tinta</span><code>--color-ink</code></div>
+    <div class="swatch"><div style="background:var(--color-muted)"></div><span>Texto secundario</span><code>--color-muted</code></div>
+  </div>
+
+  <h2>Acento y estados</h2>
+  <div class="grid">
+    <div class="swatch"><div style="background:var(--color-accent-brand)"></div><span>Marca</span><code>--color-accent-brand</code></div>
+    <div class="swatch"><div style="background:var(--color-accent-brand-soft)"></div><span>Marca suave</span><code>--color-accent-brand-soft</code></div>
+    <div class="swatch"><div style="background:var(--color-success)"></div><span>Éxito</span><code>--color-success</code></div>
+    <div class="swatch"><div style="background:var(--color-warning)"></div><span>Atención</span><code>--color-warning</code></div>
+    <div class="swatch"><div style="background:var(--color-danger)"></div><span>Error</span><code>--color-danger</code></div>
+    <div class="swatch"><div style="background:var(--color-neutral)"></div><span>Neutro</span><code>--color-neutral</code></div>
+  </div>
+
+  <h2>Modelo N4</h2>
+  <div class="grid">
+    <div class="swatch"><div style="background:var(--color-level-n1)"></div><span>N1</span><code>--color-level-n1</code></div>
+    <div class="swatch"><div style="background:var(--color-level-n2)"></div><span>N2</span><code>--color-level-n2</code></div>
+    <div class="swatch"><div style="background:var(--color-level-n3)"></div><span>N3</span><code>--color-level-n3</code></div>
+    <div class="swatch"><div style="background:var(--color-level-n4)"></div><span>N4</span><code>--color-level-n4</code></div>
+    <div class="swatch"><div style="background:var(--color-level-meta)"></div><span>Meta</span><code>--color-level-meta</code></div>
+  </div>
+
+  <h2>Botones</h2>
+  <div class="row">
+    <button class="btn btn-primary">Corregir</button>
+    <button class="btn btn-secondary">Cancelar</button>
+    <button class="btn btn-primary" disabled>Deshabilitado</button>
+  </div>
+
+  <h2>Badges</h2>
+  <div class="row">
+    <span class="badge b-info">Enviada</span>
+    <span class="badge b-success">Calificada</span>
+    <span class="badge b-warning">Devuelta</span>
+    <span class="badge b-danger">Error</span>
+    <span class="badge b-default">En progreso</span>
+  </div>
+
+  <h2>Tarjeta</h2>
+  <div class="card">
+    <div class="row" style="justify-content:space-between"><span class="badge b-default">Ana Pérez</span><span class="badge b-info">Enviada</span></div>
+    <div class="meta" style="margin-top:10px">TP-03</div>
+    <h3>Estructuras repetitivas</h3>
+    <div class="meta">Enviada 28/11/26 18:40</div>
+  </div>
+
+  <h2>Campo de texto</h2>
+  <input class="input" placeholder="Buscar por alumno...">
+
+  <h2>Avisos</h2>
+  <div class="row" style="flex-direction:column; align-items:flex-start">
+    <div class="banner warn">El servicio no respondió. No hay nota: podés reintentar.</div>
+    <div class="banner err">El servicio rechazó esta corrección. No hay nota.</div>
+  </div>
+</main>
+</body>
+</html>
