@@ -110,6 +110,10 @@ def _falta(texto: str, frases: list[str]) -> list[str]:
     return [f for f in frases if _plano(f) not in texto]
 
 
+def _v(version: str) -> tuple[int, ...]:
+    return tuple(int(n) for n in version.lstrip("v").split("."))
+
+
 # ── C01: existe v1.12.2, firmada y activa ──────────────────────────────
 
 
@@ -130,14 +134,22 @@ class TestC01VersionNuevaFirmadaYActiva:
         assert real == declarado.group(1)
 
     def test_config_py_apunta_a_la_nueva(self) -> None:
-        assert Settings().default_prompt_version == VERSION
+        # HU-074 (01/12/2026) activó v1.13.0: lo que esta historia exige es
+        # que la activa sea v1.12.2 o una posterior. La activa exacta la fija
+        # test_hu074_tutor_v1_13_0.py.
+        activa = Settings().default_prompt_version
+        assert _v(activa) >= _v(VERSION), activa
 
     def test_manifest_raiz_activa_la_nueva_para_default(self) -> None:
         texto = (_raiz() / "ai-native-prompts/manifest.yaml").read_text(encoding="utf-8")
         bloque = re.search(r"^active:\s*\n\s+default:\s*\n((?:\s{4,}.*\n?)+)", texto, re.M)
         assert bloque is not None, "no encontré active.default en el manifest raíz"
         tutor = re.search(r"^\s+tutor:\s*(\S+)", bloque.group(1), re.M)
-        assert tutor is not None and tutor.group(1) == VERSION
+        # HU-074: v1.12.2 o posterior, y la misma que config.py.
+        assert tutor is not None and _v(tutor.group(1)) >= _v(VERSION), (
+            f"active.default.tutor = {tutor.group(1) if tutor else None}, se espera >= {VERSION}"
+        )
+        assert tutor.group(1) == Settings().default_prompt_version
 
 
 # ── C02: v1.12.1 intacta y v1.12.2 sólo agrega ────────────────────────

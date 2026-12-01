@@ -45,7 +45,8 @@ const LS_AUDIT_CHAIN_KEY = "audit-chain-state"
 // HU-054 (2026-11-29): se mueve a v1.12.0 junto con config.py.
 // HU-064 (2026-11-30): se mueve a v1.12.1 junto con config.py.
 // HU-069 (2026-11-30): se mueve a v1.12.2 junto con config.py.
-const PROMPT_VERSION = "tutor/v1.12.2"
+// HU-074 (2026-12-01): se mueve a v1.13.0 junto con config.py.
+const PROMPT_VERSION = "tutor/v1.13.0"
 // NO es el prompt: es el etiquetador N1-N4 (ADR-020). Se bumpea por sus propias
 // reglas y cambiarlo re-etiqueta historicos. No tocar en bumps de prompt.
 // HU-018 (F04): el pie decia 1.2.0 con el labeler en 1.3.0. Tiene que ser el

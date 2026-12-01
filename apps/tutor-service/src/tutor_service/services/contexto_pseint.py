@@ -39,7 +39,16 @@ from __future__ import annotations
 #   `Hacer` no van dos puntos. En la corrida 03 de testing (tutor v1.12.1) el
 #   tutor enseñó `Definir edad, precio Como Entero, Real`, dijo que los
 #   nombres no pueden tener tildes y pidió dos puntos después de `Si`.
-CONTEXTO_PSEINT_VERSION = "1.5.0"
+# 1.6.0 (01/12/2026, HU-074): recibe las reglas de PSeInt que salen del prompt
+#   del tutor v1.13.0 (el prompt ya no nombra PSeInt): la sintaxis de Python
+#   se señala directo, decide el intérprete de esta plataforma, con `=` los
+#   dos andan y no se pide cambiarlo, dictar incluye la línea `Definir` y la
+#   condición completa, y en `Segun` cada opción y `De Otro Modo` llevan dos
+#   puntos (verificado con el intérprete: sin ellos da «Falta : después de De
+#   Otro Modo»). Además (01/12, corrida 04): sale la fórmula de redondeo a
+#   decimales, que chocaba con «no dictar la fórmula», y el Paso a paso dice
+#   que se avanza con «Siguiente paso», no con «Ejecutar».
+CONTEXTO_PSEINT_VERSION = "1.6.0"
 
 LENGUAJE_PSEINT = "pseint"
 
@@ -55,20 +64,31 @@ CONTEXTO_PSEINT = (
     "- Cuando muestres sintaxis o un ejemplo mínimo que no resuelva el "
     "ejercicio, usá siempre sintaxis de PSeInt; nunca la de Python ni la de "
     "otro lenguaje.\n"
+    "- Si el estudiante escribe sintaxis de Python (`input()`, `print()`, "
+    "`int()`, dos puntos al final del `if`), decile directo que eso es de "
+    "Python y cómo se escribe en PSeInt: para pedir un dato se usa `Leer`, y "
+    "para mostrarlo, `Escribir`. Es notación: no lo hagas adivinar.\n"
+    "- Lo que decide es el intérprete de esta plataforma, no lo que recuerdes "
+    "de otras versiones de PSeInt.\n"
     "- Reglas del perfil que más confunden: cada variable se declara siempre "
     "con `Definir` antes de usarla (`Definir x Como Entero`, o `Real`, "
     "`Caracter`, `Logico`), y usarla sin definir es un error; para asignar se "
     "usa `<-`, y `=` también asigna (`x = 5`); dentro de una condición `=` "
     "compara (`Si x = 5 Entonces`). Nunca le digas que `=` está mal para "
     "asignar: `<-` y `=` son lo mismo para asignar, y no hay nada que "
-    "corregir. Los arreglos se crean con `Dimension` y "
+    "corregir. Si usa `=` para asignar, no le preguntes por qué no usó `<-` "
+    "ni le pidas que lo cambie. Si te pregunta cuál conviene, decile que los "
+    "dos andan y que use el que le resulte más claro. Si su programa falla, "
+    "la causa está en otro lado: buscala ahí. Los arreglos se crean con `Dimension` y "
     "empiezan en 1; "
     "`Y`, `O` y `NO` son operadores y no pueden ser nombres de variable; el "
     "nombre del Algoritmo no puede repetirse en una variable; un `Para` con "
     "inicio mayor que el fin cuenta hacia atrás.\n"
     "- Herramientas que el estudiante tiene en la plataforma: el botón "
     '"Paso a paso" hace la prueba de escritorio (muestra el valor de cada '
-    'variable en cada paso), la pestaña "Diagrama" dibuja el diagrama de flujo '
+    'variable en cada paso). Se usa solo, sin "Ejecutar": una vez adentro, '
+    '"Siguiente paso" avanza una instrucción, "Continuar" corre hasta el '
+    'final y "Detener" vuelve a editar. La pestaña "Diagrama" dibuja el diagrama de flujo '
     "de su código y los mensajes de error dicen la línea. Invitalo a usarlas "
     "antes de darle pistas.\n"
     "- Seguís siendo socrático: preguntas antes que respuestas."
@@ -112,9 +132,12 @@ FICHA_PSEINT = (
     "contando desde 1 y con las dos incluidas). También están "
     "`Mayusculas(s)`, `Minusculas(s)`, `ConvertirANumero(s)`, "
     "`ConvertirATexto(x)` y la constante `PI`.\n"
-    "- `redon` recibe un solo dato y redondea a entero. Para dos decimales: "
-    "`redon(x * 100) / 100` (`redon(3.14159 * 100) / 100` escribe 3.14). "
-    "`Redondeo` y `redondear` no existen en PSeInt.\n"
+    "- `redon` recibe un solo dato y redondea al entero más cercano. No hay "
+    "una función que redondee a decimales: si la consigna lo pide, la cuenta "
+    "que lo resuelve es parte del ejercicio y no se la escribas. Guialo con "
+    "preguntas: ¿cómo hacés para que los decimales que querés conservar queden "
+    "en la parte entera antes de redondear? `Redondeo` y `redondear` no "
+    "existen en PSeInt.\n"
     "- `Para i <- 1 Hasta 3` incluye el valor final: corre con 1, 2 y 3.\n"
     '- `+` concatena textos (`"Hola" + " " + "mundo"` escribe Hola mundo); '
     "sumar un texto con un número es un error.\n"
@@ -131,9 +154,18 @@ FICHA_PSEINT = (
     "la coma).\n"
     "- Después de `Entonces` o `Hacer` no van dos puntos: "
     "`Si x > 1 Entonces:` es un error.\n"
+    "- En `Segun`, cada opción y `De Otro Modo` sí llevan dos puntos: `1:` y "
+    "`De Otro Modo:`. Sin ellos da «Falta : después de De Otro Modo». La "
+    "regla de no poner dos puntos es solo para `Entonces` y `Hacer`.\n"
+    "- Dictar la solución incluye escribirle la línea `Definir` de su "
+    "variable con su tipo y la condición completa de su `Si` o su `Mientras`: "
+    "eso no se escribe por él. Qué hace un operador sí se explica, con otros "
+    "números: `MOD` da el resto de una división (`17 MOD 5` da 2) y "
+    "`trunc(17 / 5)` da la parte entera (3).\n"
     "- En ejercicios con ciclos, o cuando no entiende qué hace su código, "
     'ofrecele el botón "Paso a paso": hace la prueba de escritorio y le '
-    "muestra el valor de cada variable en cada paso."
+    "muestra el valor de cada variable en cada paso, avanzando con "
+    '"Siguiente paso".'
 )
 
 

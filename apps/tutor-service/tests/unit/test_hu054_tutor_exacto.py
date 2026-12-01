@@ -490,9 +490,14 @@ def test_c08_la_ficha_trae_las_funciones_con_su_aridad() -> None:
 
 def test_c08_redondear_a_decimales_sin_inventar_funciones() -> None:
     """`redon` recibe un solo dato; `Redondeo` y `redondear` no existen.
-    Verificado: `redon(3.14159 * 100) / 100` escribe 3.14."""
+
+    Desde la guía 1.6.0 (corrida 04) la fórmula `redon(x * 100) / 100` ya no
+    está escrita: chocaba con «no dictar la fórmula» y el tutor la explicaba
+    entera. Se guía con una pregunta, no con la cuenta."""
     guia = _plano(_guia())
-    assert _sin_espacios("redon(x * 100) / 100") in _sin_espacios(_guia())
+    assert _sin_espacios("* 100) / 100") not in _sin_espacios(_guia())
+    assert _plano("recibe un solo dato") in guia
+    assert _plano("no se la escribas") in guia
     assert _plano("Redondeo") in guia, "la guía tiene que decir que Redondeo no existe"
 
 

@@ -57,7 +57,11 @@ def _falta(frases: list[str]) -> list[str]:
 
 
 def test_c01_la_guia_sube_de_version() -> None:
-    assert modulo.CONTEXTO_PSEINT_VERSION == "1.5.0"
+    # HU-074 (01/12/2026) subió la guía a 1.6.0 sin sacar estas reglas: lo
+    # que esta historia exige es 1.5.0 o posterior. La exacta la fija
+    # test_hu074_tutor_v1_13_0.py.
+    version = tuple(int(n) for n in modulo.CONTEXTO_PSEINT_VERSION.split("."))
+    assert version >= (1, 5, 0), modulo.CONTEXTO_PSEINT_VERSION
 
 
 # ── C02: un solo tipo por Definir ─────────────────────────────────────
