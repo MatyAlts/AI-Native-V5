@@ -10,7 +10,8 @@
  *   - Una consulta por seccion, con su `estado` fijo. Las secciones cerradas
  *     (Corregido y En proceso arrancan asi) no piden nada hasta abrirse.
  *   - Pendientes pide hasta 200 por pagina y ordena en el cliente por
- *     `submitted_at` ascendente: el listado ordena por `id`, no por fecha. Con
+ *     `submitted_at` DESCENDENTE (HU-075 C03: la más nueva primero; antes era
+ *     ascendente): el listado ordena por `id`, no por fecha. Con
  *     mas de 200 pendientes el orden vale dentro de lo cargado (Risks).
  *   - Cada seccion filtra ADEMAS por estado en el cliente. No es redundante del
  *     todo: si el servidor (o un mock) devolviera de mas, una entrega no puede
@@ -42,6 +43,7 @@ import {
 import { useTutorialDeVista } from "../../tour/useTutorialDeVista"
 import { correccionesTour } from "../../tour/vistas"
 import { studentShortLabel } from "../../utils/docenteLabels"
+import { estadoEntrega } from "../../utils/estadoEntrega"
 import { textoPedidosReentrega } from "../../utils/pedidosCorreccion"
 
 // Un item de la cola de correccion en lote (F5): la entrega + su TP ya resuelta.
@@ -79,7 +81,7 @@ export const SECCIONES: readonly [Seccion, Seccion, Seccion, Seccion] = [
     titulo: "Pendiente a corregir",
     corto: "Pendiente a corregir",
     ayuda:
-      "El alumno ya entregó y espera tu nota. Las re-entregas aparecen marcadas y te dicen qué ejercicio rehízo. Están ordenadas de la más vieja a la más nueva.",
+      "El alumno ya entregó y espera tu nota. Las re-entregas aparecen marcadas y te dicen qué ejercicio rehízo. Están ordenadas de la más nueva a la más vieja.",
     Icono: Inbox,
     tono: {
       icono: "bg-accent-brand-soft text-accent-brand-deep",
@@ -244,7 +246,7 @@ export function ListaSecciones({ comisionId, getToken, onSelectEntrega, onStartB
     const base = queries[s.key].filas.filter((e) => e.estado === s.estado && coincide(e))
     if (s.key !== "pendientes") return base
     return [...base].sort(
-      (a, b) => new Date(a.submitted_at ?? 0).getTime() - new Date(b.submitted_at ?? 0).getTime(),
+      (a, b) => new Date(b.submitted_at ?? 0).getTime() - new Date(a.submitted_at ?? 0).getTime(),
     )
   }
 
@@ -252,7 +254,9 @@ export function ListaSecciones({ comisionId, getToken, onSelectEntrega, onStartB
     tareasByID[e.tarea_practica_id] ?? null
 
   // Cola del lote: las pendientes cargadas que respetan TP (server-side) y busqueda.
-  const pendientes = filasDe(SECCIONES[0])
+  // La LISTA muestra la más nueva primero (HU-075 C03), pero el lote sigue
+  // corrigiendo por orden de llegada: la que más espera va primero.
+  const pendientes = [...filasDe(SECCIONES[0])].reverse()
   const cola: QueueItem[] = pendientes.map((e) => ({ entrega: e, tarea: tareaDe(e) }))
 
   const conteos = conteosQuery.data
@@ -616,6 +620,7 @@ function Fila({
   const titulo = e.tarea_titulo ?? tarea?.titulo
   const pedidos = textoPedidosReentrega(e.ejercicio_estados)
   const esPendiente = seccion === "pendientes"
+  const estado = estadoEntrega(e)
 
   let detalle: ReactNode = null
   if (seccion === "pendientes") {
@@ -695,8 +700,19 @@ function Fila({
         onClick={onClick}
         className="group grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 px-4 py-3 text-left transition-colors hover:bg-surface-alt sm:grid-cols-[minmax(150px,1.1fr)_minmax(180px,1.6fr)_minmax(150px,1.2fr)_auto]"
       >
-        <span className="truncate text-sm font-semibold text-ink" title={e.student_pseudonym}>
-          {alumno}
+        <span className="flex min-w-0 flex-col items-start gap-1">
+          <span
+            className="max-w-full truncate text-sm font-semibold text-ink"
+            title={e.student_pseudonym}
+          >
+            {alumno}
+          </span>
+          <span
+            data-testid="estado-entrega"
+            className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${estado.clases}`}
+          >
+            {estado.nombre}
+          </span>
         </span>
         <span className="col-span-2 min-w-0 text-sm sm:col-span-1">
           {codigo ? (

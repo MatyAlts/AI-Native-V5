@@ -143,7 +143,7 @@ export function CorreccionIAPanel({ entregaId, orden, getToken, onCambio }: Prop
       setError(
         e instanceof Error && e.message.includes(":")
           ? e.message.split(":").slice(1).join(":").trim()
-          : "No se pudo pedir la correccion.",
+          : "No se pudo pedir la corrección.",
       )
     } finally {
       setCargando(false)
@@ -233,27 +233,27 @@ function PreviewCard({
     >
       <p className="text-body">
         {/* Sin el id interno de la rubrica ("nativa:<hash>"), HU-022 F31. */}
-        Se va a corregir <strong>{preview.ejercicio_titulo}</strong> con la rubrica del ejercicio.
+        Se va a corregir <strong>{preview.ejercicio_titulo}</strong> con la rúbrica del ejercicio.
       </p>
       {/* Una rubrica desactualizada no da una nota floja: corrige otra cosa. */}
       {desactualizada && (
         <p className="text-warning" data-testid="correccion-ia-rubrica-vieja">
-          La rubrica de Active-IA quedo desactualizada respecto de la de aca. Sincronizala antes de
+          La rúbrica de Active-IA quedó desactualizada respecto de la de acá. Sincronizala antes de
           corregir, o el resultado va a evaluar otra cosa.
         </p>
       )}
       {preview.rubrica_simulada && (
         <p className="text-warning" data-testid="correccion-ia-rubrica-simulada">
-          Esta rubrica es SIMULADA: no existe en Active-IA. El resultado no va a servir.
+          Esta rúbrica es SIMULADA: no existe en Active-IA. El resultado no va a servir.
         </p>
       )}
       {preview.ya_corregido && (
         <p className="text-muted">
-          Este codigo ya se corrigio con esta rubrica: no se va a volver a cobrar.
+          Este código ya se corrigió con esta rúbrica: no se va a volver a cobrar.
         </p>
       )}
       <p className="text-muted">
-        {(preview.codigo_bytes / 1024).toFixed(1)} KB de codigo · te quedan {preview.cuota_restante}{" "}
+        {(preview.codigo_bytes / 1024).toFixed(1)} KB de código · te quedan {preview.cuota_restante}{" "}
         correcciones hoy
       </p>
       <div className="flex gap-2 pt-1">
@@ -306,8 +306,8 @@ function BannerError({
         <div className="space-y-1">
           <p>
             {infra
-              ? "La correccion no se pudo completar: el servicio no respondio. No hay nota."
-              : "El servicio rechazo esta correccion. No hay nota."}
+              ? "La corrección no se pudo completar: el servicio no respondió. No hay nota."
+              : "El servicio rechazó esta corrección. No hay nota."}
           </p>
           {correccion.error_detail && <p className="text-muted">{correccion.error_detail}</p>}
           {infra ? (
@@ -379,8 +379,8 @@ function Resultado({
           className="rounded border border-warning/30 bg-warning-soft p-2 text-warning"
           data-testid="correccion-ia-no-compila"
         >
-          <strong>Ojo: este codigo no compila.</strong> La nota sale de leerlo, no de ejecutarlo:
-          ningun test lo respalda.
+          <strong>Ojo: este código no compila.</strong> La nota sale de leerlo, no de ejecutarlo:
+          ningún test lo respalda.
           {correccion.tests_snapshot?.error_compilacion && (
             <span className="mt-1 block font-mono text-[11px] opacity-80">
               {correccion.tests_snapshot.error_compilacion}
@@ -398,8 +398,8 @@ function Resultado({
           className="rounded border border-warning/30 bg-warning-soft p-2 text-warning"
           data-testid="correccion-ia-sin-ejecutar"
         >
-          <strong>Pruebas no ejecutadas.</strong> La nota sugerida sale de leer el codigo, no de
-          ejecutarlo: ningun caso de prueba la respalda.
+          <strong>Pruebas no ejecutadas.</strong> La nota de la IA sale de leer el código, no de
+          ejecutarlo: ningún caso de prueba la respalda.
         </p>
       )}
       {correccion.tiene_pdf && (
@@ -415,7 +415,7 @@ function Resultado({
       )}
       {/* La nota la decide el docente, siempre. */}
       <p className="text-muted">
-        Es una sugerencia: no se guarda ni rellena la calificacion. Sumá los criterios y comparalos
+        Es una sugerencia: no se guarda ni rellena la calificación. Sumá los criterios y comparalos
         con el total antes de darla por buena.
       </p>
     </div>

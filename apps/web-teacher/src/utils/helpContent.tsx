@@ -8,9 +8,10 @@ export const helpContent: HelpContentMap = {
     <div className="space-y-4 text-sidebar-text-muted">
       <p className="text-lg font-medium text-[var(--text-inverse)]">Tus comisiones</p>
       <p>
-        Lista las cohortes asignadas a vos en este periodo. Una card por comision con 4 KPIs densos
-        (alumnos, episodios cerrados esta semana, alertas, eventos adversos esta semana). Click en
-        "Abrir cohorte" para ver progresion individual.
+        Arriba, "Para atender hoy": los pedidos de ayuda sin responder y las entregas sin corregir
+        de todas tus comisiones, cada uno con su link. Abajo, una card por comision con 4 KPIs
+        (alumnos, entregas sin corregir, episodios cerrados esta semana, alertas). "Ver cohorte"
+        abre como avanza la clase; "Corregir" abre Correcciones.
       </p>
       <ul className="list-disc list-inside space-y-2 ml-4">
         <li>
@@ -30,15 +31,16 @@ export const helpContent: HelpContentMap = {
           detallada por estudiante esta disponible desde el drill-down.
         </li>
         <li>
-          <strong>adversos sem.:</strong> eventos adversos detectados en los ultimos 7 dias (filtro
-          por ts del endpoint cohort adversarial-events).
+          <strong>sin corregir:</strong> entregas enviadas que esperan tu nota (las mismas que cuenta
+          Correcciones).
         </li>
         <li>
-          <strong>Abrir cohorte:</strong> navega a la vista Progresion preseleccionando esta
-          comision. Desde ahi se entra al drill-down individual.
+          <strong>Ver cohorte:</strong> navega a "Como avanza la clase" preseleccionando esta
+          comision. Desde ahi se entra al detalle de cada alumno.
         </li>
         <li>
-          <strong>Ver adversos:</strong> drill-down directo a la vista de intentos adversos.
+          <strong>Uso del tutor:</strong> lo que antes se llamaba intentos adversos vive ahora en el
+          menu, dentro de "Mis alumnos".
         </li>
       </ul>
       <div className="bg-sidebar-bg-edge p-4 rounded-lg mt-4">
