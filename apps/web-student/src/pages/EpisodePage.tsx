@@ -2286,43 +2286,43 @@ const FEEDBACK_SUBGRUPO: Record<
     tono: "positivo",
     titulo: "¡Muy bien!",
     mensaje:
-      "Resolviste por tu cuenta, sin apoyarte en el tutor: mostraste autonomia y la sostuviste hasta llegar a la solucion. Asi se construye criterio propio.",
+      "Resolviste por tu cuenta, sin apoyarte en el tutor: mostraste autonomía y la sostuviste hasta llegar a la solución. Así se construye criterio propio.",
   },
   colaborador_reflexivo: {
     tono: "positivo",
     titulo: "¡Muy bien!",
     mensaje:
-      "Usaste el tutor para pensar, no para que te resuelva: preguntaste, probaste por tu cuenta y seguiste elaborando sobre lo que te devolvia. Ese es el uso que mas te hace aprender.",
+      "Usaste el tutor para pensar, no para que te resuelva: preguntaste, probaste por tu cuenta y seguiste elaborando sobre lo que te devolvía. Ese es el uso que más te hace aprender.",
   },
   autonomo_trabado: {
     tono: "neutro",
     titulo: "Vas por buen camino",
     mensaje:
-      "Insististe por tu cuenta un buen rato, pero te quedaste trabado sin llegar a destrabarte. Intentar solo esta perfecto; cuando te frenes mucho, pedile una pista al tutor para avanzar sin que te de la solucion.",
+      "Insististe por tu cuenta un buen rato, pero te quedaste trabado sin llegar a destrabarte. Intentar solo está perfecto; cuando te frenes mucho, pedile una pista al tutor para avanzar sin que te dé la solución.",
   },
   escribe_sin_validar: {
     tono: "neutro",
     titulo: "Buen avance",
     mensaje:
-      "Escribiste bastante codigo, pero casi no lo ejecutaste para comprobar si hacia lo que esperabas. Correr lo que vas armando seguido te muestra los errores temprano y te ahorra vueltas.",
+      "Escribiste bastante código, pero casi no lo ejecutaste para comprobar si hacía lo que esperabas. Correr lo que vas armando seguido te muestra los errores temprano y te ahorra vueltas.",
   },
   colaborador_funcional: {
     tono: "neutro",
     titulo: "Buen trabajo",
     mensaje:
-      "Usaste el tutor para avanzar y llegaste a una solucion, aunque probaste poco por tu cuenta. La proxima, antes de preguntar, tira tu propia idea: aunque falle, te hace pensar mas.",
+      "Usaste el tutor para avanzar y llegaste a una solución, aunque probaste poco por tu cuenta. La próxima, antes de preguntar, tirá tu propia idea: aunque falle, te hace pensar más.",
   },
   desenganchado: {
     tono: "neutro",
     titulo: "Quedo a mitad de camino",
     mensaje:
-      "En este episodio hubo poca actividad sobre el problema: ni trabajo sostenido sobre el codigo ni dialogo con el tutor. Cuando tengas un rato sin apuro, retomalo y dale una vuelta tranquilo.",
+      "En este episodio hubo poca actividad sobre el problema: ni trabajo sostenido sobre el código ni diálogo con el tutor. Cuando tengas un rato sin apuro, retomalo y dale una vuelta tranquilo.",
   },
   dependiente_delegador: {
     tono: "atencion",
     titulo: "Hay algo importante que repasar",
     mensaje:
-      "En este episodio, la mayor parte del trabajo lo hizo el tutor, no vos. La IA esta para ayudarte a pensar, no para reemplazarte. La proxima, pone TU idea primero (aunque este incompleta) y usa al tutor para discutirla, no para que te de la respuesta.",
+      "En este episodio, la mayor parte del trabajo lo hizo el tutor, no vos. La IA está para ayudarte a pensar, no para reemplazarte. La próxima, poné TU idea primero (aunque esté incompleta) y usá al tutor para discutirla, no para que te dé la respuesta.",
   },
   // sobreuso-no-es-delegacion (P1 del plan CIbSE 2027): la regla de sobreuso
   // cuenta mensajes en rafaga, no lee lo que escribiste. NO se le dice al alumno
@@ -2337,7 +2337,7 @@ const FEEDBACK_SUBGRUPO: Record<
     tono: "neutro",
     titulo: "Episodio corto",
     mensaje:
-      "La sesion fue demasiado corta para evaluar como trabajaste. Proba un episodio mas largo, donde puedas trabajar el problema y dialogar con el tutor.",
+      "La sesión fue demasiado corta para evaluar cómo trabajaste. Probá un episodio más largo, donde puedas trabajar el problema y dialogar con el tutor.",
   },
 }
 
@@ -2427,7 +2427,7 @@ export function buildPedagogicalFeedback(c: Classification): {
       mensaje: porSubgrupo.mensaje,
       sugerencias: con(
         porSubgrupo.tono === "positivo"
-          ? ["Proba un ejercicio mas desafiante para seguir creciendo."]
+          ? ["Probá un ejercicio más desafiante para seguir creciendo."]
           : [],
       ),
     }
@@ -2449,7 +2449,7 @@ export function buildPedagogicalFeedback(c: Classification): {
         mensaje:
           "Resolviste el ejercicio. Para la próxima vez, intentá profundizar en el porqué de cada decisión, no solo en hacer que funcione.",
         sugerencias: con([
-          "Cuando termines un ejercicio, repasá qué aprendiste y contátelo al tutor.",
+          "Cuando termines un ejercicio, repasá qué aprendiste y contáselo al tutor.",
         ]),
       }
     case "delegacion_pasiva":
