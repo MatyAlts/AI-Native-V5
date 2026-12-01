@@ -2042,6 +2042,7 @@ function GradingFormView({
                           entero permitiria que una pieza del ejercicio 3
                           cuente como cumplimiento de un criterio del 1. */}
                       <CorreccionIAPanel
+                        enRevision={entrega.estado === "submitted"}
                         entregaId={entrega.id}
                         orden={grupo.orden}
                         getToken={getToken}

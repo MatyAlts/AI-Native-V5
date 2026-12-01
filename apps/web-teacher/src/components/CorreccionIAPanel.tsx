@@ -22,6 +22,7 @@ import {
   listarCorreccionesIA,
   pedirCorreccionIA,
 } from "../lib/api"
+import { redondearA10 } from "../utils/correccionIA"
 
 interface Props {
   entregaId: string
@@ -36,6 +37,13 @@ interface Props {
    * del epic— no aparecia hasta salir y volver a entrar.
    */
   onCambio?: (correccion: CorreccionIA) => void
+  /**
+   * HU-075: el panel vive en «Vos revisás», donde la propuesta de la IA ya
+   * está cargada en la rúbrica. Ahí dice la nota en la escala del ejercicio
+   * («La IA propone 8.7/10») y no repite que es una sugerencia que no se
+   * guarda, porque el docente la acepta o la cambia en ese mismo paso.
+   */
+  enRevision?: boolean
 }
 
 const POLL_MS = 3000
@@ -44,7 +52,13 @@ function esCorreccion(x: CorreccionPreview | CorreccionIA): x is CorreccionIA {
   return "estado" in x
 }
 
-export function CorreccionIAPanel({ entregaId, orden, getToken, onCambio }: Props) {
+export function CorreccionIAPanel({
+  entregaId,
+  orden,
+  getToken,
+  onCambio,
+  enRevision = false,
+}: Props) {
   const [correccion, setCorreccion] = useState<CorreccionIA | null>(null)
   const [preview, setPreview] = useState<CorreccionPreview | null>(null)
   const [cargando, setCargando] = useState(false)
@@ -155,7 +169,14 @@ export function CorreccionIAPanel({ entregaId, orden, getToken, onCambio }: Prop
   }
 
   if (correccion?.estado === "done") {
-    return <Resultado correccion={correccion} entregaId={entregaId} getToken={getToken} />
+    return (
+      <Resultado
+        correccion={correccion}
+        entregaId={entregaId}
+        getToken={getToken}
+        enRevision={enRevision}
+      />
+    )
   }
 
   if (correccion) {
@@ -332,10 +353,12 @@ function Resultado({
   correccion,
   entregaId,
   getToken,
+  enRevision,
 }: {
   correccion: CorreccionIA
   entregaId: string
   getToken: () => Promise<string | null>
+  enRevision: boolean
 }) {
   const [bajando, setBajando] = useState(false)
 
@@ -366,7 +389,16 @@ function Resultado({
       <p className="text-body">
         {/* Decision de producto (Juani, 2026-09-24): se muestra SIEMPRE "Active-IA",
             aunque corra el corrector propio. Branding del producto, revierte BUG-11. */}
-        Active-IA sugiere <strong>{correccion.nota_100}/100</strong>
+        {enRevision && correccion.nota_100 !== null ? (
+          <>
+            La IA propone <strong>{redondearA10(correccion.nota_100)}/10</strong> para este
+            ejercicio.
+          </>
+        ) : (
+          <>
+            Active-IA sugiere <strong>{correccion.nota_100}/100</strong>
+          </>
+        )}
       </p>
       {/* Desde el 19/08 el codigo que no compila se manda igual a corregir: un
           punto y coma que falta no justifica dejar al alumno sin devolucion.
@@ -414,10 +446,12 @@ function Resultado({
         </button>
       )}
       {/* La nota la decide el docente, siempre. */}
-      <p className="text-muted">
-        Es una sugerencia: no se guarda ni rellena la calificación. Sumá los criterios y comparalos
-        con el total antes de darla por buena.
-      </p>
+      {!enRevision && (
+        <p className="text-muted">
+          Es una sugerencia: no se guarda ni rellena la calificación. Sumá los criterios y
+          comparalos con el total antes de darla por buena.
+        </p>
+      )}
     </div>
   )
 }
