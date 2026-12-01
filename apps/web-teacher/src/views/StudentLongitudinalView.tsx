@@ -29,7 +29,11 @@ import {
   getStudentEpisodes,
   listTpEjercicios,
 } from "../lib/api"
-import { slopeToDocente, studentShortLabel } from "../utils/docenteLabels"
+import {
+  APPROPRIATION_REIFICATION_DISCLAIMER,
+  slopeToDocente,
+  studentShortLabel,
+} from "../utils/docenteLabels"
 import { computeDocenteWorkSummary } from "../utils/docenteWorkSummary"
 import { helpContent } from "../utils/helpContent"
 import { estadoEpisodio } from "../utils/lineaDeTiempo"
@@ -765,6 +769,14 @@ function DetalleTecnico({
           )}
         </div>
       )}
+
+      {/* ADR-053: marcador anti-reificación del perfil de apropiación. */}
+      <p
+        className="text-[11px] italic leading-relaxed text-muted"
+        data-testid="appropriation-reification-disclaimer"
+      >
+        {APPROPRIATION_REIFICATION_DISCLAIMER}
+      </p>
 
       {data.evolution_per_template.length > 0 && (
         <TemplateTable
