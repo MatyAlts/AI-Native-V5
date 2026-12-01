@@ -167,6 +167,17 @@ export const NAV_GROUPS: GrupoMenu[] = [
   },
 ]
 
+/**
+ * Pantallas que no tienen item propio en el menu y se leen como parte de otro.
+ * El episodio («Como trabajo en este ejercicio» y su paso a paso) es trabajo
+ * docente: se llega desde el alumno, asi que resalta «Como va cada alumno» y no
+ * abre «Investigacion» aunque `/episode-n-level` tambien figure ahi (HU-075).
+ */
+const RUTA_DEL_ITEM: Record<string, string> = {
+  "/episode-n-level": "/student-longitudinal",
+  "/episode-timeline": "/student-longitudinal",
+}
+
 /** Dispara el tour en el primer ingreso. Vive adentro del provider para poder usar el hook. */
 function TourAutoStart() {
   const { maybeStart } = useTour()
@@ -300,6 +311,7 @@ function LayoutCompleto() {
   })
   // Ruta actual sin basepath: decide el item activo del menu y despliega su grupo.
   const pathname = useRouterState({ select: (s) => s.location.pathname })
+  const itemActivo = RUTA_DEL_ITEM[pathname] ?? pathname
   const searchComisionId = typeof search.comisionId === "string" ? search.comisionId : null
   // HU-075 (C01): ya no hay interruptor Docente/Investigador. Un valor viejo
   // guardado dejaba al docente atrapado en un modo que no puede cambiar.
@@ -382,7 +394,7 @@ function LayoutCompleto() {
               headerLabel="Panel docente"
               collapsedHeaderLabel="N4"
               storageKey="web-teacher-sidebar-collapsed"
-              activeItemId={pathname}
+              activeItemId={itemActivo}
               onNavigate={handleNavigate}
             />
             <main className="flex-1 overflow-x-hidden overflow-y-auto bg-canvas">
