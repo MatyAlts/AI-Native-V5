@@ -113,8 +113,12 @@ class Settings(BaseSettings):
     # nuevas (= tambien asigna, codigo de otro lenguaje, preguntas fuera del
     # ejercicio, vocabulario aunque venga con saludo, contencion y no dictar la
     # linea). Revision de Ana Garis pendiente.
+    # v1.12.2 (2026-11-30, HU-069, corrida 03 de testing): cinco secciones
+    # nuevas (si quiere dejar va primero, no dictar aunque insista, reglas de
+    # PSeInt solo de la guia, texto exacto de la consigna y la pregunta nueva
+    # primero). Revision de Ana Garis pendiente.
     default_prompt_name: str = "tutor"
-    default_prompt_version: str = "v1.12.1"
+    default_prompt_version: str = "v1.12.2"
     # Cambiado 2026-05-19: default a gpt-4o-mini para usar copilot-api proxy
     # (Mistral free tier saturado, ver SESSION-LOG). Restaurar a
     # mistral-small-latest si se vuelve a usar la BYOK key de Mistral.

@@ -39,7 +39,8 @@ from tutor_service.config import Settings
 # del tutor-service da verde y el de governance queda rojo. Si bumpeas, corre
 # `uv run pytest apps -q` y no el servicio suelto.
 # HU-064 (2026-11-30): se mueve a v1.12.1 junto con config.py.
-EXPECTED_TUTOR_VERSION = "v1.12.1"
+# HU-069 (2026-11-30): se mueve a v1.12.2 junto con config.py.
+EXPECTED_TUTOR_VERSION = "v1.12.2"
 
 
 def _repo_root() -> Path:

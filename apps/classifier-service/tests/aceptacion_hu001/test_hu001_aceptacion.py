@@ -759,11 +759,12 @@ def _huella_arbol(p: pathlib.Path, excluir: str | None = None) -> str:
 def test_n05_prompts_del_tutor_intactos():
     # HU-009 (20/11/2026): Juani autorizo un prompt nuevo del tutor ("los promts
     # podes tocarlos tranquilo"). Lo que sigue intacto son las versiones que ya
-    # existian: se excluyen solo las carpetas nuevas v1.11.0, v1.12.0 (HU-054)
-    # y v1.12.1 (HU-064).
+    # existian: se excluyen solo las carpetas nuevas v1.11.0, v1.12.0 (HU-054),
+    # v1.12.1 (HU-064) y v1.12.2 (HU-069).
     assert (
         _huella_arbol(
-            RAIZ / "ai-native-prompts/prompts/tutor", excluir=("v1.11.0", "v1.12.0", "v1.12.1")
+            RAIZ / "ai-native-prompts/prompts/tutor",
+            excluir=("v1.11.0", "v1.12.0", "v1.12.1", "v1.12.2"),
         )
         == "d862193c219a9f45bceb3cfcdc42e2441c6327d2c5d5cf11a15ea8102c0dc595"
     )
