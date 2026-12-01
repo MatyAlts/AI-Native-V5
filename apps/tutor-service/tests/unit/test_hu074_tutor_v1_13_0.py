@@ -128,7 +128,9 @@ def test_c02_prioridades_numeradas_en_orden() -> None:
     ]
     plano = _plano(texto)
     pos = [plano.find(_plano(f)) for f in orden]
-    assert -1 not in pos, f"faltan prioridades: {[f for f, p in zip(orden, pos) if p == -1]}"
+    assert -1 not in pos, (
+        f"faltan prioridades: {[f for f, p in zip(orden, pos, strict=True) if p == -1]}"
+    )
     assert pos == sorted(pos), "las prioridades no están en el orden acordado"
 
 

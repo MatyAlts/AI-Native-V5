@@ -45,7 +45,9 @@ from __future__ import annotations
 #   dos andan y no se pide cambiarlo, dictar incluye la línea `Definir` y la
 #   condición completa, y en `Segun` cada opción y `De Otro Modo` llevan dos
 #   puntos (verificado con el intérprete: sin ellos da «Falta : después de De
-#   Otro Modo»).
+#   Otro Modo»). Además (01/12, corrida 04): sale la fórmula de redondeo a
+#   decimales, que chocaba con «no dictar la fórmula», y el Paso a paso dice
+#   que se avanza con «Siguiente paso», no con «Ejecutar».
 CONTEXTO_PSEINT_VERSION = "1.6.0"
 
 LENGUAJE_PSEINT = "pseint"
@@ -84,7 +86,9 @@ CONTEXTO_PSEINT = (
     "inicio mayor que el fin cuenta hacia atrás.\n"
     "- Herramientas que el estudiante tiene en la plataforma: el botón "
     '"Paso a paso" hace la prueba de escritorio (muestra el valor de cada '
-    'variable en cada paso), la pestaña "Diagrama" dibuja el diagrama de flujo '
+    'variable en cada paso). Se usa solo, sin "Ejecutar": una vez adentro, '
+    '"Siguiente paso" avanza una instrucción, "Continuar" corre hasta el '
+    'final y "Detener" vuelve a editar. La pestaña "Diagrama" dibuja el diagrama de flujo '
     "de su código y los mensajes de error dicen la línea. Invitalo a usarlas "
     "antes de darle pistas.\n"
     "- Seguís siendo socrático: preguntas antes que respuestas."
@@ -128,9 +132,12 @@ FICHA_PSEINT = (
     "contando desde 1 y con las dos incluidas). También están "
     "`Mayusculas(s)`, `Minusculas(s)`, `ConvertirANumero(s)`, "
     "`ConvertirATexto(x)` y la constante `PI`.\n"
-    "- `redon` recibe un solo dato y redondea a entero. Para dos decimales: "
-    "`redon(x * 100) / 100` (`redon(3.14159 * 100) / 100` escribe 3.14). "
-    "`Redondeo` y `redondear` no existen en PSeInt.\n"
+    "- `redon` recibe un solo dato y redondea al entero más cercano. No hay "
+    "una función que redondee a decimales: si la consigna lo pide, la cuenta "
+    "que lo resuelve es parte del ejercicio y no se la escribas. Guialo con "
+    "preguntas: ¿cómo hacés para que los decimales que querés conservar queden "
+    "en la parte entera antes de redondear? `Redondeo` y `redondear` no "
+    "existen en PSeInt.\n"
     "- `Para i <- 1 Hasta 3` incluye el valor final: corre con 1, 2 y 3.\n"
     '- `+` concatena textos (`"Hola" + " " + "mundo"` escribe Hola mundo); '
     "sumar un texto con un número es un error.\n"
@@ -157,7 +164,8 @@ FICHA_PSEINT = (
     "`trunc(17 / 5)` da la parte entera (3).\n"
     "- En ejercicios con ciclos, o cuando no entiende qué hace su código, "
     'ofrecele el botón "Paso a paso": hace la prueba de escritorio y le '
-    "muestra el valor de cada variable en cada paso."
+    "muestra el valor de cada variable en cada paso, avanzando con "
+    '"Siguiente paso".'
 )
 
 
