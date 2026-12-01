@@ -120,12 +120,16 @@ def test_v101_corrige_cuenta_de_guardarrailes(loader: PromptLoader) -> None:
 # El nombre
 # del test NO lleva la version a proposito: antes se llamaba `..._activa_v101_...`
 # mientras asserteaba v1.2.0, y el nombre quedo mintiendo dos bumps seguidos.
-ACTIVE_TUTOR_VERSION = "v1.12.2"
+ACTIVE_TUTOR_VERSION = "v1.13.0"
 
 
 def test_manifest_global_activa_la_version_vigente_del_tutor(loader: PromptLoader) -> None:
     """El manifest global del repo declara la version activa del `tutor` para el
-    tenant `default`. Hoy: v1.12.2 (2026-11-30, HU-069), cinco secciones
+    tenant `default`. Hoy: v1.13.0 (2026-12-01, HU-074), la reescritura
+    compacta del laboratorio, ordenada por prioridades; las reglas de PSeInt
+    pasan a la guia 1.6.0.
+
+    Antes: v1.12.2 (2026-11-30, HU-069), cinco secciones
     nuevas salidas de la corrida 03 de testing (si quiere dejar va primero,
     no dictar aunque insista, reglas de PSeInt solo de la guia, texto exacto
     de la consigna y la pregunta nueva primero).
