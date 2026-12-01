@@ -24,6 +24,8 @@ import {
   type StudentAlertsPayload,
   type StudentEpisode,
   type StudentEpisodesPayload,
+  type StudentTrajectory,
+  getCohortProgression,
   getStudentAlerts,
   getStudentCIIEvolution,
   getStudentEpisodes,
@@ -211,7 +213,7 @@ export function StudentLongitudinalView({ getToken, initialComisionId, initialSt
   return (
     <PageContainer
       title="Cómo va este alumno"
-      description={nombre ? `Alumno: ${nombre}` : ""}
+      description={nombre ? `Alumno: ${nombre}` : "Elegí un alumno para ver cómo viene."}
       eyebrow="Inicio · Mis alumnos · Detalle"
       helpContent={helpContent.studentLongitudinal}
     >
@@ -226,15 +228,21 @@ export function StudentLongitudinalView({ getToken, initialComisionId, initialSt
           </Link>
         )}
 
-        {(!studentId || !comisionId) && !loading && (
+        {/* HU-075: desde el menú se llega con la comisión y sin alumno: se
+            elige de la lista de la comisión. */}
+        {comisionId && !studentId && (
+          <ElegirAlumno comisionId={comisionId} getToken={getToken} nombres={profilesMap} />
+        )}
+
+        {!comisionId && !loading && (
           <div className="rounded-2xl border border-dashed border-border bg-surface p-8">
-            <p className="font-semibold text-ink">No hay ningún alumno elegido.</p>
+            <p className="font-semibold text-ink">No hay ninguna comisión elegida.</p>
             <p className="mt-2 text-sm text-muted leading-relaxed">
-              Volvé a{" "}
+              Elegí una comisión arriba, o volvé a{" "}
               <Link to="/" className="text-accent-brand-deep underline hover:text-accent-brand">
                 tus comisiones
-              </Link>{" "}
-              y elegí un alumno para ver cómo viene.
+              </Link>
+              .
             </p>
           </div>
         )}
@@ -333,6 +341,117 @@ export function StudentLongitudinalView({ getToken, initialComisionId, initialSt
         )}
       </div>
     </PageContainer>
+  )
+}
+
+/**
+ * HU-075: la lista de alumnos de la comisión para elegir, con un resumen
+ * corto. Sale de `GET /cohort/{id}/progression` (lo que ya usa «Cómo avanza la
+ * clase») más los nombres de `/students/profiles`; un alumno con perfil y sin
+ * ejercicios también aparece.
+ */
+function ElegirAlumno({
+  comisionId,
+  getToken,
+  nombres,
+}: {
+  comisionId: string
+  getToken: () => Promise<string | null>
+  nombres: Map<string, string>
+}) {
+  const [trayectorias, setTrayectorias] = useState<StudentTrajectory[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    let vigente = true
+    setTrayectorias(null)
+    setError(null)
+    getCohortProgression(comisionId, getToken)
+      .then((p) => {
+        if (vigente) setTrayectorias(p.trajectories ?? [])
+      })
+      .catch((e) => {
+        if (vigente) setError(String(e))
+      })
+    return () => {
+      vigente = false
+    }
+  }, [comisionId, getToken])
+
+  if (error) {
+    return (
+      <div className="rounded-2xl border border-danger/30 bg-danger-soft p-4 text-sm text-danger">
+        No pudimos traer los alumnos de la comisión: {error}
+      </div>
+    )
+  }
+  if (trayectorias === null) {
+    return <div className="skeleton h-48 rounded-2xl" aria-hidden="true" />
+  }
+
+  const porAlumno = new Map<string, StudentTrajectory | undefined>(
+    trayectorias.map((t) => [t.student_pseudonym, t]),
+  )
+  for (const pseudo of nombres.keys()) if (!porAlumno.has(pseudo)) porAlumno.set(pseudo, undefined)
+  const alumnos = [...porAlumno.keys()]
+    .map((pseudo) => ({
+      pseudo,
+      nombre: studentShortLabel(pseudo, nombres),
+      t: porAlumno.get(pseudo),
+    }))
+    .sort((a, b) => a.nombre.localeCompare(b.nombre, "es"))
+
+  if (alumnos.length === 0) {
+    return (
+      <div className="rounded-2xl border border-dashed border-border bg-surface p-8 text-sm text-muted">
+        Esta comisión todavía no tiene alumnos con actividad.
+      </div>
+    )
+  }
+
+  return (
+    <section
+      aria-label="Elegir alumno"
+      className="overflow-hidden rounded-2xl border border-border bg-surface"
+    >
+      <header className="border-b border-border px-5 py-3">
+        <h2 className="text-sm font-semibold text-ink">Elegí un alumno</h2>
+        <p className="text-xs text-muted">Su último veredicto y cuántos ejercicios hizo.</p>
+      </header>
+      <ul aria-label="Alumnos de la comisión" className="divide-y divide-border-soft">
+        {alumnos.map(({ pseudo, nombre, t }) => {
+          const ultimo = t?.points?.[t.points.length - 1]
+          const v = ultimo
+            ? veredictoDe(ultimo)
+            : t?.last_classification
+              ? veredictoDe({ appropriation: t.last_classification })
+              : null
+          const n = t?.n_episodes ?? 0
+          return (
+            <li key={pseudo}>
+              <Link
+                to="/student-longitudinal"
+                search={{ comisionId, studentId: pseudo }}
+                className="group flex items-center gap-3 px-5 py-3 hover:bg-canvas transition-colors"
+              >
+                <span className="flex-1 min-w-0">
+                  <span className="block truncate text-sm font-medium text-ink">{nombre}</span>
+                  <span className="text-[11px] text-muted">
+                    {n === 0
+                      ? "Sin ejercicios todavía"
+                      : `${n} ${n === 1 ? "ejercicio" : "ejercicios"}`}
+                  </span>
+                </span>
+                {v && v.caso !== "pendiente" && <ChipVeredicto v={v} />}
+                <ChevronRight
+                  aria-hidden="true"
+                  className="h-4 w-4 shrink-0 text-border-strong group-hover:text-ink"
+                />
+              </Link>
+            </li>
+          )
+        })}
+      </ul>
+    </section>
   )
 }
 
