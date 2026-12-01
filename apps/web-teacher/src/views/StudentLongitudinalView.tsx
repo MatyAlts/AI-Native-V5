@@ -26,20 +26,16 @@ import {
   type StudentEpisodesPayload,
   type StudentTrajectory,
   getCohortProgression,
+  getReviewQueue,
   getStudentAlerts,
   getStudentCIIEvolution,
   getStudentEpisodes,
   listTpEjercicios,
 } from "../lib/api"
-import {
-  APPROPRIATION_REIFICATION_DISCLAIMER,
-  slopeToDocente,
-  studentShortLabel,
-} from "../utils/docenteLabels"
-import { computeDocenteWorkSummary } from "../utils/docenteWorkSummary"
+import { APPROPRIATION_REIFICATION_DISCLAIMER, studentShortLabel } from "../utils/docenteLabels"
 import { helpContent } from "../utils/helpContent"
 import { estadoEpisodio } from "../utils/lineaDeTiempo"
-import { COLOR_CASO, ESCALA, type Veredicto, veredictoDe } from "../utils/veredicto"
+import { COLOR_CASO, type Veredicto, veredictoDe } from "../utils/veredicto"
 
 interface Props {
   getToken: () => Promise<string | null>
@@ -51,7 +47,7 @@ const PARECE_UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}/i
 
 /** C07: el nombre de una unidad, nunca su UUID. */
 export function nombreUnidad(id: string | null, nombre: string | null): string {
-  if (id === "sin_unidad") return "Sin unidad"
+  if (!id || id === "sin_unidad") return "Sin unidad asignada"
   if (!nombre || nombre === id || PARECE_UUID.test(nombre)) return "Unidad sin nombre"
   return nombre
 }
@@ -207,7 +203,6 @@ export function StudentLongitudinalView({ getToken, initialComisionId, initialSt
     }
   }, [episodesData, getToken])
 
-  const docenteSlope = data ? slopeToDocente(data.mean_slope) : null
   const nombre = studentId ? studentShortLabel(studentId, profilesMap) : ""
 
   return (
@@ -263,13 +258,7 @@ export function StudentLongitudinalView({ getToken, initialComisionId, initialSt
 
         {data && (
           <div className="space-y-6">
-            {docenteSlope && (
-              <Resumen
-                data={data}
-                docenteSlope={docenteSlope}
-                episodes={episodesData?.episodes ?? null}
-              />
-            )}
+            <ResumenAlumno data={data} episodes={episodesData?.episodes ?? null} />
 
             {alertsData && alertsData.alerts.length > 0 && (
               <div className="rounded-2xl border border-warning/30 bg-warning-soft p-5 space-y-2">
@@ -303,10 +292,12 @@ export function StudentLongitudinalView({ getToken, initialComisionId, initialSt
               </div>
             )}
 
-            {data.evolution_per_unidad.length > 0 &&
-              !data.evolution_per_unidad.every((e) => e.insufficient_data) && (
-                <UnidadTable entries={data.evolution_per_unidad} colors={scoreColors} />
-              )}
+            {episodesData && (episodesData.episodes ?? []).length > 0 && (
+              <UnidadesEnBarras
+                episodes={episodesData.episodes}
+                evolucion={data.evolution_per_unidad}
+              />
+            )}
 
             {episodesData && Array.isArray(episodesData.episodes) && (
               <TrabajosPracticos
@@ -360,6 +351,9 @@ function ElegirAlumno({
   nombres: Map<string, string>
 }) {
   const [trayectorias, setTrayectorias] = useState<StudentTrajectory[] | null>(null)
+  // Episodios en la cola de revisión: el juez no decidió y nadie los revisó
+  // («sin veredicto»). `TrajectoryPoint` no trae ese dato; la cola sí.
+  const [enRevision, setEnRevision] = useState<Set<string>>(new Set())
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {
     let vigente = true
@@ -371,6 +365,13 @@ function ElegirAlumno({
       })
       .catch((e) => {
         if (vigente) setError(String(e))
+      })
+    getReviewQueue(comisionId, getToken)
+      .then((q) => {
+        if (vigente) setEnRevision(new Set((q.items ?? []).map((i) => i.episode_id)))
+      })
+      .catch(() => {
+        /* sin cola, el último veredicto se muestra como viene */
       })
     return () => {
       vigente = false
@@ -419,9 +420,14 @@ function ElegirAlumno({
       </header>
       <ul aria-label="Alumnos de la comisión" className="divide-y divide-border-soft">
         {alumnos.map(({ pseudo, nombre, t }) => {
-          const ultimo = t?.points?.[t.points.length - 1]
+          // El último es el del episodio más nuevo por fecha, no el último
+          // de la lista (con la misma fecha, gana el que viene después).
+          const ultimo = (t?.points ?? []).reduce<StudentTrajectory["points"][number] | undefined>(
+            (mas, p) => (!mas || p.classified_at >= mas.classified_at ? p : mas),
+            undefined,
+          )
           const v = ultimo
-            ? veredictoDe(ultimo)
+            ? veredictoDe({ ...ultimo, sin_veredicto: enRevision.has(ultimo.episode_id) })
             : t?.last_classification
               ? veredictoDe({ appropriation: t.last_classification })
               : null
@@ -455,123 +461,199 @@ function ElegirAlumno({
   )
 }
 
-function Resumen({
-  data,
-  docenteSlope,
-  episodes,
-}: {
-  data: CIIEvolutionLongitudinal
-  docenteSlope: ReturnType<typeof slopeToDocente>
-  episodes: StudentEpisode[] | null
-}) {
-  const workSummary = computeDocenteWorkSummary(
-    data.n_episodes_total,
-    data.n_groups_evaluated,
-    episodes,
-  )
-  return (
-    <div className="rounded-2xl border border-border bg-surface p-6 shadow-[0_2px_8px_-2px_rgba(0,0,0,0.05)] animate-fade-in-up">
-      <div className="flex items-center gap-4 mb-3">
-        <span className={`text-4xl leading-none ${docenteSlope.color}`} aria-hidden="true">
-          {docenteSlope.emoji}
-        </span>
-        <div>
-          <div className="text-lg font-semibold text-ink">{docenteSlope.label}</div>
-          {docenteSlope.action && (
-            <div className="text-sm text-warning/85 mt-0.5">{docenteSlope.action}</div>
-          )}
-        </div>
-      </div>
-      <div className="flex flex-wrap gap-x-8 gap-y-2 text-sm text-muted">
-        <div>
-          <span className="font-semibold text-ink">{data.n_episodes_total}</span> trabajo
-          {data.n_episodes_total !== 1 ? "s" : ""} completado
-          {data.n_episodes_total !== 1 ? "s" : ""}
-        </div>
-        <div>
-          <span className="font-semibold text-ink">{data.n_groups_evaluated}</span> tipo
-          {data.n_groups_evaluated !== 1 ? "s" : ""} de trabajo
-        </div>
-      </div>
-      {workSummary.caption && (
-        <p className="mt-2 text-xs text-muted-soft" data-testid="docente-work-summary-caption">
-          {workSummary.caption}
-        </p>
-      )}
-    </div>
-  )
+/** Cuántos episodios cayeron en cada caso de la escala, en orden fijo. */
+const ORDEN_CASOS: Veredicto["caso"][] = [
+  "pasiva",
+  "superficial",
+  "reflexiva",
+  "autonomo",
+  "uso_intensivo",
+  "sin_poder_evaluar",
+]
+
+// Colores de la leyenda: los de la escala más los dos casos que quedan fuera
+// (el autónomo no es «sin dato»: LeyendaApropiacion.test).
+const COLOR_LEYENDA: Partial<Record<Veredicto["caso"], string>> = {
+  autonomo: "var(--color-appropriation-autonomo)",
+  sin_poder_evaluar: "var(--color-appropriation-sin-clasificar)",
 }
 
-// Los tres puntos de la escala y los dos casos que quedan fuera, cada uno con
-// su color propio (el autónomo no es «sin dato»: LeyendaApropiacion.test).
-const LEYENDA_FUERA_DE_ESCALA = [
-  { nombre: "Autónomo", color: "var(--color-appropriation-autonomo)" },
-  { nombre: "Sin poder evaluar", color: "var(--color-appropriation-sin-clasificar)" },
-] as const
+function conteoPorCaso(episodes: StudentEpisode[]): { v: Veredicto; n: number }[] {
+  const porCaso = new Map<Veredicto["caso"], { v: Veredicto; n: number }>()
+  for (const ep of episodes) {
+    const v = veredictoDeEpisodio(ep)
+    if (!v || v.caso === "pendiente") continue
+    const actual = porCaso.get(v.caso)
+    if (actual) actual.n += 1
+    else porCaso.set(v.caso, { v, n: 1 })
+  }
+  return ORDEN_CASOS.flatMap((c) => {
+    const x = porCaso.get(c)
+    return x ? [x] : []
+  })
+}
 
-function LeyendaEscala() {
+function colorDeCaso(v: Veredicto): string {
+  return COLOR_LEYENDA[v.caso] ?? v.color
+}
+
+function BarraEscala({ conteo }: { conteo: { v: Veredicto; n: number }[] }) {
+  const total = conteo.reduce((a, c) => a + c.n, 0)
+  const etiqueta = conteo.map((c) => `${c.v.nombre}: ${c.n}`).join(", ")
   return (
-    <div className="flex flex-wrap items-center gap-4 text-xs text-muted">
-      {[
-        ...ESCALA.map((p) => ({ nombre: p.nombre, color: resolveScoreColors()[p.punto] })),
-        ...LEYENDA_FUERA_DE_ESCALA,
-      ].map((p) => (
-        <span key={p.nombre} className="flex items-center gap-1.5">
-          <span
-            aria-hidden="true"
-            className="inline-block h-2 w-2 rounded-full"
-            style={{ backgroundColor: p.color }}
-          />
-          {p.nombre}
-        </span>
+    <div
+      role="img"
+      aria-label={etiqueta || "Sin ejercicios evaluados"}
+      className="flex h-2.5 w-full overflow-hidden rounded-full bg-surface-alt"
+    >
+      {conteo.map((c) => (
+        <div
+          key={c.v.caso}
+          title={`${c.v.nombre}: ${c.n}`}
+          style={{
+            width: `${(c.n / Math.max(total, 1)) * 100}%`,
+            backgroundColor: colorDeCaso(c.v),
+          }}
+        />
       ))}
     </div>
   )
 }
 
-function UnidadTable({
-  entries,
-  colors,
+/** HU-075: tendencia en palabras, solo si se pudo calcular. */
+function tendenciaEnPalabras(slope: number | null, calculable: boolean): string | null {
+  if (!calculable || slope === null) return null
+  if (slope > 0.1) return "viene mejorando"
+  if (slope < -0.1) return "viene empeorando"
+  return "viene igual"
+}
+
+/**
+ * HU-075: el encabezado del alumno en palabras, con lo que ya viene: cuántos
+ * ejercicios y TPs hizo, cuántos en cada caso de la escala y si hubo desánimo
+ * en sus últimos ejercicios. La tendencia aparece en palabras solo si es
+ * calculable, y nunca junto a un desánimo reciente (mismo espíritu que N02:
+ * no se tranquiliza al docente cuando el alumno dijo que quiere largar).
+ */
+function ResumenAlumno({
+  data,
+  episodes,
 }: {
-  entries: CIIEvolutionUnidad[]
-  colors: [string, string, string]
+  data: CIIEvolutionLongitudinal
+  episodes: StudentEpisode[] | null
 }) {
+  const eps = episodes ?? []
+  const nTps = new Set(eps.map((e) => e.problema_id)).size
+  const conteo = conteoPorCaso(eps)
+  const recientes = eps
+    .slice()
+    .sort((a, b) => (b.opened_at ?? "").localeCompare(a.opened_at ?? ""))
+    .slice(0, 3)
+  const desanimo = recientes.some((e) => (e.desanimo ?? []).length > 0)
+  const tendencia = desanimo ? null : tendenciaEnPalabras(data.mean_slope, data.sufficient_data)
   return (
     <section
-      aria-label="Evolución por unidad"
+      aria-label="Resumen del alumno"
+      className="rounded-2xl border border-border bg-surface p-6 shadow-[0_2px_8px_-2px_rgba(0,0,0,0.05)] animate-fade-in-up"
+    >
+      <p className="text-lg font-semibold text-ink" data-testid="docente-work-summary-caption">
+        {eps.length === 0
+          ? "Todavía no hizo ningún ejercicio."
+          : `Hizo ${eps.length} ${eps.length === 1 ? "ejercicio" : "ejercicios"} en ${nTps} ${
+              nTps === 1 ? "trabajo práctico" : "trabajos prácticos"
+            }${tendencia ? ` y ${tendencia}` : ""}.`}
+      </p>
+      {conteo.length > 0 && (
+        <ul className="mt-3 flex flex-wrap gap-2" aria-label="Cómo le fue">
+          {conteo.map((c) => (
+            <li
+              key={c.v.caso}
+              className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium text-ink"
+              style={{ backgroundColor: `color-mix(in oklch, ${colorDeCaso(c.v)} 18%, white)` }}
+            >
+              <span
+                aria-hidden="true"
+                className="inline-block h-2 w-2 rounded-full"
+                style={{ backgroundColor: colorDeCaso(c.v) }}
+              />
+              {c.n} {c.v.nombre}
+            </li>
+          ))}
+        </ul>
+      )}
+      {desanimo && (
+        <p className="mt-3 rounded-xl border border-warning/30 bg-warning-soft/60 px-3 py-2 text-sm text-ink">
+          <span className="font-semibold text-warning">Desánimo reciente: </span>
+          en sus últimos ejercicios escribió que quiere largar o que no puede más (está marcado
+          abajo). Conviene acompañarlo antes de mirar la tendencia.
+        </p>
+      )}
+    </section>
+  )
+}
+
+/**
+ * HU-075: cómo le fue en cada unidad, como barra apilada con la escala. Se
+ * arma con los episodios del alumno (incluye «Sin poder evaluar» y
+ * «Autónomo», que el cálculo longitudinal deja afuera). La tendencia por
+ * unidad, en palabras, solo si el backend la pudo calcular.
+ */
+function UnidadesEnBarras({
+  episodes,
+  evolucion,
+}: {
+  episodes: StudentEpisode[]
+  evolucion: CIIEvolutionUnidad[]
+}) {
+  const grupos = new Map<string, { nombre: string; eps: StudentEpisode[] }>()
+  for (const ep of episodes) {
+    const clave = ep.unidad_id ?? "sin_unidad"
+    const g = grupos.get(clave) ?? { nombre: nombreUnidad(ep.unidad_id, ep.unidad_nombre), eps: [] }
+    g.eps.push(ep)
+    grupos.set(clave, g)
+  }
+  const evoDe = (clave: string) => evolucion.find((e) => e.unidad_id === clave)
+  return (
+    <section
+      aria-label="Cómo le fue en cada unidad"
       className="overflow-hidden rounded-2xl border border-border bg-surface"
     >
-      <header className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-5 py-3">
-        <h2 className="text-sm font-semibold text-ink">Cómo evolucionó en cada unidad</h2>
-        <LeyendaEscala />
+      <header className="border-b border-border px-5 py-3">
+        <h2 className="text-sm font-semibold text-ink">Cómo le fue en cada unidad</h2>
       </header>
       <ul className="divide-y divide-border-soft">
-        {entries.map((entry) => {
-          const docente = slopeToDocente(entry.insufficient_data ? null : entry.slope)
-          const nombre = nombreUnidad(entry.unidad_id, entry.unidad_nombre)
-          const sinNombre = nombre !== entry.unidad_nombre
+        {[...grupos.entries()].map(([clave, g]) => {
+          const conteo = conteoPorCaso(g.eps)
+          const evo = evoDe(clave)
+          const tendencia = evo ? tendenciaEnPalabras(evo.slope, !evo.insufficient_data) : null
+          const sinNombre = clave === "sin_unidad" || g.nombre === "Unidad sin nombre"
           return (
-            <li key={entry.unidad_id} className="flex items-center gap-4 px-5 py-3">
-              <span
-                className={`flex-1 min-w-0 truncate text-sm ${sinNombre ? "italic text-muted" : "font-medium text-ink"}`}
-              >
-                {nombre}
-              </span>
-              <span className="text-xs text-muted shrink-0">
-                {entry.n_episodes} {entry.n_episodes === 1 ? "ejercicio" : "ejercicios"}
-              </span>
-              {entry.insufficient_data ? (
-                <span className="text-xs text-muted shrink-0">
-                  faltan ejercicios para ver la tendencia
+            <li key={clave} className="space-y-2 px-5 py-3">
+              <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                <span
+                  className={`text-sm ${sinNombre ? "italic text-muted" : "font-medium text-ink"}`}
+                >
+                  {g.nombre}
                 </span>
-              ) : (
-                <>
-                  <Sparkline scores={entry.scores_ordinal} colors={colors} />
-                  <span className={`flex items-center gap-1.5 text-sm shrink-0 ${docente.color}`}>
-                    <span className="text-lg leading-none">{docente.emoji}</span>
-                    {docente.label}
-                  </span>
-                </>
+                <span className="text-xs text-muted">
+                  {g.eps.length} {g.eps.length === 1 ? "ejercicio" : "ejercicios"}
+                  {tendencia ? ` · ${tendencia}` : ""}
+                </span>
+              </div>
+              <BarraEscala conteo={conteo} />
+              {conteo.length > 0 && (
+                <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted">
+                  {conteo.map((c) => (
+                    <span key={c.v.caso} className="inline-flex items-center gap-1.5">
+                      <span
+                        aria-hidden="true"
+                        className="inline-block h-2 w-2 rounded-full"
+                        style={{ backgroundColor: colorDeCaso(c.v) }}
+                      />
+                      {c.v.nombre} · {c.n}
+                    </span>
+                  ))}
+                </div>
               )}
             </li>
           )
