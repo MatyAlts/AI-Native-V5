@@ -245,6 +245,42 @@ describe("Aviso al pedir correccion de un trabajo aprobado", () => {
     expect(modal.textContent).toContain("Elegí qué ejercicios tiene que rehacer")
   })
 
+  it("si la calificacion no se pudo leer, avisa igual con la nota del listado", async () => {
+    // El listado ya trae la nota vigente (`nota_final`). Si el GET de la
+    // calificacion falla, el boton "Pedir corrección" sigue visible: el aviso
+    // no puede depender solo de esa lectura.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string | URL | Request) => {
+        const u = typeof url === "string" ? url : url.toString()
+        const json = (status: number, body: unknown) =>
+          Promise.resolve({
+            ok: status >= 200 && status < 300,
+            status,
+            json: () => Promise.resolve(body),
+            text: () => Promise.resolve(JSON.stringify(body)),
+          } as Response)
+        const conNota = { ...entrega("graded"), nota_final: 8 }
+        if (u.includes("/correccion-ia")) return json(200, { correcciones: [] })
+        if (u.includes("/ejercicios")) return json(200, [])
+        if (u.includes("/api/v1/tareas-practicas/")) return json(200, tarea)
+        if (u.endsWith("/calificacion")) return json(500, { detail: "caido" })
+        if (u.includes(`/api/v1/entregas/${ENTREGA_ID}`)) return json(200, conNota)
+        return json(200, { data: [conNota], meta: { cursor_next: null } })
+      }),
+    )
+    await abrir()
+    await waitFor(() => expect(screen.getByTestId("devolver-btn")).toBeDefined())
+    fireEvent.click(screen.getByTestId("devolver-btn"))
+    const modal = await screen.findByTestId("pedir-correccion-modal")
+    expect(within(modal).getByTestId("pedir-correccion-aviso-aprobada").textContent).toContain(
+      "Este trabajo está aprobado (nota 8)",
+    )
+    expect(within(modal).getByTestId("pedir-correccion-confirmar-btn").textContent).toBe(
+      "Pedir corrección igual",
+    )
+  })
+
   it("con el aviso se puede devolver igual", async () => {
     const { calls, modal } = await abrirModal(9)
     fireEvent.click(within(modal).getByTestId("pedir-correccion-ej-1"))

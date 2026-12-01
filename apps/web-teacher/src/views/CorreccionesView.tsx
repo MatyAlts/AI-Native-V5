@@ -1026,8 +1026,12 @@ function GradingFormView({
   const [openGrupos, setOpenGrupos] = useState<Record<string, boolean>>({})
 
   const yaCalificada = entrega.estado === "graded" || entrega.estado === "returned"
-  // Nota aprobada (>= 6): "Pedir corrección" avisa antes de devolver.
-  const aprobada = estaAprobada(calificacion?.nota_final)
+  // Nota aprobada (>= 6): "Pedir corrección" avisa antes de devolver. Si la
+  // calificacion todavia no llego o no se pudo leer, el boton sigue visible:
+  // se usa la nota vigente que ya trae el listado para que el aviso no se
+  // saltee por esa via.
+  const notaVigente = calificacion?.nota_final ?? entrega.nota_final ?? null
+  const aprobada = estaAprobada(notaVigente)
   // Re-entrega (NB-4): el alumno re-envio una TP devuelta y la entrega quedo
   // `submitted` CON la calificacion vieja adherida. No es `yaCalificada` (nota
   // y feedback arrancan vacios; los criterios, precargados, HU-022) pero `POST /calificar` daria 409:
@@ -2161,7 +2165,7 @@ function GradingFormView({
                     {/* Aviso, no bloqueo (change aviso-devolver-aprobada): con
                         nota aprobada, devolver suele ser un error de clic. Se
                         puede igual; el backend no lo impide a proposito. */}
-                    {aprobada && calificacion && (
+                    {aprobada && notaVigente !== null && (
                       <p
                         data-testid="pedir-correccion-aviso-aprobada"
                         className="flex items-start gap-2 rounded-md bg-warning-soft px-3 py-2.5 text-sm text-body"
@@ -2172,8 +2176,7 @@ function GradingFormView({
                         />
                         <span>
                           <strong className="font-semibold text-ink">
-                            Este trabajo está aprobado (nota{" "}
-                            {calificacion.nota_final.toLocaleString("es-AR")}).
+                            Este trabajo está aprobado (nota {notaVigente.toLocaleString("es-AR")}).
                           </strong>{" "}
                           Pedir corrección lo vuelve a dejar pendiente para el alumno.
                         </span>
