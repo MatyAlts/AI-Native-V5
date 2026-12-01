@@ -666,22 +666,27 @@ function BatchGradingView({ queue, getToken, onExit }: BatchGradingViewProps) {
     // Nunca trabajos esperando de mas de dos entregas: si el docente salteo
     // rapido, lo que no salio de las que dejo atras no sale.
     descartarEsperando(sig ? [actual.id, sig.id] : [actual.id])
+    // Solo los ejercicios que la cola no tiene ya (o que quedaron sin cuota):
+    // al volver a prender, lo que ya salio no se manda otra vez.
+    const faltan = (e: EntregaDocente) =>
+      e.ejercicio_estados
+        .map((x) => x.orden)
+        .filter(
+          (o) =>
+            !trabajos.some(
+              (t) => t.entregaId === e.id && t.orden === o && t.estado !== "sin_cuota",
+            ),
+        )
     if (!encoladasRef.current.has(actual.id)) {
       encoladasRef.current.add(actual.id)
-      encolar(
-        actual.id,
-        actual.ejercicio_estados.map((e) => e.orden),
-      )
+      encolar(actual.id, faltan(actual))
       return
     }
     // La siguiente entra recien cuando de la actual ya salio todo.
     const actualEspera = trabajos.some((t) => t.entregaId === actual.id && t.estado === "esperando")
     if (!actualEspera && sig && !encoladasRef.current.has(sig.id)) {
       encoladasRef.current.add(sig.id)
-      encolar(
-        sig.id,
-        sig.ejercicio_estados.map((e) => e.orden),
-      )
+      encolar(sig.id, faltan(sig))
     }
   }, [iaAuto, index, queue, cuotaAgotada, trabajos, encolar, descartarEsperando])
 
@@ -717,6 +722,10 @@ function BatchGradingView({ queue, getToken, onExit }: BatchGradingViewProps) {
     setPreviaLote(null)
     setAvisoCuota(false)
     reiniciarCuota()
+    // Apagar (o un 429) descarta lo que esperaba. Sin olvidar que estas
+    // entregas ya se encolaron, al prender de nuevo esos ejercicios no salian
+    // nunca. `faltan` evita repetir lo que ya salio.
+    encoladasRef.current.clear()
     setIaAuto(true)
   }
 
