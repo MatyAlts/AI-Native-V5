@@ -31,8 +31,8 @@ export const helpContent: HelpContentMap = {
           detallada por estudiante esta disponible desde el drill-down.
         </li>
         <li>
-          <strong>sin corregir:</strong> entregas enviadas que esperan tu nota (las mismas que cuenta
-          Correcciones).
+          <strong>sin corregir:</strong> entregas enviadas que esperan tu nota (las mismas que
+          cuenta Correcciones).
         </li>
         <li>
           <strong>Ver cohorte:</strong> navega a "Como avanza la clase" preseleccionando esta
