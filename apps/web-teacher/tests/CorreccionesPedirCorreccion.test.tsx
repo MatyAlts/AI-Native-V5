@@ -102,6 +102,10 @@ function stubFetch(estado: string, marcas: Record<number, boolean> = {}) {
 
 async function abrir() {
   renderWithRouter(<CorreccionesView comisionId={COMISION_ID} getToken={getToken} />)
+  // Las entregas `graded` viven en "Corregido", que arranca cerrada
+  // (change correcciones-lista-secciones). Abrirla no cambia nada para las
+  // `submitted`: cada seccion muestra solo su estado.
+  fireEvent.click(await screen.findByTestId("resumen-corregidos"))
   await waitFor(() => expect(screen.getByTestId("entrega-drill-btn")).toBeDefined())
   fireEvent.click(screen.getByTestId("entrega-drill-btn"))
 }
