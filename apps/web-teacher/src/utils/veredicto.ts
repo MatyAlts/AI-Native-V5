@@ -184,3 +184,13 @@ export function veredictoDe(datos: DatosVeredicto | null, sinActividad = false):
 export function nombreConMotivo(v: Veredicto): string {
   return v.motivo ? `${v.nombre} · ${v.motivo}` : v.nombre
 }
+
+/**
+ * HU-075: el resumen del juez sin sus códigos internos del codebook. Saca las
+ * referencias entre paréntesis que llevan un código `P<n>` («(P7)»,
+ * «(mensaje 12, P2)») junto con el espacio que las precede. Lo demás queda
+ * igual; el texto crudo se sigue viendo en el detalle técnico.
+ */
+export function sinCodigosInternos(texto: string): string {
+  return texto.replace(/\s*\([^()]*\bP\d+\b[^()]*\)/g, "")
+}

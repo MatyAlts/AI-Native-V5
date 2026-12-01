@@ -35,7 +35,7 @@ import { nivelesTour } from "../tour/vistas"
 import { NLEVEL_INVESTIGADOR } from "../utils/docenteLabels"
 import { helpContent } from "../utils/helpContent"
 import { type DimensionLeida, lecturaJuez } from "../utils/lecturaJuez"
-import { ESCALA, type Veredicto, veredictoDe } from "../utils/veredicto"
+import { ESCALA, type Veredicto, sinCodigosInternos, veredictoDe } from "../utils/veredicto"
 
 interface Props {
   getToken: () => Promise<string | null>
@@ -456,7 +456,7 @@ function PreguntasDelJuez({ regimen }: { regimen: RegimenLLM }) {
       {lectura.justificacionGlobal && (
         <p className="mt-4 border-t border-border-soft pt-3 text-sm text-ink">
           <span className="text-muted">En resumen: </span>
-          {lectura.justificacionGlobal}
+          {sinCodigosInternos(lectura.justificacionGlobal)}
         </p>
       )}
     </section>
