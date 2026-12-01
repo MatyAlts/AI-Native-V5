@@ -43,6 +43,7 @@ import { ReflectionModal } from "../components/ReflectionModal"
 import { useMediaQuery } from "../hooks/useMediaQuery"
 import { type LatchAbandono, crearLatchAbandono } from "../lib/abandonLatch"
 import {
+  ApiError,
   type AvailableTarea,
   type Classification,
   DEFAULT_LANGUAGE,
@@ -348,8 +349,9 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
   // sin probarlas). Guarda el aviso que el alumno acepto.
   const [cierreSinResolver, setCierreSinResolver] = useState<AvisoCierre | null>(null)
   // HU-053 C03: el marcado del ejercicio fallo (crear la entrega o el PATCH).
-  // La pantalla de cierre lo dice en vez de felicitar.
-  const [registroFallido, setRegistroFallido] = useState(false)
+  // La pantalla de cierre lo dice en vez de felicitar. HU-071: distingue por
+  // que no se marco: sin codigo (guarda BUG-1) o con el TP ya entregado (409).
+  const [registroPendiente, setRegistroPendiente] = useState<RegistroPendiente | null>(null)
   // HU-053 C03: el episodio monto SIN contexto de ejercicio (no paso por la
   // pagina del TP) pero su estado dice de que ejercicio es. Con esto el cierre
   // obtiene la entrega (POST /entregas, idempotente) y marca el ejercicio.
@@ -858,12 +860,12 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
     // Idempotente (markedCompletedRef) — los otros dos caminos pasan a no-op.
     // Best-effort: un fallo de marcado no debe romper reflexion ni clasificacion.
     // Un fallo de marcado no rompe reflexion ni clasificacion: queda en
-    // `registroFallido` y la pantalla de cierre lo dice (HU-053 C03).
+    // `registroPendiente` y la pantalla de cierre lo dice (HU-053 C03).
     try {
       await markEjercicioCompletedOnce()
     } catch (e) {
       console.warn("mark ejercicio completed on close failed:", e)
-      setRegistroFallido(true)
+      setRegistroPendiente("sin-registrar")
     }
     setClosed(true)
     setReflectionTargetId(episodeId)
@@ -948,7 +950,7 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
       destino = await destinoDelMarcado()
     } catch (e) {
       console.warn("no se pudo obtener la entrega para marcar el ejercicio:", e)
-      setRegistroFallido(true)
+      setRegistroPendiente("sin-registrar")
       return
     }
 
@@ -986,7 +988,12 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
         siembra != null &&
         (siembra.origen === "snapshot" || siembra.origen === "codigo-entregado") &&
         siembra.codigo.trim() !== ""
-      if (huboEdicionRef.current || !esCodigoPropio) return
+      if (huboEdicionRef.current || !esCodigoPropio) {
+        // HU-071: la pantalla de cierre dice que no quedo marcado y por que,
+        // en vez de prometer que el docente lo va a ver.
+        setRegistroPendiente("sin-codigo")
+        return
+      }
       saveArtefactoDraft(destino.entregaId, {
         orden: destino.ejercicioOrden,
         ejercicio_id: destino.ejercicioId,
@@ -1009,13 +1016,15 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
         undefined,
         probar ? { pasadas: probar.total - probar.failed, total: probar.total } : null,
       )
-      setRegistroFallido(false)
+      setRegistroPendiente(null)
     } catch (e) {
       // Se libera el guard para que otro camino (reflexion, pantalla de
       // cierre) lo reintente; mientras tanto la pantalla avisa (HU-053 C03).
+      // HU-071: el 409 por estado es a proposito (la entrega ya no esta en
+      // draft/returned): el TP ya fue entregado y reintentar no lo arregla.
       console.warn("mark ejercicio completed failed:", e)
       markedCompletedRef.current = false
-      setRegistroFallido(true)
+      setRegistroPendiente(esTpYaEntregado(e) ? "ya-entregado" : "sin-registrar")
     }
   }
 
@@ -1081,8 +1090,8 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
   // HU-053/HU-063: la pantalla de cierre no felicita si el ejercicio no se
   // pudo registrar, ni si el alumno cerro igual con pruebas en rojo o sin
   // probar. No registrarlo manda: es lo que el alumno tiene que resolver.
-  const ejercicioPendiente: EjercicioPendiente | null = registroFallido
-    ? "sin-registrar"
+  const ejercicioPendiente: EjercicioPendiente | null = registroPendiente
+    ? registroPendiente
     : cierreSinResolver
       ? cierreSinResolver
       : null
@@ -2483,7 +2492,26 @@ export function buildPedagogicalFeedback(c: Classification): {
 
 // "en-rojo" y "sin-probar": el alumno cerro igual (HU-063: el ejercicio queda
 // completado, pero no resuelto). "sin-registrar": no se pudo marcar (HU-053).
-type EjercicioPendiente = AvisoCierre | "sin-registrar"
+// HU-071: "sin-codigo": no se marco porque no habia codigo (guarda BUG-1);
+// "ya-entregado": el servidor respondio 409 porque el TP ya fue entregado.
+type RegistroPendiente = "sin-registrar" | "sin-codigo" | "ya-entregado"
+
+/**
+ * HU-071: el PATCH de marcado responde 409 por tres motivos distintos
+ * (evaluation-service `routes/entregas.py::mark_ejercicio_completado`): la
+ * entrega ya no esta en draft/returned, la TP fue borrada, o en una devolucion
+ * parcial el docente no pidio corregir ese ejercicio. Solo el primero es "el TP
+ * ya fue entregado"; decirlo en los otros dos seria mentirle al alumno, asi que
+ * caen al mensaje generico de "no pudimos registrar".
+ */
+export function esTpYaEntregado(e: unknown): boolean {
+  return (
+    e instanceof ApiError &&
+    e.status === 409 &&
+    (e.detail ?? "").startsWith("No se puede modificar ejercicios en estado")
+  )
+}
+type EjercicioPendiente = AvisoCierre | RegistroPendiente
 
 /**
  * HU-053/HU-063: cierre que no es "ejercicio resuelto". Manda sobre el
@@ -2502,6 +2530,24 @@ function buildEjercicioPendienteFeedback(pendiente: EjercicioPendiente): {
       titulo: "No pudimos registrar el ejercicio",
       mensaje:
         "Tu episodio se cerró, pero el ejercicio no quedó marcado en tu entrega. Volvé al TP y fijate cómo figura; si sigue pendiente, entrá de nuevo al ejercicio y cerralo otra vez.",
+      sugerencias: [],
+    }
+  }
+  if (pendiente === "sin-codigo") {
+    return {
+      tono: "atencion",
+      titulo: "El ejercicio no quedó marcado",
+      mensaje:
+        "Tu episodio se cerró, pero no escribiste código, así que el ejercicio no quedó marcado en tu entrega. Sigue pendiente: entrá de nuevo, escribí tu solución y cerralo cuando la tengas.",
+      sugerencias: [],
+    }
+  }
+  if (pendiente === "ya-entregado") {
+    return {
+      tono: "atencion",
+      titulo: "Este TP ya fue entregado",
+      mensaje:
+        "Tu episodio se cerró, pero el TP ya fue entregado, así que el ejercicio no se puede marcar. Lo que hiciste ahora no cambia tu entrega.",
       sugerencias: [],
     }
   }
