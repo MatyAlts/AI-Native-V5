@@ -1020,13 +1020,11 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
     } catch (e) {
       // Se libera el guard para que otro camino (reflexion, pantalla de
       // cierre) lo reintente; mientras tanto la pantalla avisa (HU-053 C03).
-      // HU-071: el 409 es a proposito (la entrega ya no esta en draft/returned):
-      // el TP ya fue entregado y reintentar no lo arregla.
+      // HU-071: el 409 por estado es a proposito (la entrega ya no esta en
+      // draft/returned): el TP ya fue entregado y reintentar no lo arregla.
       console.warn("mark ejercicio completed failed:", e)
       markedCompletedRef.current = false
-      setRegistroPendiente(
-        e instanceof ApiError && e.status === 409 ? "ya-entregado" : "sin-registrar",
-      )
+      setRegistroPendiente(esTpYaEntregado(e) ? "ya-entregado" : "sin-registrar")
     }
   }
 
@@ -2497,6 +2495,22 @@ export function buildPedagogicalFeedback(c: Classification): {
 // HU-071: "sin-codigo": no se marco porque no habia codigo (guarda BUG-1);
 // "ya-entregado": el servidor respondio 409 porque el TP ya fue entregado.
 type RegistroPendiente = "sin-registrar" | "sin-codigo" | "ya-entregado"
+
+/**
+ * HU-071: el PATCH de marcado responde 409 por tres motivos distintos
+ * (evaluation-service `routes/entregas.py::mark_ejercicio_completado`): la
+ * entrega ya no esta en draft/returned, la TP fue borrada, o en una devolucion
+ * parcial el docente no pidio corregir ese ejercicio. Solo el primero es "el TP
+ * ya fue entregado"; decirlo en los otros dos seria mentirle al alumno, asi que
+ * caen al mensaje generico de "no pudimos registrar".
+ */
+export function esTpYaEntregado(e: unknown): boolean {
+  return (
+    e instanceof ApiError &&
+    e.status === 409 &&
+    (e.detail ?? "").startsWith("No se puede modificar ejercicios en estado")
+  )
+}
 type EjercicioPendiente = AvisoCierre | RegistroPendiente
 
 /**
