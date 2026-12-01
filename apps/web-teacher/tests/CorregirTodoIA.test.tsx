@@ -391,6 +391,31 @@ describe("El lote corrige con IA una entrega por delante", () => {
     expect(b.confirmados.slice(0, 2).every((c) => c.entregaId === "L1")).toBe(true)
   })
 
+  it("apagar y volver a prender retoma lo que habia quedado esperando, sin repetir", async () => {
+    const b = await abrirLote(86)
+    b.avanzar = false
+    fireEvent.click(screen.getByTestId("lote-ia-switch"))
+    fireEvent.click(await screen.findByTestId("lote-ia-prender"))
+    // Salen L1:1, L1:2 y L2:1; L2:2 queda esperando (tope 3).
+    await waitFor(() => expect(b.confirmados.length).toBe(3))
+    // Apagar descarta lo que esperaba (L2:2).
+    fireEvent.click(screen.getByTestId("lote-ia-switch"))
+    await espera(50)
+    // Volver a prender: L2:2 tiene que salir cuando se libere un lugar (el
+    // lote consulta cada 3 s, por eso las esperas largas). Lo que ya salio, no
+    // otra vez.
+    b.avanzar = true
+    fireEvent.click(screen.getByTestId("lote-ia-switch"))
+    fireEvent.click(await screen.findByTestId("lote-ia-prender"))
+    await waitFor(
+      () => expect(b.confirmados.some((c) => c.entregaId === "L2" && c.orden === 2)).toBe(true),
+      { timeout: 10000 },
+    )
+    await espera(200)
+    const claves = b.confirmados.map((c) => `${c.entregaId}:${c.orden}`)
+    expect(claves.length).toBe(new Set(claves).size)
+  }, 15000)
+
   it("se acaba la cuota: se apaga y avisa, y no salen mas pedidos", async () => {
     const b = await abrirLote(2)
     fireEvent.click(screen.getByTestId("lote-ia-switch"))
