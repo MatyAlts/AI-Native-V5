@@ -1395,6 +1395,12 @@ export interface NLevelDistribution {
   distribution_seconds: Record<NLevel, number>
   distribution_ratio: Record<NLevel, number>
   total_events_per_level: Record<NLevel, number>
+  /**
+   * HU-072: frases del alumno que expresan desanimo o ganas de abandonar, tal
+   * cual las escribio (`platform_ops.senales_de_desanimo`). Senal para
+   * acompanar, no parte del veredicto. Ausente = sin citas.
+   */
+  desanimo?: string[]
 }
 
 export async function getEpisodeNLevelDistribution(
@@ -1785,6 +1791,8 @@ export interface StudentEpisode {
    * La etiqueta es la del proxy conductual: se muestra «sin veredicto». Ausente = false.
    */
   sin_veredicto?: boolean
+  /** HU-072: citas de desanimo del alumno en el episodio. Ausente = sin citas. */
+  desanimo?: string[]
 }
 
 export interface StudentEpisodesPayload {

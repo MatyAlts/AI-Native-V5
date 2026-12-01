@@ -1088,6 +1088,8 @@ function EpisodesList({
                       : (aprLabels[aprKey] ?? aprKey)
                     : null
                 const sobreuso = ep.pasiva_por_sobreuso === true && !sinVeredicto
+                // HU-072: senal para acompanar, no cambia la etiqueta.
+                const citaDesanimo = isDocente ? ep.desanimo?.[0] : undefined
                 return (
                   <li key={ep.episode_id} className="flex items-center">
                     <Link
@@ -1131,6 +1133,16 @@ function EpisodesList({
                             className="ml-2 inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wide bg-warning-soft text-warning border border-warning/30"
                           >
                             En pausa
+                          </span>
+                        )}
+                        {citaDesanimo && (
+                          <span
+                            data-testid="episode-desanimo"
+                            className="mt-0.5 flex min-w-0 items-baseline gap-1.5 text-xs text-muted"
+                            title={citaDesanimo}
+                          >
+                            <span className="shrink-0 font-medium text-ink">Desánimo:</span>
+                            <span className="truncate italic">«{citaDesanimo}»</span>
                           </span>
                         )}
                       </span>

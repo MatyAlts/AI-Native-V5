@@ -307,6 +307,7 @@ export function EpisodeNLevelView({ getToken, initialEpisodeId }: Props) {
               <div className="space-y-6" data-tour="niveles:lectura">
                 {dom && <DocenteInterpretation dominant={dom} />}
                 <DocenteAppropriationVerdict classification={classification} distribution={data} />
+                <SenalesDesanimo citas={data.desanimo ?? []} />
               </div>
             )}
             {classification?.regimen_llm && <DocenteJuezLLM regimen={classification.regimen_llm} />}
@@ -561,6 +562,38 @@ const APPROPRIATION_DISPLAY_FALLBACK = {
   container: "border-border-strong/40 bg-surface-alt",
   headline:
     "El arbol no pudo decidir un eje para este episodio. No es un error del alumno ni del sistema.",
+}
+
+// HU-072 (A3): lo que el alumno escribio sobre abandonar o rendirse, tal cual.
+// Va FUERA del veredicto: es una senal para acompanarlo, no un diagnostico ni
+// cambia la apropiacion. Las citas las calcula el backend
+// (`platform_ops.senales_de_desanimo`); la UI no recalcula la regla.
+function SenalesDesanimo({ citas }: { citas: string[] }) {
+  if (citas.length === 0) return null
+  return (
+    <section
+      data-testid="senales-desanimo"
+      aria-label="Señales de desánimo"
+      className="rounded-xl border border-border bg-white px-6 py-4"
+    >
+      <span className="text-xs uppercase tracking-wider text-muted">Señales de desánimo</span>
+      <p className="mt-1 mb-3 text-xs text-muted">
+        El alumno escribió esto durante la sesión. Es una señal para acompañarlo, no un diagnóstico
+        ni parte del veredicto.
+      </p>
+      <ul className="space-y-2">
+        {citas.map((cita, i) => (
+          <li
+            // biome-ignore lint/suspicious/noArrayIndexKey: citas pueden repetirse; el orden es estable
+            key={i}
+            className="border-l-2 border-warning pl-3 text-sm italic text-ink"
+          >
+            «{cita}»
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
 }
 
 function DocenteAppropriationVerdict({

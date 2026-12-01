@@ -32,6 +32,7 @@ from uuid import UUID
 from sqlalchemy import String, cast, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from platform_ops.desanimo import senales_de_desanimo
 from platform_ops.language_segmentation import DEFAULT_LANGUAGE, resolve_episode_languages
 from platform_ops.longitudinal import pasiva_por_sobreuso, sin_veredicto, subgrupo_key_de
 
@@ -406,6 +407,7 @@ class RealLongitudinalDataSource:
         student_pseudonym: UUID,
         comision_id: UUID,
         academic_session: AsyncSession,
+        con_desanimo: bool = False,
     ) -> list[dict]:
         """ADR-018 + drill-down: lista de episodios del estudiante con
         classification + template_id. Pensado para que el frontend muestre un
@@ -429,10 +431,16 @@ class RealLongitudinalDataSource:
         deben contar como "sesiones" en el drill-down. El filtro se aplica en
         Python sobre el `meta` (JSONB) traido en el SELECT — robusto contra
         diferencias de operador JSONB entre Postgres y el SQLite de los tests.
+
+        HU-072: con `con_desanimo=True` (solo la vista del docente) cada
+        episodio trae `desanimo`, las citas de `senales_de_desanimo` sobre los
+        `prompt_enviado` del alumno. Una sola consulta extra al CTR para todos
+        los episodios; no se devuelven los mensajes completos, solo las citas.
+        Sin el flag, `desanimo` es `[]` y no se lee ningún mensaje.
         """
         from academic_service.models.operacional import TareaPractica
         from classifier_service.models import Classification
-        from ctr_service.models import Episode
+        from ctr_service.models import Episode, Event
 
         ep_stmt = (
             select(
@@ -498,6 +506,21 @@ class RealLongitudinalDataSource:
             for c in cls_result.scalars().all()
         }
 
+        # HU-072: mensajes del alumno por episodio, en orden, en UNA consulta.
+        mensajes_por_episodio: dict[UUID, list[str]] = {}
+        if con_desanimo:
+            ev_stmt = (
+                select(Event.episode_id, Event.payload)
+                .where(Event.episode_id.in_(ep_ids))
+                .where(Event.tenant_id == self.tenant_id)
+                .where(Event.event_type == "prompt_enviado")
+                .order_by(Event.episode_id, Event.seq.asc())
+            )
+            for ev in (await self.ctr.execute(ev_stmt)).all():
+                contenido = (ev.payload or {}).get("content")
+                if isinstance(contenido, str):
+                    mensajes_por_episodio.setdefault(ev.episode_id, []).append(contenido)
+
         out: list[dict] = []
         for row in episodes_raw:
             tp = tp_by_id.get(row.problema_id, {})
@@ -524,6 +547,8 @@ class RealLongitudinalDataSource:
                     # HU-068: el ejercicio del episodio (ADR-049, `meta`), para
                     # que el docente lo lea por ejercicio y no como «Sesión N».
                     "ejercicio_id": _ejercicio_id_de(row.meta),
+                    # HU-072: señal para acompañar, no parte del veredicto.
+                    "desanimo": senales_de_desanimo(mensajes_por_episodio.get(row.id, [])),
                     "classified_at": (
                         cls["classified_at"].isoformat().replace("+00:00", "Z")
                         if cls and cls["classified_at"]
