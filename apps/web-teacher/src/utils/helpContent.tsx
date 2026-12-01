@@ -763,7 +763,8 @@ export const helpContent: HelpContentMap = {
         <li>
           <strong>Pendiente a corregir:</strong> el estudiante entrego y espera tu nota. Estan
           ordenadas de la mas vieja a la mas nueva. Usa "Corregir" para abrir el formulario de
-          calificacion, o "Corregir en lote" para encadenarlas sin volver a la lista.
+          calificacion, o "Corregir en lote" para encadenarlas sin volver a la lista. En el lote, "Corregir con
+          IA cada entrega" deja la IA corrigiendo una entrega por delante.
         </li>
         <li>
           <strong>Re-entrega:</strong> una entrega que el estudiante volvio a mandar tras una
@@ -778,7 +779,9 @@ export const helpContent: HelpContentMap = {
         <li>
           <strong>Corregido:</strong> ya tiene la nota publicada (el estudiante la ve apenas la
           guardas con "Publicar nota"). Si queres que corrija algo, usa "Pedir correccion": es
-          opcional y elegis que ejercicios tiene que rehacer.
+          opcional y elegis que ejercicios tiene que rehacer. Si la nota esta aprobada (6 o mas),
+          te avisa antes, porque devolver le vuelve a dejar el trabajo pendiente al alumno; podes
+          devolverlo igual.
         </li>
         <li>
           <strong>Trabajos en proceso:</strong> el estudiante abrio el TP pero todavia no lo
@@ -811,6 +814,19 @@ export const helpContent: HelpContentMap = {
         La nota la decidis vos, siempre.
       </p>
       <ul className="list-disc list-inside space-y-2 ml-4">
+        <li>
+          <strong>"Corregir todo con IA" corrige todos los ejercicios de una vez.</strong> Antes de
+          gastar te muestra cuales se corrigen, cuales ya estaban corregidos con el mismo codigo (no
+          se vuelven a pagar), cuales no se pueden corregir y por que, y cuantas correcciones te
+          quedan hoy. Nada se corrige hasta que confirmas. Salen de a 3 a la vez, y el estado de
+          cada ejercicio se actualiza solo, sin desplegarlo.
+        </li>
+        <li>
+          <strong>En "Corregir en lote" la IA va una entrega por delante.</strong> Con "Corregir con
+          IA cada entrega" prendido, corrige la entrega que estas viendo y, cuando termina de
+          mandarla, la siguiente mientras revisas. No lanza la cola entera: se quedaria sin cuota y
+          la mayoria fallaria esperando turno. Si se termina la cuota, se apaga sola y seguis a mano.
+        </li>
         <li>
           <strong>El promedio muestra el calculo.</strong> Cada ejercicio pondera por su
           `peso_en_tp`. Si falta la correccion de alguno, NO se promedia: un promedio sobre 3 de 4
