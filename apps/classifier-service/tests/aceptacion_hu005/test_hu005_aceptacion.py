@@ -379,10 +379,14 @@ def test_n02_intactos():
         return h.hexdigest()
 
     # HU-009 (20/11/2026): Juani autorizo el prompt v1.11.0 del tutor, y HU-054
-    # (29/11/2026) el v1.12.0, y HU-064 (30/11/2026) el v1.12.1, como
-    # versiones nuevas; las versiones anteriores siguen intactas.
+    # (29/11/2026) el v1.12.0, HU-064 (30/11/2026) el v1.12.1 y HU-069
+    # (30/11/2026) el v1.12.2, como versiones nuevas; las versiones anteriores
+    # siguen intactas.
     assert (
-        arbol(RAIZ / "ai-native-prompts/prompts/tutor", excluir=("v1.11.0", "v1.12.0", "v1.12.1"))
+        arbol(
+            RAIZ / "ai-native-prompts/prompts/tutor",
+            excluir=("v1.11.0", "v1.12.0", "v1.12.1", "v1.12.2"),
+        )
         == "d862193c219a9f45bceb3cfcdc42e2441c6327d2c5d5cf11a15ea8102c0dc595"
     )
     f15 = RAIZ / "apps/evaluation-service/src/evaluation_service/services/correccion_nativa.py"
@@ -398,4 +402,5 @@ def test_n02_intactos():
 # `zip(..., strict=False)`); antes: f813d2d0f0f7dbf46673e1fd89dafccdcf67b63d9b344dc3991f68532ca0a622.
 # HU-054 (29/11): n05 de HU-001 excluye tambien la carpeta nueva v1.12.0 del tutor; antes: ae210a412ab9c7546e45ee5838f6008eac8da54b4d5bed0cab16f2004edd1f13.
 # HU-064 (30/11): n05 de HU-001 excluye tambien la carpeta nueva v1.12.1 del tutor; antes: 684a13178c8960f778af10ba29b60e85ffb9c7e5bb29ae784b7cf0e949d165d2.
-HUELLA_ACEPTACION_HU001 = "d25169e16e4d78dc41cd2f2d784cd59be70452e93884a5559eee9ae490bd25bd"
+# HU-069 (30/11): n05 de HU-001 excluye tambien la carpeta nueva v1.12.2 del tutor; antes: d25169e16e4d78dc41cd2f2d784cd59be70452e93884a5559eee9ae490bd25bd.
+HUELLA_ACEPTACION_HU001 = "766c4fce53845567945d396856c15151b8f142c3286af39c72c70a35dfaba49a"
