@@ -2449,7 +2449,7 @@ export function buildPedagogicalFeedback(c: Classification): {
         mensaje:
           "Resolviste el ejercicio. Para la próxima vez, intentá profundizar en el porqué de cada decisión, no solo en hacer que funcione.",
         sugerencias: con([
-          "Cuando termines un ejercicio, repasá qué aprendiste y contátelo al tutor.",
+          "Cuando termines un ejercicio, repasá qué aprendiste y contáselo al tutor.",
         ]),
       }
     case "delegacion_pasiva":
