@@ -18,8 +18,10 @@ Qué cambia respecto del v1:
     Si el modelo propone otro, el resultado es `inconsistente`.
   - Las citas se verifican contra la traza: tienen que ser textuales de algo
     que escribió el alumno (nunca del tutor) y los localizadores tienen que
-    existir. Si no, `salida_invalida`; una dimensión afirmada sin cita,
-    `derivado_evidencia_insuficiente`.
+    existir. Una cita con «...» vale con todos sus pedazos en un mismo texto
+    del alumno o, desde HU-024, repartidos en orden entre los textos que nombra
+    el localizador de esa dimensión. Si no, `salida_invalida`; una dimensión
+    afirmada sin cita, `derivado_evidencia_insuficiente`.
   - Sin proveedor real (ai-gateway en mock) no hay veredicto silencioso:
     `proveedor_no_disponible` con un warning.
 
@@ -357,18 +359,81 @@ def _textos_del_alumno(elementos: list[dict[str, Any]]) -> list[str]:
     return [_norm(t) for t in textos if t]
 
 
-def _cita_textual(cita: str, textos_alumno: list[str]) -> bool:
+def _textos_localizados(elementos: list[dict[str, Any]], locs: list[str]) -> list[str]:
+    """Textos del alumno que nombran los localizadores, en el orden de la traza.
+
+    Solo cuentan elementos con texto del alumno: mensaje, nota, edición (el
+    snapshot) y ejecución (el código). Una `prueba N` no aporta texto, y una
+    línea del tutor nunca tiene localizador propio.
+    """
+    pedidos = set(locs)
+    textos: list[str] = []
+    for e in elementos:
+        if e["tipo"] not in _LOCALIZADOR or e["k"] is None:
+            continue
+        if _sin_tildes(f"{_LOCALIZADOR[e['tipo']]} {e['k']}") not in pedidos:
+            continue
+        d = e["datos"]
+        if e["tipo"] in ("mensaje_alumno", "nota"):
+            texto = d.get("content") or ""
+        elif e["tipo"] == "codigo":
+            texto = d.get("snapshot") or ""
+        elif e["tipo"] == "ejecucion":
+            texto = d.get("code") or ""
+        else:
+            continue
+        if texto:
+            textos.append(_norm(texto))
+    return textos
+
+
+def _en_orden_repartidos(fragmentos: list[str], textos: list[str]) -> bool:
+    """Cada fragmento entero dentro de un texto, en el orden de `textos`.
+
+    Varios fragmentos pueden caer en el mismo texto (en orden dentro de él).
+    Búsqueda voraz: tomar siempre la aparición más temprana es óptimo para
+    una subsecuencia, así que si esto falla no hay reparto posible.
+    """
+    i, desde = 0, 0
+    for f in fragmentos:
+        while i < len(textos):
+            pos = textos[i].find(f, desde)
+            if pos >= 0:
+                desde = pos + len(f)
+                break
+            i, desde = i + 1, 0
+        else:
+            return False
+    return True
+
+
+def _cita_textual(
+    cita: str, textos_alumno: list[str], textos_localizados: list[str] | None = None
+) -> bool:
     """La cita aparece textual (salvo mayúsculas y espacios) en algo del alumno.
 
     Se toleran comillas alrededor y fragmentos separados por puntos
-    suspensivos; cada fragmento tiene que estar en el MISMO texto.
+    suspensivos. Dos caminos:
+
+      - Todos los fragmentos en el MISMO texto del alumno (regla de HU-001).
+      - HU-024: con más de un fragmento, repartidos entre los textos del
+        alumno que nombra el localizador de la dimensión (`textos_localizados`,
+        en el orden de la traza): cada fragmento entero dentro de uno de esos
+        textos y en el mismo orden que en la traza. Un fragmento que no está
+        en un texto nombrado (de otro mensaje, del tutor) no vale.
     """
     fragmentos = [
         _norm(f).strip(_COMILLAS) for f in re.split(r"\.\.\.|…", cita) if _norm(f).strip(_COMILLAS)
     ]
     if not fragmentos:
         return False
-    return any(all(f in t for f in fragmentos) for t in textos_alumno)
+    if any(all(f in t for f in fragmentos) for t in textos_alumno):
+        return True
+    return (
+        len(fragmentos) > 1
+        and bool(textos_localizados)
+        and _en_orden_repartidos(fragmentos, textos_localizados or [])
+    )
 
 
 def _codigo_del_alumno(elementos: list[dict[str, Any]]) -> list[str]:
@@ -433,7 +498,7 @@ def _verificar_evidencia(  # noqa: PLR0911 — un return por motivo, cada uno co
             )
         if (
             dim.cita.strip()
-            and not _cita_textual(dim.cita, textos)
+            and not _cita_textual(dim.cita, textos, _textos_localizados(elementos, locs))
             and not _cita_de_diff(dim.cita, codigo)
         ):
             return (
