@@ -6,6 +6,7 @@ Flujo de estado:
 Endpoints:
   POST   /api/v1/entregas                      crear draft (idempotente)
   GET    /api/v1/entregas                      listar con filtros
+  GET    /api/v1/entregas/conteos              totales por estado (mismo alcance)
   GET    /api/v1/entregas/{id}                 detalle
   POST   /api/v1/entregas/{id}/submit          draft -> submitted + audit tp_entregada
   PATCH  /api/v1/entregas/{id}/ejercicio/{n}   marcar ejercicio completado
@@ -27,7 +28,7 @@ from uuid import UUID
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
-from sqlalchemy import and_, bindparam, exists, not_, select, text
+from sqlalchemy import and_, bindparam, exists, func, not_, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -42,6 +43,7 @@ from evaluation_service.schemas.entrega import (
     CalificacionOut,
     CalificacionUpdate,
     EntregaArtefactoOut,
+    EntregaConteosOut,
     EntregaCreate,
     EntregaListMeta,
     EntregaListResponse,
@@ -157,6 +159,12 @@ async def list_entregas(
     # resto. Default plano (no `Query(None)`) para que las llamadas directas
     # a la funcion sin el kwarg no reciban un objeto `Query` truthy.
     reentrega: bool | None = None,
+    # HU-022: true pide "mis entregas" aunque el caller sea docente asignado
+    # (la vista alumno del interruptor docente/alumno). Fuerza la rama del
+    # alumno COMPLETA: filtra por `user.id`, ignora `student_pseudonym` y deja
+    # ver el propio draft. Sin el flag nada cambia. Default plano, igual que
+    # `reentrega`, por las llamadas directas.
+    propias: bool = False,
     cursor: UUID | None = Query(None, description="UUID de la ultima entrega del batch anterior"),
     limit: int = Query(50, ge=1, le=200),
     user: User = Depends(require_permission("entrega", "read")),
@@ -174,10 +182,127 @@ async def list_entregas(
 
     Orden estable por `id` ASC para que el cursor sea determinista.
     """
-    is_docente = bool(
+    conditions = await _condiciones_de_listado(
+        db,
+        user,
+        tarea_practica_id=tarea_practica_id,
+        comision_id=comision_id,
+        estado=estado,
+        student_pseudonym=student_pseudonym,
+        reentrega=reentrega,
+        propias=propias,
+    )
+
+    if cursor is not None:
+        conditions.append(Entrega.id > cursor)
+
+    stmt = select(Entrega).where(and_(*conditions)).order_by(Entrega.id.asc()).limit(limit)
+    rows = (await db.execute(stmt)).scalars().all()
+    # Una sola consulta para TODO el lote (hasta `limit` filas), no una por
+    # fila — ver `_tp_metadata`/`_notas_metadata`.
+    tp_meta = await _tp_metadata(db, {r.tarea_practica_id for r in rows})
+    notas_meta = await _notas_metadata(db, {r.id for r in rows})
+    data = [_entrega_out_con_tp(r, tp_meta, notas_meta) for r in rows]
+    cursor_next = str(rows[-1].id) if len(rows) == limit else None
+    return EntregaListResponse(
+        data=data,
+        meta=EntregaListMeta(cursor_next=cursor_next, limit=limit),
+    )
+
+
+# Declarada ANTES de `/{entrega_id}`: FastAPI matchea en orden de registro, y
+# con la otra primero "conteos" se intenta parsear como UUID y responde 422.
+@router.get("/conteos", response_model=EntregaConteosOut)
+async def contar_entregas(
+    comision_id: UUID | None = None,
+    tarea_practica_id: UUID | None = None,
+    user: User = Depends(require_permission("entrega", "read")),
+    db: AsyncSession = Depends(get_db),
+) -> EntregaConteosOut:
+    """Cuantas entregas hay en cada estado, con el MISMO alcance que el listado.
+
+    Sirve a la lista de Correcciones del web-teacher (change
+    `correcciones-lista-secciones`): los totales de cada seccion salian de
+    contar lo cargado en pantalla, y al filtrar por estado los demas bajaban a 0.
+
+    Una comision ajena no da 403: da todo en 0, igual que el listado devuelve
+    una lista vacia. Asi no se distingue "no tiene entregas" de "no es tuya".
+    """
+    conditions = await _condiciones_de_listado(
+        db,
+        user,
+        tarea_practica_id=tarea_practica_id,
+        comision_id=comision_id,
+        estado=None,
+        student_pseudonym=None,
+        reentrega=None,
+        propias=False,
+        ocultar_draft_sin_estado=False,
+    )
+    stmt = (
+        select(
+            Entrega.estado,
+            func.count(),
+            func.count().filter(_es_reentrega()),
+        )
+        .where(and_(*conditions))
+        .group_by(Entrega.estado)
+    )
+    totales = EntregaConteosOut()
+    for estado, n, n_reentregas in (await db.execute(stmt)).all():
+        # Un estado fuera de los cuatro conocidos no se cuela como otro: se
+        # ignora (el CHECK de la tabla hoy no lo permite).
+        if estado in ("draft", "submitted", "graded", "returned"):
+            setattr(totales, estado, n)
+        totales.reentregas += n_reentregas
+    return totales
+
+
+def _es_reentrega() -> ColumnElement[bool]:
+    """Re-entrega = `submitted` + calificacion vigente (D1 de
+    `reentregas-marcadas-en-pendientes`). Una sola definicion para el filtro del
+    listado y para el total de `/conteos`: si divergen, el numero de arriba y
+    las filas marcadas dejan de coincidir."""
+    return and_(
+        Entrega.estado == "submitted",
+        exists().where(
+            Calificacion.entrega_id == Entrega.id,
+            Calificacion.deleted_at.is_(None),
+        ),
+    )
+
+
+async def _condiciones_de_listado(
+    db: AsyncSession,
+    user: User,
+    *,
+    tarea_practica_id: UUID | None,
+    comision_id: UUID | None,
+    estado: str | None,
+    student_pseudonym: UUID | None,
+    reentrega: bool | None,
+    propias: bool,
+    ocultar_draft_sin_estado: bool = True,
+) -> list[ColumnElement[bool]]:
+    """Las condiciones WHERE de lo que el caller puede ver, con sus filtros.
+
+    La comparten `list_entregas` y `contar_entregas` A PROPOSITO, y no es por
+    prolijidad: el alcance (que comisiones ve un docente, cuando un docente se
+    degrada a alumno, la rama del alumno) es la parte sensible de este archivo.
+    Con dos copias, el dia que alguien endurezca una, la otra queda contando
+    entregas que el listado ya no muestra — o peor, revelando cuantas hay en
+    una comision ajena. El caso del 02/10 (comentario de abajo) es exactamente
+    ese tipo de divergencia entre ramas.
+
+    `ocultar_draft_sin_estado`: el listado sin estado esconde los `draft`
+    (NEW-004). `/conteos` cuenta cada estado como si se lo hubiera pedido
+    explicito, asi que pasa `False` y agrupa. NO cambia nada mas.
+    """
+    # Con `propias` la vista alumno no depende del rol: entra como alumno.
+    is_docente = not propias and bool(
         user.roles & frozenset({"superadmin", "docente_admin", "docente", "jtp", "auxiliar"})
     )
-    is_oversight = bool(user.roles & frozenset({"superadmin", "docente_admin"}))
+    is_oversight = not propias and bool(user.roles & frozenset({"superadmin", "docente_admin"}))
 
     # Las comisiones donde el caller es docente asignado. Se resuelve ACA,
     # antes de la bifurcacion, porque su resultado decide por que rama entra.
@@ -237,17 +362,10 @@ async def list_entregas(
     if estado:
         conditions.append(Entrega.estado == estado)
     if reentrega is not None:
-        # Re-entrega = `submitted` + calificacion vigente (D1). En SQL y no en
-        # Python: la lista pagina con cursor y un recorte posterior daria
-        # paginas incompletas (D2). Va ANTES del aislamiento por comision, que
-        # se agrega despues sin tocarse.
-        es_reentrega = and_(
-            Entrega.estado == "submitted",
-            exists().where(
-                Calificacion.entrega_id == Entrega.id,
-                Calificacion.deleted_at.is_(None),
-            ),
-        )
+        # En SQL y no en Python: la lista pagina con cursor y un recorte
+        # posterior daria paginas incompletas (D2). Va ANTES del aislamiento por
+        # comision, que se agrega despues sin tocarse.
+        es_reentrega = _es_reentrega()
         conditions.append(es_reentrega if reentrega else not_(es_reentrega))
 
     if is_docente:
@@ -272,26 +390,12 @@ async def list_entregas(
         # un `student_pseudonym` concreto es un lookup puntual (ej. reabrir un
         # episodio para que el alumno retome) y ahi SI hay que ver su draft, que
         # es justamente la entrega en curso a resetear.
-        if not estado and not student_pseudonym:
+        if ocultar_draft_sin_estado and not estado and not student_pseudonym:
             conditions.append(Entrega.estado != "draft")
     else:
         conditions.append(Entrega.student_pseudonym == user.id)
 
-    if cursor is not None:
-        conditions.append(Entrega.id > cursor)
-
-    stmt = select(Entrega).where(and_(*conditions)).order_by(Entrega.id.asc()).limit(limit)
-    rows = (await db.execute(stmt)).scalars().all()
-    # Una sola consulta para TODO el lote (hasta `limit` filas), no una por
-    # fila — ver `_tp_metadata`/`_notas_metadata`.
-    tp_meta = await _tp_metadata(db, {r.tarea_practica_id for r in rows})
-    notas_meta = await _notas_metadata(db, {r.id for r in rows})
-    data = [_entrega_out_con_tp(r, tp_meta, notas_meta) for r in rows]
-    cursor_next = str(rows[-1].id) if len(rows) == limit else None
-    return EntregaListResponse(
-        data=data,
-        meta=EntregaListMeta(cursor_next=cursor_next, limit=limit),
-    )
+    return conditions
 
 
 @router.get("/{entrega_id}", response_model=EntregaOut)
@@ -339,6 +443,20 @@ async def submit_entrega(
             status_code=status.HTTP_409_CONFLICT,
             detail=f"No se puede enviar una entrega en estado '{entrega.estado}'",
         )
+
+    # Plazo (F18 de HU-014): con la TP vencida el servidor aceptaba la primera
+    # entrega igual. Va antes de cualquier escritura, incluida la reconciliación
+    # de `ejercicio_estados`, para que un 409 deje la entrega como estaba. Solo
+    # aplica a `draft`: una entrega `returned` la reabrió el docente a propósito
+    # (pidió corrección) y no tiene otra forma de habilitarla, así que se acepta
+    # aunque el plazo haya pasado.
+    if entrega.estado == "draft":
+        fecha_fin = await _fecha_fin_de_la_tp(db, entrega.tarea_practica_id)
+        if fecha_fin is not None and _ya_vencio(fecha_fin):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Venció el plazo de entrega de esta TP.",
+            )
 
     # Los ejercicios que la TP declara HOY. La entrega nace sembrada con
     # ellos, pero una TP puede haber sumado ejercicios después: si nos
@@ -505,6 +623,8 @@ async def mark_ejercicio_completado(
                 episodio para que el alumno lo retome, así que el ejercicio vuelve a
                 quedar pendiente). Solo aplica si el ejercicio ya existía; si no
                 estaba, es un no-op (no se agrega un estado "incompleto" vacío).
+                En `draft` con la TP vencida se rechaza con 409 (HU-020); en
+                `returned` se permite aunque haya vencido.
 
     Si el ejercicio ya existe en ejercicio_estados, lo actualiza.
     Si no existe y se marca completado, lo agrega.
@@ -522,6 +642,26 @@ async def mark_ejercicio_completado(
     completado = body.completado if body else True
     episode_id = body.episode_id if body else None
     ejercicio_id = body.ejercicio_id if body else None
+    # HU-063: cerrar con pruebas en rojo completa igual; el conteo del último
+    # Probar queda guardado para que el docente lo distinga de uno resuelto.
+    pruebas = {
+        "pruebas_pasadas": body.pruebas_pasadas if body else None,
+        "pruebas_total": body.pruebas_total if body else None,
+    }
+
+    # Plazo al des-marcar (F20 de HU-020): con la TP vencida, "Volver a abrir"
+    # dejaba el ejercicio pendiente y después no se podía abrir el episodio,
+    # así que el alumno quedaba trabado sin poder entregar. Solo bloquea
+    # des-marcar en `draft`: marcar completado no se toca, y una entrega
+    # `returned` la reabrió el docente a propósito (mismo criterio que el
+    # submit de HU-016). Va antes de cualquier escritura.
+    if not completado and entrega.estado == "draft":
+        fecha_fin = await _fecha_fin_de_la_tp(db, entrega.tarea_practica_id)
+        if fecha_fin is not None and _ya_vencio(fecha_fin):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Venció el plazo de esta TP: ya no se puede reabrir el ejercicio.",
+            )
 
     # Devolución parcial (D5): el alumno no toca lo que el docente no reabrió,
     # en ningún sentido (des-marcar perdería el estado; marcar pisaría el
@@ -562,6 +702,10 @@ async def mark_ejercicio_completado(
             est["completed_at"] = datetime.now(UTC).isoformat() if completado else None
             if episode_id:
                 est["episode_id"] = str(episode_id)
+            # Volver a marcar completado (reabrir y cerrar de nuevo) actualiza el
+            # conteo; des-marcar no lo toca.
+            if completado:
+                est.update(pruebas)
             # Backfill `ejercicio_id` si llegó por primera vez en esta llamada
             if ejercicio_id is not None and est.get("ejercicio_id") is None:
                 est["ejercicio_id"] = str(ejercicio_id)
@@ -580,6 +724,7 @@ async def mark_ejercicio_completado(
                 "episode_id": str(episode_id) if episode_id else None,
                 "completado": True,
                 "completed_at": datetime.now(UTC).isoformat(),
+                **pruebas,
             }
         )
 
@@ -1002,6 +1147,34 @@ async def _ejercicios_esperados(db: AsyncSession, tarea_practica_id: UUID) -> li
         {"tp": str(tarea_practica_id)},
     )
     return [{"orden": r[0], "ejercicio_id": str(r[1]) if r[1] else None} for r in rows.all()]
+
+
+async def _fecha_fin_de_la_tp(db: AsyncSession, tarea_practica_id: UUID) -> datetime | None:
+    """El `fecha_fin` de la TP, o `None` si no tiene plazo (o no es visible).
+
+    Mismo criterio que `_tp_metadata`: `tareas_practicas` es de academic-service
+    pero vive en `academic_main`, así que se lee por SQL crudo sin importar el
+    modelo. La columna es `timestamptz` y nullable: sin plazo no hay vencimiento.
+    Una TP borrada devuelve `None`; el resto del submit ya la rechaza por otro
+    lado (`_assert_comision_visible`).
+    """
+    rows = await db.execute(
+        text("SELECT fecha_fin FROM tareas_practicas WHERE id = :tp AND deleted_at IS NULL"),
+        {"tp": str(tarea_practica_id)},
+    )
+    fila = rows.first()
+    if fila is None or fila[0] is None:
+        return None
+    valor = fila[0]
+    return valor if isinstance(valor, datetime) else None
+
+
+def _ya_vencio(fecha_fin: datetime) -> bool:
+    """Compara con UTC. Un `fecha_fin` sin zona (no debería pasar con
+    `timestamptz`) se toma como UTC en vez de reventar al comparar."""
+    if fecha_fin.tzinfo is None:
+        fecha_fin = fecha_fin.replace(tzinfo=UTC)
+    return datetime.now(UTC) > fecha_fin
 
 
 async def _tp_metadata(

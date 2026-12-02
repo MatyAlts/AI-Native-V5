@@ -40,6 +40,7 @@ from platform_ops.cii_longitudinal import (
     compute_evolution_per_unidad,
     compute_mean_slope,
 )
+from platform_ops.desanimo import senales_de_desanimo
 from platform_ops.export_worker import (
     ExportJob,
     ExportJobStore,
@@ -72,10 +73,15 @@ from platform_ops.ldap_federation import (
 )
 from platform_ops.longitudinal import (
     APPROPRIATION_ORDINAL,
+    SUBGRUPO_SOBREUSO,
     ClassificationPoint,
     CohortProgression,
     StudentTrajectory,
     build_trajectories,
+    ordinal_progreso,
+    pasiva_por_sobreuso,
+    sin_veredicto,
+    subgrupo_key_de,
     summarize_cohort,
 )
 from platform_ops.privacy import (
@@ -111,6 +117,7 @@ __all__ = [
     "DEFAULT_LANGUAGE",
     "MIN_EPISODES_FOR_LONGITUDINAL",
     "MIN_STUDENTS_FOR_QUARTILES",
+    "SUBGRUPO_SOBREUSO",
     "ABComparisonReport",
     "AcademicExporter",
     "AccessEvent",
@@ -170,8 +177,13 @@ __all__ = [
     "format_report",
     "get_resolver",
     "languages_present",
+    "ordinal_progreso",
+    "pasiva_por_sobreuso",
     "position_in_quartiles",
     "resolve_episode_languages",
+    "senales_de_desanimo",
     "set_tenant_rls",
+    "sin_veredicto",
+    "subgrupo_key_de",
     "summarize_cohort",
 ]

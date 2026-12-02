@@ -13,10 +13,17 @@
  *
  * Flujo multi-ejercicio: si hay `active-exercise-context` en sessionStorage,
  * se pasa el contexto a EpisodeView y al salir se navega de vuelta al
- * ExerciseListView de la TP correspondiente.
+ * ExerciseListView de la TP correspondiente. Si no está (otra pestaña o el
+ * navegador reiniciado), se reconstruye desde el servidor ANTES de montar
+ * EpisodeView (HU-042, `lib/contextoEjercicio.ts`): la hidratación depende
+ * del contexto y no tiene que correr dos veces.
  */
+import { useQueryClient } from "@tanstack/react-query"
 import { createFileRoute, useNavigate, useParams } from "@tanstack/react-router"
-import { enviarEntregaAlSalir } from "../lib/entregaAlSalir"
+import { useEffect, useMemo, useRef, useState } from "react"
+import { type MateriaInscripta, getEpisodeState, listMisMaterias } from "../lib/api"
+import { type ContextoEjercicioServidor, resolverContextoEjercicio } from "../lib/contextoEjercicio"
+import { destinoAlSalir, destinoSalidaEjercicio, enviarEntregaAlSalir } from "../lib/entregaAlSalir"
 import { debeEnviarLaEntrega } from "../lib/entregaGuard"
 import { type EjercicioContext, EpisodeView } from "../pages/EpisodePage"
 import { ACTIVE_EXERCISE_CONTEXT_KEY, type ActiveExerciseContext } from "./materia.$id"
@@ -40,21 +47,61 @@ function EpisodioPage() {
   // sendBeacon (que no pasa por el override de window.fetch y llega sin token
   // → 401 → el evento nunca se appendea). Fix QA 2026-06-15 #9.
   const { getToken } = Route.useRouteContext()
+  const queryClient = useQueryClient()
 
   // Leer contexto de ejercicio del sessionStorage (si existe).
   // NB-6: el contexto solo aplica si fue guardado para ESTE episodio.
   // sessionStorage usa una unica clave global — sin scope por episodio, un
   // contexto viejo (de otro episodio) se leia como si fuera el actual y hacia
   // que al cerrar el episodio se marcara como completo un ejercicio ajeno.
-  const ejercicioContext = readEjercicioContext(id)
+  // Se lee una vez por episodio: `handleExit` borra la clave y eso no tiene
+  // que desmontar el episodio para ir a buscar el contexto al servidor.
+  const contextoLocal = useMemo(() => readEjercicioContext(id), [id])
+  const hayContextoLocal = contextoLocal !== null
+  const getTokenRef = useRef(getToken)
+  getTokenRef.current = getToken
+
+  // HU-042: sin contexto local, se pide al servidor. `undefined` = todavia
+  // resolviendo; `null` = el episodio no es de un ejercicio (o no se pudo).
+  const [contextoServidor, setContextoServidor] = useState<
+    ContextoEjercicioServidor | null | undefined
+  >(hayContextoLocal ? null : undefined)
+  useEffect(() => {
+    if (hayContextoLocal) return
+    let vigente = true
+    setContextoServidor(undefined)
+    void resolverContextoEjercicio(
+      id,
+      getTokenRef.current,
+      queryClient.getQueryData<MateriaInscripta[]>(["mis-materias"]),
+    ).then((ctx) => {
+      if (vigente) setContextoServidor(ctx)
+    })
+    return () => {
+      vigente = false
+    }
+  }, [id, hayContextoLocal, queryClient])
+
+  const ejercicioContext = contextoLocal ?? contextoServidor ?? null
 
   async function handleExit() {
+    // HU-040: toda salida reemplaza (no apila) la entrada
+    // del episodio en el historial: "atras" ya no reabre el episodio pausado.
     if (ejercicioContext) {
-      navigate({
-        to: "/materia/$id",
-        params: { id: ejercicioContext.materiaId },
-        search: { returnToExercise: true },
-      })
+      window.sessionStorage.removeItem(ACTIVE_EXERCISE_CONTEXT_KEY)
+      const { materiaId, tareaId } = ejercicioContext
+      const destino = materiaId ? destinoSalidaEjercicio({ materiaId, tareaId }, null, []) : null
+      if (destino) {
+        navigate({ ...destino, replace: true })
+        return
+      }
+    }
+    // Sin contexto (se entro por URL, o se volvio con "atras" despues de
+    // salir): si el episodio es de un ejercicio, vuelve a su TP y NO manda la
+    // entrega (eso es solo para las TP de un solo ejercicio).
+    const destinoEjercicio = await derivarDestinoEjercicio()
+    if (destinoEjercicio) {
+      navigate({ ...destinoEjercicio, replace: true })
       return
     }
     // TP monolitica (sin ejercicioContext). Cerrar el episodio ES la entrega:
@@ -64,8 +111,34 @@ function EpisodioPage() {
     // La logica vive en `lib/entregaAlSalir` y no aca: enterrada adentro de esta
     // ruta nadie podia testearla, y es el camino por el que una entrega en
     // `returned` se re-enviaria borrandole la devolucion al docente.
-    await enviarEntregaAlSalir(id, getToken)
-    navigate({ to: "/" })
+    //
+    // Si el servidor la rechazo por plazo vencido (HU-016), el alumno tiene que
+    // enterarse: la home muestra el aviso que viaja en `?aviso=plazo-vencido`.
+    // Sin `alert()` y sin trabar la salida.
+    navigate({ ...destinoAlSalir(await enviarEntregaAlSalir(id, getToken)), replace: true })
+  }
+
+  /** Destino de vuelta al TP derivado del estado del episodio; null si no aplica. */
+  async function derivarDestinoEjercicio() {
+    try {
+      const estado = await getEpisodeState(id, getToken)
+      if (estado.ejercicio_orden === null) return null
+      const materias =
+        queryClient.getQueryData<MateriaInscripta[]>(["mis-materias"]) ??
+        (await listMisMaterias(getToken))
+      return destinoSalidaEjercicio(null, estado, materias)
+    } catch {
+      // Best-effort: sin datos se sigue el camino de siempre.
+      return null
+    }
+  }
+
+  if (contextoServidor === undefined) {
+    return (
+      <div className="flex-1 p-6" aria-busy="true">
+        <span className="sr-only">Cargando el episodio…</span>
+      </div>
+    )
   }
 
   return (

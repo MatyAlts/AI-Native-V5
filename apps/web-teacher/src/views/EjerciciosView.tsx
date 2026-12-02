@@ -18,7 +18,7 @@
  *  - ModalState discriminated union (mismo patron que TareasPracticasView)
  *  - PageContainer + helpContent (key "ejercicios")
  */
-import { Badge, EmptyHero, Input, Modal, PageContainer } from "@platform/ui"
+import { Badge, EmptyHero, Input, MarkdownRenderer, Modal, PageContainer } from "@platform/ui"
 import {
   AlertTriangle,
   BookOpen,
@@ -38,6 +38,7 @@ import {
   XCircle,
 } from "lucide-react"
 import { useCallback, useEffect, useId, useMemo, useState } from "react"
+import { ImportarEjerciciosJson } from "../components/ImportarEjerciciosJson"
 import {
   type CriterioRubrica,
   DEFAULT_LANGUAGE,
@@ -55,11 +56,12 @@ import {
   createEjercicio,
   deleteEjercicio,
   generateEjercicioWithAI,
-  listEjercicios,
   listMaterias,
+  listarTodosLosEjercicios,
   runRemoteTestCases,
   updateEjercicio,
 } from "../lib/api"
+import { runTestCasesPseint } from "../lib/pseintRunner"
 import { type TestCaseRunResult, isPyodideRuntimeReady, runTestCases } from "../lib/pyodideRunner"
 import { useTutorialDeVista } from "../tour/useTutorialDeVista"
 import { ejerciciosTour } from "../tour/vistas"
@@ -83,11 +85,14 @@ type ModalState =
 
 // Unidades tematicas por materia. El backend acepta cualquiera (texto libre),
 // asi que esto es solo la lista sugerida/visible en los selectores.
-// - Prog 1: temas imperativos (secuenciales -> recursividad).
+// - Prog 1: diagramas de flujo y temas imperativos (diagramas -> recursividad).
+//   "diagramas" (diagramas de flujo y prueba de escritorio) es la Unidad 1 del
+//   Preuniversitario, que usa esta misma lista (HU-047).
 // - Prog 2: temas de POO (introduccion -> bases de datos).
 // El selector se filtra por la materia activa (ver unidadKeysParaMateria);
 // UNIDAD_LABEL es la UNION global para que cualquier ejercicio muestre su label.
 const UNIDADES_PROG1 = [
+  "diagramas",
   "secuenciales",
   "condicionales",
   "repetitivas",
@@ -111,6 +116,7 @@ const UNIDADES_PROG2 = [
 ]
 
 const UNIDAD_LABEL: Record<string, string> = {
+  diagramas: "Diagramas de flujo",
   secuenciales: "Secuenciales",
   condicionales: "Condicionales",
   repetitivas: "Repetitivas",
@@ -136,10 +142,19 @@ const UNIDAD_ORDER: Record<string, number> = Object.fromEntries(
 )
 
 // Elige la lista de unidades segun la materia activa. Keyea por el nombre
-// ("Programacion 2" / "Programacion II" -> Prog 2; "...1" / "I" -> Prog 1).
+// ("Preuniversitario ..." -> Prog 1; "Programacion 2" / "Programacion II" ->
+// Prog 2; "...1" / "I" -> Prog 1). El Preuniversitario va primero porque su
+// nombre ("Preuniversitario 2027") no matchea ni 1 ni 2 y caia en la union.
 // Sin nombre resoluble -> union (no bloquea la carga).
 function unidadKeysParaMateria(nombre: string | null | undefined): string[] {
   const n = (nombre ?? "").toLowerCase()
+  // Sin tildes, espacios ni guiones: en prod la materia se llama
+  // "Pre Universitario Tecnicatura en Programacion a Distancia" (con espacio).
+  const compacto = n
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .replace(/[\s-]+/g, "")
+  if (compacto.includes("preuniversitario")) return UNIDADES_PROG1
   if (/\b(2|ii)\b/.test(n)) return UNIDADES_PROG2
   if (/\b(1|i)\b/.test(n)) return UNIDADES_PROG1
   return [...UNIDADES_PROG1, ...UNIDADES_PROG2]
@@ -274,17 +289,16 @@ export function EjerciciosView({ comisionId, getToken }: Props) {
     }
     setLoading(true)
     setError(null)
-    listEjercicios(
+    listarTodosLosEjercicios(
       {
         materia_id: materiaId,
         ...(filterUnidad ? { unidad_tematica: filterUnidad } : {}),
         ...(filterDificultad ? { dificultad: filterDificultad } : {}),
         ...(filterIA ? { created_via_ai: filterIA === "true" } : {}),
-        limit: 100,
       },
       getToken,
     )
-      .then((r) => setEjercicios(sortEjerciciosPorTema(r.data)))
+      .then((todos) => setEjercicios(sortEjerciciosPorTema(todos)))
       .catch((e) => setError(String(e)))
       .finally(() => setLoading(false))
   }, [materiaId, filterUnidad, filterDificultad, filterIA, getToken])
@@ -301,13 +315,13 @@ export function EjerciciosView({ comisionId, getToken }: Props) {
   // filtrada/ordenada por el server). Matchea titulo, enunciado y el label de
   // la unidad tematica. Sin termino -> lista completa.
   const visibles = useMemo(() => {
-    const q = search.trim().toLowerCase()
+    const q = normalizarBusqueda(search.trim())
     if (!q) return ejercicios
     return ejercicios.filter(
       (ej) =>
-        ej.titulo.toLowerCase().includes(q) ||
-        ej.enunciado_md.toLowerCase().includes(q) ||
-        (UNIDAD_LABEL[ej.unidad_tematica] ?? ej.unidad_tematica).toLowerCase().includes(q),
+        normalizarBusqueda(ej.titulo).includes(q) ||
+        normalizarBusqueda(ej.enunciado_md).includes(q) ||
+        normalizarBusqueda(UNIDAD_LABEL[ej.unidad_tematica] ?? ej.unidad_tematica).includes(q),
     )
   }, [ejercicios, search])
 
@@ -630,7 +644,7 @@ export function EjerciciosView({ comisionId, getToken }: Props) {
       )}
 
       {modal.kind === "import" && (
-        <ImportJsonModal
+        <ImportarEjerciciosJson
           materiaId={materiaId}
           getToken={getToken}
           onClose={closeModal}
@@ -701,9 +715,21 @@ export function EjerciciosView({ comisionId, getToken }: Props) {
   )
 }
 
+/**
+ * HU-043: el buscador ignora tildes y mayusculas de los dos lados. NFD separa
+ * la letra de su tilde (tambien si el texto ya llego descompuesto) y se borran
+ * las marcas combinantes.
+ */
+function normalizarBusqueda(texto: string): string {
+  return texto.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase()
+}
+
 function toCreate(ej: Ejercicio): EjercicioCreate {
   return {
     titulo: ej.titulo,
+    // HU-043: sin esto el formulario caia en DEFAULT_LANGUAGE (python) y al
+    // guardar un ejercicio PSeInt lo pasaba a Python.
+    language: ej.language ?? DEFAULT_LANGUAGE,
     enunciado_md: ej.enunciado_md,
     inicial_codigo: ej.inicial_codigo,
     unidad_tematica: ej.unidad_tematica,
@@ -731,7 +757,30 @@ interface FormModalProps {
   onSubmit: (body: EjercicioCreate) => Promise<void>
 }
 
-function EjercicioFormModal({ initial, title, unidades, onClose, onSubmit }: FormModalProps) {
+/** HU-031: plantilla del bloque ```diagrama cuando el ejercicio no tiene codigo inicial. */
+const PLANTILLA_DIAGRAMA = `Algoritmo sin_titulo
+	Definir n Como Entero
+	Leer n
+	Escribir n
+FinAlgoritmo`
+
+/**
+ * Agrega al final del enunciado un bloque ```diagrama con el codigo inicial
+ * (o una plantilla). El alumno lo ve dibujado como diagrama de flujo.
+ */
+export function insertarBloqueDiagrama(enunciado: string, codigo: string | null): string {
+  const fuente = codigo?.trim() ? codigo.trimEnd() : PLANTILLA_DIAGRAMA
+  const base = enunciado.trimEnd()
+  return `${base}${base ? "\n\n" : ""}\`\`\`diagrama\n${fuente}\n\`\`\`\n`
+}
+
+export function EjercicioFormModal({
+  initial,
+  title,
+  unidades,
+  onClose,
+  onSubmit,
+}: FormModalProps) {
   const [draft, setDraft] = useState<EjercicioCreate>(
     initial ?? emptyEjercicio((unidades[0] ?? "secuenciales") as UnidadTematica),
   )
@@ -747,6 +796,8 @@ function EjercicioFormModal({ initial, title, unidades, onClose, onSubmit }: For
   function set<K extends keyof EjercicioCreate>(key: K, value: EjercicioCreate[K]) {
     setDraft((d) => ({ ...d, [key]: value }))
   }
+  // HU-031: el diagrama de flujo es solo para PSeInt.
+  const esPseint = (draft.language ?? DEFAULT_LANGUAGE) === "pseint"
 
   async function handleSubmit() {
     setError(null)
@@ -801,9 +852,25 @@ function EjercicioFormModal({ initial, title, unidades, onClose, onSubmit }: For
             className="w-full border border-border rounded px-2 py-1 text-sm mb-2"
             maxLength={200}
           />
-          <label htmlFor="ejercicio-enunciado" className="block text-xs text-muted mb-1">
-            Enunciado (markdown)
-          </label>
+          <div className="flex items-center justify-between mb-1">
+            <label htmlFor="ejercicio-enunciado" className="block text-xs text-muted">
+              Enunciado (markdown)
+            </label>
+            {esPseint && (
+              <button
+                type="button"
+                onClick={() =>
+                  set(
+                    "enunciado_md",
+                    insertarBloqueDiagrama(draft.enunciado_md ?? "", draft.inicial_codigo ?? null),
+                  )
+                }
+                className="rounded border border-border px-2 py-0.5 text-xs font-medium text-body transition-colors hover:bg-surface-alt"
+              >
+                Insertar diagrama
+              </button>
+            )}
+          </div>
           <textarea
             id="ejercicio-enunciado"
             value={draft.enunciado_md}
@@ -811,6 +878,14 @@ function EjercicioFormModal({ initial, title, unidades, onClose, onSubmit }: For
             className="w-full border border-border rounded px-2 py-1 text-sm font-mono mb-2"
             rows={6}
           />
+          {esPseint && (
+            <section aria-label="Vista previa de la consigna" className="mb-2">
+              <div className="text-xs text-muted mb-1">Vista previa de la consigna</div>
+              <div className="rounded border border-border-soft bg-canvas p-3">
+                <MarkdownRenderer content={draft.enunciado_md ?? ""} />
+              </div>
+            </section>
+          )}
           <label htmlFor="ejercicio-codigo-inicial" className="block text-xs text-muted mb-1">
             Codigo inicial (opcional)
           </label>
@@ -882,13 +957,17 @@ function EjercicioFormModal({ initial, title, unidades, onClose, onSubmit }: For
               server-side (verificado 2/2 en produccion) y el que no tiene control
               de casos ocultos es Python. El aviso quedo invertido el dia que Java
               salio y nadie volvio a leerlo. */}
-          {(draft.language ?? DEFAULT_LANGUAGE) === "python" &&
+          {/* HU-030: PSeInt tambien corre en el navegador del alumno, asi que el
+              aviso vale igual que para Python. */}
+          {(["python", "pseint"] as Language[]).includes(draft.language ?? DEFAULT_LANGUAGE) &&
             (draft.test_cases ?? []).some((tc) => !tc.is_public) && (
               <p className="mt-2 text-xs text-warning" data-testid="aviso-ocultos-python">
-                Ojo: los casos <strong>ocultos</strong> de Python no se evaluan cuando el alumno
-                aprieta "Probar". Python corre en el navegador del alumno, asi que mandarle los
-                casos ocultos seria mostrarselos — solo se ejecutan los publicos. En Java si se
-                evaluan, porque la ejecucion es server-side.
+                Ojo: los casos <strong>ocultos</strong> de{" "}
+                {LANGUAGE_LABELS[draft.language ?? DEFAULT_LANGUAGE]} no se evaluan cuando el alumno
+                aprieta "Probar". Corre en el navegador del alumno, asi que mandarle los casos
+                ocultos seria mostrarselos — solo se ejecutan los publicos. Si se evaluan en la
+                correccion con IA, que corre en el servidor. En Java se evaluan siempre, porque la
+                ejecucion es server-side.
               </p>
             )}
         </FormSection>
@@ -1237,7 +1316,20 @@ function ResultRow({ r }: { r: TestCaseRunResult }) {
   )
 }
 
-function ProbarEjercicioPanel({
+/**
+ * Donde corre el "Probar" del docente, por lenguaje. Mismo criterio que el
+ * editor del alumno: Python (Pyodide) y PSeInt (interprete propio, HU-030) en
+ * el navegador; Java en el servidor. Antes era binario
+ * (`lang !== DEFAULT_LANGUAGE` => servidor), y un lenguaje nuevo de navegador
+ * se iba al servidor sin querer (N05 de HU-030).
+ */
+const RUNTIME_DEL_PROBAR: Record<Language, "pyodide" | "pseint" | "remoto"> = {
+  python: "pyodide",
+  pseint: "pseint",
+  java: "remoto",
+}
+
+export function ProbarEjercicioPanel({
   testCases,
   initialCode,
   collapsible = true,
@@ -1261,9 +1353,11 @@ function ProbarEjercicioPanel({
   const [results, setResults] = useState<TestCaseRunResult[] | null>(null)
 
   const lang = language ?? DEFAULT_LANGUAGE
+  const runtime = RUNTIME_DEL_PROBAR[lang]
   // Ejecucion server-side: mismo criterio que el editor del alumno. Sin
   // `ejercicioId` no se puede, porque el servicio necesita la definicion.
-  const esRemoto = lang !== DEFAULT_LANGUAGE && Boolean(ejercicioId)
+  const esRemoto = runtime === "remoto" && Boolean(ejercicioId)
+  const esPseint = runtime === "pseint"
 
   async function handleRun() {
     setRunError(null)
@@ -1308,9 +1402,12 @@ function ProbarEjercicioPanel({
     }
 
     // La primera corrida baja Pyodide del CDN (~6 MB): avisamos con "cargando".
-    if (!isPyodideRuntimeReady()) setLoading(true)
+    // PSeInt no carga nada: su interprete ya viene en el bundle.
+    if (!esPseint && !isPyodideRuntimeReady()) setLoading(true)
     try {
-      const res = await runTestCases(code, testCases)
+      const res = esPseint
+        ? await runTestCasesPseint(code, testCases)
+        : await runTestCases(code, testCases)
       setResults(res)
     } catch (e) {
       setRunError(String(e))
@@ -1342,7 +1439,9 @@ function ProbarEjercicioPanel({
         funciona antes de asignarlo.{" "}
         {esRemoto
           ? "Se compila y ejecuta en el servidor, asi que tarda unos segundos."
-          : "Se ejecuta en tu navegador con Pyodide."}{" "}
+          : esPseint
+            ? "Se ejecuta en tu navegador con el interprete de PSeInt de la plataforma."
+            : "Se ejecuta en tu navegador con Pyodide."}{" "}
         No queda registrado en la trazabilidad del alumno.
       </p>
 
@@ -1366,11 +1465,18 @@ function ProbarEjercicioPanel({
               spellCheck={false}
               placeholder="# Pega aca la solucion del ejercicio (o un codigo de prueba) para correrlo contra los test cases"
             />
-            <p className="text-[11px] text-muted mt-1">
-              Recorda: los asserts de tipo <code>{esRemoto ? "junit" : "pytest"}</code> referencian
-              las clases/funciones de este codigo directamente (mismo archivo, sin imports del
-              alumno).
-            </p>
+            {esPseint ? (
+              <p className="text-[11px] text-muted mt-1">
+                En PSeInt los casos son de entrada y salida: cada linea del stdin es un dato que
+                pide <code>Leer</code>.
+              </p>
+            ) : (
+              <p className="text-[11px] text-muted mt-1">
+                Recorda: los asserts de tipo <code>{esRemoto ? "junit" : "pytest"}</code>{" "}
+                referencian las clases/funciones de este codigo directamente (mismo archivo, sin
+                imports del alumno).
+              </p>
+            )}
           </div>
 
           <button
@@ -1827,210 +1933,6 @@ function EjercicioAIWizard({ getToken, onClose, onGenerated, comisionMateriaId }
           >
             <Sparkles className="w-4 h-4" />
             {generating ? "Generando..." : "Generar borrador"}
-          </button>
-        </div>
-      </div>
-    </Modal>
-  )
-}
-
-// ── Import desde JSON ───────────────────────────────────────────────────
-//
-// El tutor genera un ejercicio con SU PROPIA IA (ChatGPT, Claude, etc.) usando
-// este prompt, y pega el JSON resultante. Se crea con el endpoint de create
-// existente (un ejercicio por JSON). El prompt vive acá para poder copiarlo
-// desde el modal.
-
-const MASTER_PROMPT = `Sos un asistente que genera ejercicios de programacion en Python para una plataforma de tutor socratico (UTN). A partir de la consigna que te doy al final, genera UN ejercicio como un UNICO objeto JSON valido, sin ningun texto antes ni despues del JSON (tiene que poder pegarse directo en la plataforma).
-
-REGLA CRITICA (un solo archivo): el alumno resuelve TODO en UN solo archivo. La(s) clase(s) o funcion(es) y su bloque de prueba if __name__ == "__main__": van juntas. NUNCA pidas varios archivos ni uses import de modulos del alumno. Los test_cases deben referenciar las clases/funciones directamente (estan definidas en el mismo archivo), sin "from ... import ...".
-
-Devolve EXACTAMENTE esta estructura, respetando los nombres de campo tal cual:
-
-{
-  "titulo": "string (1 a 200 caracteres)",
-  "enunciado_md": "string en markdown con la consigna completa",
-  "inicial_codigo": "string con codigo scaffold, o null si no aplica",
-  "unidad_tematica": "UNO de: secuenciales | condicionales | repetitivas | mixtos | funciones | manejo_errores | manejo_archivos | estructura_datos | recursividad | poo | poo_avanzada | relaciones_uml | colecciones | herencia_polimorfismo | interfaces_excepciones | genericos | bases_datos",
-  "dificultad": "basica | intermedia | avanzada (o null)",
-  "prerequisitos": { "sintacticos": ["..."], "conceptuales": ["..."] },
-  "test_cases": [
-    { "id": "t1", "name": "descripcion corta del test", "type": "pytest_assert", "code": "lineas de assert que referencian la clase/funcion directamente", "expected": null, "is_public": true, "weight": 1.0 }
-  ],
-  "rubrica": { "criterios": [ { "nombre": "...", "descripcion": "...", "puntaje_max": 5 } ] },
-  "tutor_rules": { "prohibido_dar_solucion": true, "forzar_pregunta_antes_de_hint": false, "nivel_socratico_minimo": 1, "instrucciones_adicionales": "reglas especificas de este ejercicio, o null" },
-  "banco_preguntas": {
-    "n1": [ { "texto": "pregunta socratica", "senal_comprension": "que respuesta indica que entendio", "senal_alerta": "que respuesta indica confusion" } ],
-    "n2": [], "n3": [], "n4": []
-  },
-  "misconceptions": [ { "descripcion": "error comun anticipado", "probabilidad_estimada": 0.6, "pregunta_diagnostica": "pregunta que lo hace visible" } ],
-  "respuesta_pista": [ { "nivel": 1, "pista": "anti-solucion, nunca el codigo entero" } ],
-  "heuristica_cierre": { "tests_min_pasados": 1, "heuristica": "cuando se puede dar por cerrado el ejercicio" },
-  "anti_patrones": [ { "patron": "que NO debe hacer el tutor", "descripcion": "por que", "mensaje_orientacion": "que hacer en su lugar" } ],
-  "created_via_ai": true
-}
-
-Reglas de contenido:
-- test_cases: usa "pytest_assert" para clases/funciones (code = los asserts); usa "stdin_stdout" para programas con input()/print, y ahi **code = la ENTRADA que se le pasa al programa por stdin** (un dato por linea si el programa hace varios input()), expected = la salida esperada exacta. Si el programa no lee nada, code = "". is_public true = el alumno lo ve; false = test oculto de control. weight es un numero mayor o igual a 0.
-- banco_preguntas: N1 comprension del concepto, N2 aplicacion, N3 analisis/validacion, N4 sintesis. Cada pregunta es un objeto con texto + senal_comprension + senal_alerta (NUNCA strings sueltas).
-- rubrica: cada criterio con puntaje_max mayor a 0 (el campo se llama puntaje_max, NO peso).
-- No inventes misconceptions implausibles. Mejor pocas y buenas.
-
-CONSIGNA DEL EJERCICIO (reemplaza esta linea por lo que quieras que resuelva el alumno):
-[Describi aca el ejercicio: clase(s)/funcion(es), atributos, validaciones, metodos, lo que debe probar, etc.]`
-
-interface ImportModalProps {
-  materiaId: string | null
-  getToken: () => Promise<string | null>
-  onClose: () => void
-  onImported: () => void
-}
-
-function ImportJsonModal({ materiaId, getToken, onClose, onImported }: ImportModalProps) {
-  const [jsonText, setJsonText] = useState("")
-  const [error, setError] = useState<string | null>(null)
-  const [result, setResult] = useState<string | null>(null)
-  const [importing, setImporting] = useState(false)
-  const [copied, setCopied] = useState(false)
-
-  async function copyPrompt() {
-    try {
-      await navigator.clipboard.writeText(MASTER_PROMPT)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 1500)
-    } catch {
-      setError("No se pudo copiar automaticamente; seleccionalo y copialo a mano.")
-    }
-  }
-
-  async function handleImport() {
-    setError(null)
-    setResult(null)
-    let parsed: unknown
-    try {
-      parsed = JSON.parse(jsonText)
-    } catch (e) {
-      setError(`El JSON no es valido: ${String(e)}`)
-      return
-    }
-    const items: EjercicioCreate[] = Array.isArray(parsed)
-      ? (parsed as EjercicioCreate[])
-      : [parsed as EjercicioCreate]
-    if (items.length === 0) {
-      setError("No encontre ningun ejercicio en el JSON.")
-      return
-    }
-    setImporting(true)
-    let ok = 0
-    const errs: string[] = []
-    for (const [i, item] of items.entries()) {
-      try {
-        await createEjercicio({ ...item, materia_id: materiaId }, getToken)
-        ok++
-      } catch (e) {
-        errs.push(`Ejercicio ${i + 1}: ${String(e)}`)
-      }
-    }
-    setImporting(false)
-    onImported()
-    if (errs.length === 0) {
-      setResult(`Listo: ${ok} ejercicio${ok !== 1 ? "s" : ""} importado${ok !== 1 ? "s" : ""}.`)
-      setJsonText("")
-    } else {
-      setResult(`Importados ${ok}. Con errores:\n${errs.join("\n")}`)
-    }
-  }
-
-  return (
-    <Modal isOpen={true} onClose={onClose} title="Importar ejercicio desde JSON" size="md">
-      <div className="space-y-3 text-sm">
-        <details className="border border-border rounded">
-          <summary className="cursor-pointer px-3 py-2 font-medium bg-canvas">
-            No tenes el JSON? Copia este prompt y pegalo en tu IA (ChatGPT, Claude, etc.)
-          </summary>
-          <div className="p-3 space-y-2">
-            <button
-              type="button"
-              onClick={copyPrompt}
-              className="flex items-center gap-1.5 border border-border rounded px-3 py-1 text-xs hover:bg-canvas"
-            >
-              {copied ? "Copiado!" : "Copiar prompt"}
-            </button>
-            <pre className="max-h-48 overflow-auto text-[11px] bg-canvas p-2 rounded border border-border whitespace-pre-wrap">
-              {MASTER_PROMPT}
-            </pre>
-            <p className="text-xs text-muted">
-              Pega el prompt en tu IA, agrega tu consigna al final, y trae aca el JSON que te
-              devuelva.
-            </p>
-          </div>
-        </details>
-
-        <div>
-          <label htmlFor="import-json-textarea" className="block text-xs text-muted mb-1">
-            Pega el JSON del ejercicio
-          </label>
-          <textarea
-            id="import-json-textarea"
-            value={jsonText}
-            onChange={(e) => setJsonText(e.target.value)}
-            rows={10}
-            className="w-full border border-border rounded px-2 py-1 font-mono text-xs"
-            placeholder={
-              '{ "titulo": "...", "enunciado_md": "...", "unidad_tematica": "...", ... }'
-            }
-          />
-        </div>
-
-        <div className="flex items-center gap-2">
-          <label htmlFor="import-json-file" className="text-xs text-muted">
-            o subi un archivo:
-          </label>
-          <input
-            id="import-json-file"
-            type="file"
-            accept=".json,application/json"
-            onChange={(e) => {
-              const f = e.target.files?.[0]
-              if (!f) return
-              f.text()
-                .then((t) => {
-                  setJsonText(t)
-                  setError(null)
-                })
-                .catch(() => setError("No se pudo leer el archivo."))
-            }}
-            className="text-xs"
-          />
-        </div>
-
-        {error && (
-          <div className="text-red-600 bg-red-50 border border-red-200 rounded p-2 whitespace-pre-wrap">
-            {error}
-          </div>
-        )}
-        {result && (
-          <div className="text-emerald-700 bg-emerald-50 border border-emerald-200 rounded p-2 whitespace-pre-wrap">
-            {result}
-          </div>
-        )}
-
-        <div className="flex justify-end gap-2 pt-2 border-t border-border">
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-3 py-1.5 border border-border rounded hover:bg-canvas"
-          >
-            Cerrar
-          </button>
-          <button
-            type="button"
-            onClick={handleImport}
-            disabled={importing || !jsonText.trim() || !materiaId}
-            className="flex items-center gap-1.5 px-3 py-1.5 bg-accent-brand text-white rounded hover:opacity-90 disabled:opacity-50"
-          >
-            <Upload className="w-4 h-4" />
-            {importing ? "Importando..." : "Importar"}
           </button>
         </div>
       </div>

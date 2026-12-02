@@ -1,6 +1,8 @@
 """Config del classifier-service."""
 
 from functools import lru_cache
+from typing import Literal
+from uuid import UUID
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -32,6 +34,17 @@ class Settings(BaseSettings):
 
     redis_url: str = "redis://127.0.0.1:6379/3"
 
+    # ── Acceso por comisión (HU-017) ─────────────────────────────────────────
+    # Con Clerk toda cuenta trae `estudiante,docente`, así que el rol no alcanza
+    # para revisar o ver una clasificación: hace falta ser miembro de la
+    # comisión (`usuarios_comision` en academic_main, conexión de solo lectura,
+    # mismo patrón que el ctr-service) o, para ver, el dueño del episodio.
+    # Sin `academic_db_url` las rutas protegidas responden 503 a todo el que no
+    # sea oversight (falla CERRADO). En dev sin base académica, opt-out
+    # explícito con `ENFORCE_COMISION_ACCESS=false`.
+    academic_db_url: str = ""
+    enforce_comision_access: bool = True
+
     # URLs de servicios dependientes
     ctr_service_url: str = "http://127.0.0.1:8007"
     ai_gateway_url: str = "http://127.0.0.1:8011"
@@ -41,7 +54,8 @@ class Settings(BaseSettings):
     # GOBIERNA la etiqueta oficial `appropriation` de los episodios CON-TUTOR que
     # NO son delegacion pasiva (REFLEXIVA -> apropiacion_reflexiva, SUPERFICIAL ->
     # apropiacion_superficial). Ya NO es modo sombra. La delegacion pasiva la
-    # resuelve la etapa dura; el brazo autonomo (prompts == 0) no pasa por el juez.
+    # resuelve la etapa dura (con el juez v1; ver `eje_fino_juez_version`); el
+    # brazo autonomo (prompts == 0) no pasa por el juez.
     # FALLBACK obligatorio (classify_ep): si el juez no responde "ok" o el gateway
     # falla, se conserva la etiqueta del proxy conductual (subgrupo) y el episodio
     # se marca needs_review — cerrar el episodio NUNCA debe fallar por el LLM.
@@ -59,6 +73,19 @@ class Settings(BaseSettings):
     # piloto terminaron en `error_parseo` (medido 2026-08-06). Por eso ahora es
     # configurable: la próxima vez se mueve sin tocar código ni redeployar imagen.
     eje_fino_max_tokens: int = 6000
+    # HU-001: qué juez corre. "v1" (default) = `regimen_llm.py`, el de siempre.
+    # "v2" = `juez_v2.py`, alineado al codebook MTAC v1: decide también la
+    # delegación pasiva y verifica las citas contra la traza. No entra al
+    # `classifier_config_hash`; cada veredicto persiste `prompt_version` y
+    # `juez_version`, así que cambiarlo no invalida clasificaciones existentes.
+    # HU-005: "v3" = `juez_v3.py`, el v2 aplicando el codebook MTAC v2 (D4 por
+    # quién decide en cada intercambio); se enruta igual que el v2.
+    eje_fino_juez_version: Literal["v1", "v2", "v3"] = "v1"
+    # HU-009 (N03): qué prompt usa el juez v3. Las versiones viven juntas en
+    # `juez_v3.PROMPTS_V3`; cada veredicto persiste la `prompt_version` usada.
+    eje_fino_juez_v3_prompt: Literal["mtac_v2_juez_v3.0.0", "mtac_v2_juez_v3.1.0"] = (
+        "mtac_v2_juez_v3.1.0"
+    )
 
     # ADR-023 / ADR-045 (Mejora 3 plan post-piloto-1, sub-componente G8b):
     # override lexico de `anotacion_creada` sobre contenido textual con
@@ -90,6 +117,26 @@ class Settings(BaseSettings):
     # Cuando se prenda: bumpear `classifier_config_hash` (cambia la salida
     # del pipeline) y emitir ADR-052 con el modelo de reglas vigente.
     guardrail_modifier_enabled: bool = False
+
+    # ── Barrido de pendientes (HU-051, `services/barrido.py`) ────────────────
+    # Reintenta los episodios a los que el POST respondió 202 (el CTR no había
+    # guardado el cierre) y recalcula las clasificaciones de las últimas 48 h
+    # cuya traza creció. Corre dentro del servicio (`main.lifespan`).
+    barrido_habilitado: bool = True  # apagable para tests / dev
+    barrido_intervalo_segundos: float = Field(default=300.0, gt=0)
+    # Un pendiente sin cierre después de estos días pasa a 'descartado'.
+    barrido_pendiente_max_dias: int = Field(default=7, gt=0)
+    # Tope de trazas que se le piden al CTR por tenant, por pasada y por
+    # tarea (pendientes y recálculo): como mucho 2x esto por pasada.
+    barrido_lote_maximo: int = Field(default=50, gt=0)
+    # Una clasificación ya revisada no se le vuelve a pedir al CTR antes de
+    # esto (memoria del proceso).
+    barrido_revisar_cada_segundos: float = Field(default=1800.0, ge=0)
+    # Tenants que se barren desde el arranque (env JSON:
+    # BARRIDO_TENANT_IDS='["<uuid>"]'). Con RLS forzado la base no puede
+    # listarlos; los que hacen un POST en este proceso se suman solos (ver
+    # `services/pendientes.py`).
+    barrido_tenant_ids: list[UUID] = Field(default_factory=list)
 
     # ── Auth cross-service (A0.1 / A0.4) ─────────────────────────────────────
     # El classifier-service es interno: el api-gateway proxya sus endpoints de
