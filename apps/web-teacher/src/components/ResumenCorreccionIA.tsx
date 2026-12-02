@@ -162,6 +162,14 @@ export function ResumenCorreccionIA({
 
       <Desgloses correcciones={correcciones} />
 
+      {/* El chequeo de suma vale para cualquier motor: avisa cuando los
+          criterios no suman el total, y nada más. Sin esta línea el docente
+          lee «no hay aviso» como «la nota está bien». */}
+      <p className="text-xs text-muted">
+        El aviso de suma solo verifica que los criterios sumen el total. Que el desglose cierre no
+        prueba que la nota sea correcta: leé el código antes de aceptar.
+      </p>
+
     </section>
   )
 }
