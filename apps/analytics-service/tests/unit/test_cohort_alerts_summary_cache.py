@@ -3,7 +3,7 @@
 La portada del panel docente pide este endpoint una vez por comisión, todas a
 la vez, y el cómputo es CPU-bound sobre la única instancia de analytics: las
 llamadas esperaban en fila (medido en prod el 02/12/2026). El cache reusa el
-resultado 60 s por (tenant, comisión, periodo).
+resultado 10 min por (tenant, comisión, periodo).
 
 Lo que estos tests fijan:
 - un hit NO toca las bases (devuelve lo cacheado aunque las DBs exploten);
@@ -131,3 +131,12 @@ def test_modo_dev_no_se_cachea(monkeypatch: pytest.MonkeyPatch) -> None:
         r = client.get(f"/api/v1/analytics/cohort/{uuid4()}/alerts-summary", headers=_headers())
     assert r.status_code == 200
     assert mod._alerts_summary_cache == {}
+
+
+def test_ttl_de_los_caches_de_la_portada_es_10_minutos() -> None:
+    """Con 60 s la visita real a la portada caía casi siempre en frío (3-5 s).
+
+    Si alguien lo baja, que sea a propósito: este test lo hace visible.
+    """
+    assert mod._ALERTS_SUMMARY_CACHE_TTL_SEC == 600.0
+    assert mod._PROGRESSION_CACHE_TTL_SEC == 600.0
