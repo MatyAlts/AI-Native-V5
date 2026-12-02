@@ -275,6 +275,8 @@ Su paso 0 avisa si Docker corre **rootless** — en ese caso el runner sobra.
 ### ai-gateway
 `SERVICE_NAME, SERVICE_PORT, ENVIRONMENT, LOG_LEVEL, LOG_FORMAT, CORS_ORIGINS, OTEL_ENDPOINT, SENTRY_DSN, REDIS_URL, LLM_PROVIDER, DEFAULT_MONTHLY_BUDGET_USD, ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY, MISTRAL_API_KEY, BYOK_MASTER_KEY, BYOK_ENABLED, ACADEMIC_DB_URL`
 
+`OPENROUTER_PROVIDER_PREFS` (opcional, HU-077): JSON objeto que fija el proveedor de OpenRouter por modelo; se pasa tal cual como `provider` en cada pedido. Vacía = sin preferencias. Ejemplo: `{"deepseek/deepseek-v4.1-flash-1017":{"order":["deepinfra"],"allow_fallbacks":false}}`. Detalle en `docs/servicios/ai-gateway.md` §9.
+
 ### integrity-attestation-service (si lo publicás)
 `SERVICE_NAME, SERVICE_PORT, ENVIRONMENT, LOG_LEVEL, LOG_FORMAT, CORS_ORIGINS, OTEL_ENDPOINT, SENTRY_DSN, REDIS_URL, ATTESTATION_PRIVATE_KEY_PATH, ATTESTATION_PUBLIC_KEY_PATH, ATTESTATION_LOG_DIR`
 
