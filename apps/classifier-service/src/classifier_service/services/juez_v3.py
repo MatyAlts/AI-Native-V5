@@ -31,6 +31,7 @@ from classifier_service.services.juez_v2 import (
     _SECCION_PRINCIPIOS_Y_TRAZA,
     _SECCION_REGIMENES_Y_REGLA,
     RESPONSE_JSON_SCHEMA_V2,
+    VERIFICADOR_CITAS_VERSION,
     EstadoV2,
     RegimenV2Raw,
     RegimenV2Result,
@@ -483,6 +484,7 @@ async def clasificar_regimen_v3(
             razon=razon,
             model_used=model,
             prompt_version=version,
+            verificador_citas_version=VERIFICADOR_CITAS_VERSION,
         )
 
     return await _juzgar_mtac(

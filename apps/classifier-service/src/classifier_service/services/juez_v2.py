@@ -62,6 +62,17 @@ JUEZ_VERSION = "v2"
 # versión y dice bajo qué prompt se emitió.
 PROMPT_VERSION_V2 = "mtac_v1_juez_v2.0.0"
 
+# Version del verificador de citas (`_cita_textual`), HU-024. El verificador
+# decide si un veredicto queda en `salida_invalida` o tiene regimen, sin que
+# cambie el prompt: por eso se persiste aparte, en
+# `features['regimen_llm']['verificador_citas_version']`, y cada veredicto
+# dice con que regla de citas se emitio. Ausente (None) en un veredicto
+# persistido = el verificador anterior a HU-024 (`citas_v1`: todos los
+# fragmentos de una cita con "..." en un mismo texto del alumno).
+#   - citas_v2 (HU-024, 02/12/2026): ademas, los fragmentos pueden repartirse
+#     en orden entre los textos que nombra el localizador de la dimension.
+VERIFICADOR_CITAS_VERSION = "citas_v2"
+
 # Con v2 la delegación pasiva también la decide el juez.
 SUBGRUPOS_PASIVA_ETAPA_DURA = frozenset({"dependiente_delegador", "dependiente_sobreuso"})
 SUBGRUPOS_JUZGADOS_POR_JUEZ_V2 = SUBGRUPOS_JUZGADOS_POR_JUEZ | SUBGRUPOS_PASIVA_ETAPA_DURA
@@ -177,6 +188,9 @@ class RegimenV2Result(BaseModel):
     model_used: str
     prompt_version: str
     juez_version: Literal["v2"] = "v2"
+    # HU-024. Default None a proposito: al releer un veredicto viejo de la base
+    # tiene que quedar "sin dato" (verificador citas_v1), no la version actual.
+    verificador_citas_version: str | None = None
 
 
 # ── Traza: la misma evidencia ciega que leen los codificadores humanos ─────
@@ -1089,6 +1103,7 @@ async def clasificar_regimen_v2(
             razon=razon,
             model_used=model,
             prompt_version=PROMPT_VERSION_V2,
+            verificador_citas_version=VERIFICADOR_CITAS_VERSION,
         )
 
     return await _juzgar_mtac(
