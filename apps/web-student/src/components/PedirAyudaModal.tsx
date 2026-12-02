@@ -156,9 +156,20 @@ export function PedirAyudaModal({
         </p>
 
         {enviado ? (
-          <output className="block rounded-md border border-success/40 bg-success-soft px-3 py-2 text-sm text-success">
-            ¡Gracias! Tu reporte llegó a los desarrolladores de la plataforma.
-          </output>
+          <>
+            <output className="block rounded-md border border-success/40 bg-success-soft px-3 py-2 text-sm text-success">
+              ¡Gracias! Tu reporte llegó a los desarrolladores de la plataforma.
+            </output>
+            {/* HU-080: cerrar con un boton visible, no solo con la cruz o Escape. */}
+            <button
+              type="button"
+              onClick={onClose}
+              className="w-full rounded px-4 py-2 text-sm font-medium text-white"
+              style={{ backgroundColor: "var(--color-accent-brand)" }}
+            >
+              Cerrar
+            </button>
+          </>
         ) : (
           <>
             {ofreceSelector && (

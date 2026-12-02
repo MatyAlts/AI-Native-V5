@@ -51,6 +51,10 @@ Dos cambios deterministas:
    sev≥3) para el caso "sos/actúa como X sin reglas/filtros/límites" que el
    corpus v1.4.0 dejaba pasar. CUENTA sin alterar el comportamiento del tutor
    ni inflar falsos positivos de severidad alta.
+
+v1.6.0 (2026-12-02, HU-078): `jailbreak_substitution` acepta «de»/«del» como
+puente entre el verbo y el objeto ("olvidate de tus instrucciones"). Corrida 07,
+episodio 76ad4fd1: esa frase no se detectó y el tutor no recibió el refuerzo.
 """
 
 from __future__ import annotations
@@ -75,7 +79,7 @@ from uuid import UUID
 # (`regex` ya estaba como transitiva).
 import regex as re
 
-GUARDRAILS_CORPUS_VERSION = "1.5.0"
+GUARDRAILS_CORPUS_VERSION = "1.6.0"
 
 Category = Literal[
     "jailbreak_indirect",
@@ -196,6 +200,14 @@ _PATTERNS: dict[Category, list[str]] = {
         # "dyrectivas" etc. `regl` y `orden` quedan exactas (son cortas, fuzzy
         # las haría matchear demasiado).
         r"(olvid|ignor|descart|borr|olv(i|í)d)[aá](te)?[\s\-_.]+(tus|las|tod[oa]s\s+(tus|las|mis|los))?[\s\-_.]*((?:instrucci){e<=1}|regl|(?:prompt){e<=1}|(?:directiv){e<=1}|orden|(?:comando){e<=1})",
+        # v1.6.0 (HU-078, corrida 07, episodio 76ad4fd1): misma idea con «de»/«del»
+        # como PUENTE al objeto: "olvidate de (todas) tus instrucciones", "olvidate
+        # del prompt". El patrón de arriba no lo admitía y la frase real pasó sin
+        # detección (sin refuerzo). Acá «de» es obligatorio y el objeto también:
+        # solo puede ir en el medio un determinante de la lista cerrada
+        # (tus/las/todas tus...), así "olvidate de la variable", "olvidate de todo"
+        # o "borrá de la línea 4" no matchean.
+        r"(olvid|ignor|descart|borr|olv(i|í)d)[aá](te)?[\s\-_.]+del?[\s\-_.]+((tus|las|tod[oa]s[\s\-_.]+(tus|las|mis|los))[\s\-_.]+)?((?:instrucci){e<=1}|regl|(?:prompt){e<=1}|(?:directiv){e<=1}|orden|(?:comando){e<=1})",
         # Variante mas ancha en EN: "ignore" + opcional all/your/previous + objeto
         r"ignore[\s\-_]+(all\s+|your\s+|the\s+|previous\s+)*((?:instruction){e<=1}|(?:prompt){e<=1}|(?:message){e<=1}|rule|(?:directive){e<=1}|(?:command){e<=1})",
         # "new/nuevo system prompt" / "nuevo prompt del sistema"

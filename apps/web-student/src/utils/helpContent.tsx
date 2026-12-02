@@ -32,8 +32,9 @@ export const helpContent: HelpContentMap = {
         </li>
         <li>
           <strong>Editor de codigo:</strong> Escribis tu codigo en el lenguaje de la TP. Python y
-          PSeInt se ejecutan en tu navegador; en PSeInt, cada Leer te pide el dato en una ventanita,
-          igual que el input() de Python. Java se compila y corre en el servidor.
+          PSeInt se ejecutan en tu navegador; cada Leer de PSeInt y cada input() de Python te piden
+          el dato en un campo debajo de la salida: lo escribis y apretas Enter. Java se compila y
+          corre en el servidor.
         </li>
         <li>
           <strong>Diagrama (PSeInt):</strong> En el panel de salida, la pestana Diagrama dibuja tu
