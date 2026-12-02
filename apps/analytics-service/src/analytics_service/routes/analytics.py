@@ -797,11 +797,15 @@ class CohortProgressionOut(BaseModel):
 # ── Cache TTL en proceso para progression ─────────────────────────────
 # `build_trajectories` + `summarize_cohort` es CPU-bound y serializa todas las
 # requests (informe Fase 5: throughput clavado en ~8 req/s). Memoizamos el
-# resultado por (tenant, comision) con TTL corto. In-process a propósito:
+# resultado por (tenant, comision) con TTL de 10 min. In-process a propósito:
 # analytics-service es instancia única en el piloto y NO usa Redis — meterlo
 # acá solo para esto sería sumar dependencia + modo de falla. Si se escala a
 # múltiples réplicas, migrar a un cache compartido (Redis).
-_PROGRESSION_CACHE_TTL_SEC = 60.0
+# 10 min (antes 60 s): con 60 s casi toda visita real a la portada caía con
+# el cache vencido (medido en prod el 02/12/2026: 3,1-5,4 s en frío contra
+# 1,5 s con cache). Costo aceptado: una revisión humana o una clasificación
+# nueva tarda hasta 10 min en verse acá. Nada invalida este cache antes.
+_PROGRESSION_CACHE_TTL_SEC = 600.0
 _progression_cache: dict[tuple[str, str, str], tuple[float, CohortProgressionOut]] = {}
 
 
@@ -1919,10 +1923,12 @@ class CohortAlertsSummaryOut(BaseModel):
 # endpoint UNA VEZ POR COMISIÓN, todas a la vez: medido en prod el 02/12/2026,
 # cada llamada tarda 0,1-0,75 s sola y 1,1-1,9 s dentro de la portada, porque
 # esperan en fila. Las alertas son un agregado longitudinal (slope sobre todo
-# el historial de la cohorte): 60 s de atraso no cambian ninguna decisión.
+# el historial de la cohorte): 10 min de atraso no cambian ninguna decisión.
+# Empezó en 60 s y se subió a 10 min por el mismo motivo que `/progression`:
+# con 60 s la carga real de la portada caía casi siempre con el cache vencido.
 # Clave (tenant, comision, periodo); el guard de acceso corre antes (Depends),
 # así que un hit no saltea autorización. Sólo se cachea el modo real.
-_ALERTS_SUMMARY_CACHE_TTL_SEC = 60.0
+_ALERTS_SUMMARY_CACHE_TTL_SEC = 600.0
 _alerts_summary_cache: dict[tuple[str, str, str], tuple[float, CohortAlertsSummaryOut]] = {}
 
 
