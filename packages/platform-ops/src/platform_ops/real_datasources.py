@@ -29,10 +29,12 @@ import logging
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import String, cast, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from platform_ops.desanimo import senales_de_desanimo
 from platform_ops.language_segmentation import DEFAULT_LANGUAGE, resolve_episode_languages
+from platform_ops.longitudinal import pasiva_por_sobreuso, sin_veredicto, subgrupo_key_de
 
 logger = logging.getLogger(__name__)
 
@@ -131,6 +133,17 @@ class RealCohortDataSource:
             "cii_stability": c.cii_stability,
             "cii_evolution": c.cii_evolution,
         }
+
+
+def _ejercicio_id_de(meta: object) -> str | None:
+    """`Episode.meta['ejercicio_id']` como string, o None (HU-068).
+
+    `meta` es JSONB libre; los episodios de TPs sin ejercicios no lo traen.
+    """
+    if not isinstance(meta, dict):
+        return None
+    valor = meta.get("ejercicio_id")
+    return str(valor) if valor else None
 
 
 class RealLongitudinalDataSource:
@@ -245,6 +258,8 @@ class RealLongitudinalDataSource:
                     "ccd_orphan_ratio": c.ccd_orphan_ratio,
                     "cii_stability": c.cii_stability,
                     "cii_evolution": c.cii_evolution,
+                    "subgrupo_key": subgrupo_key_de(c.features),
+                    "pasiva_por_sobreuso": pasiva_por_sobreuso(c.appropriation, c.features),
                 }
             )
 
@@ -392,6 +407,7 @@ class RealLongitudinalDataSource:
         student_pseudonym: UUID,
         comision_id: UUID,
         academic_session: AsyncSession,
+        con_desanimo: bool = False,
     ) -> list[dict]:
         """ADR-018 + drill-down: lista de episodios del estudiante con
         classification + template_id. Pensado para que el frontend muestre un
@@ -415,10 +431,16 @@ class RealLongitudinalDataSource:
         deben contar como "sesiones" en el drill-down. El filtro se aplica en
         Python sobre el `meta` (JSONB) traido en el SELECT — robusto contra
         diferencias de operador JSONB entre Postgres y el SQLite de los tests.
+
+        HU-072: con `con_desanimo=True` (solo la vista del docente) cada
+        episodio trae `desanimo`, las citas de `senales_de_desanimo` sobre los
+        `prompt_enviado` del alumno. Una sola consulta extra al CTR para todos
+        los episodios; no se devuelven los mensajes completos, solo las citas.
+        Sin el flag, `desanimo` es `[]` y no se lee ningún mensaje.
         """
         from academic_service.models.operacional import TareaPractica
         from classifier_service.models import Classification
-        from ctr_service.models import Episode
+        from ctr_service.models import Episode, Event
 
         ep_stmt = (
             select(
@@ -475,9 +497,29 @@ class RealLongitudinalDataSource:
             c.episode_id: {
                 "appropriation": c.appropriation,
                 "classified_at": c.classified_at,
+                "subgrupo_key": subgrupo_key_de(c.features),
+                "pasiva_por_sobreuso": pasiva_por_sobreuso(c.appropriation, c.features),
+                # HU-068: el juez no decidió y nadie lo revisó. La regla vive
+                # en `platform_ops.sin_veredicto`; el front usa el booleano.
+                "sin_veredicto": sin_veredicto(c.features),
             }
             for c in cls_result.scalars().all()
         }
+
+        # HU-072: mensajes del alumno por episodio, en orden, en UNA consulta.
+        mensajes_por_episodio: dict[UUID, list[str]] = {}
+        if con_desanimo:
+            ev_stmt = (
+                select(Event.episode_id, Event.payload)
+                .where(Event.episode_id.in_(ep_ids))
+                .where(Event.tenant_id == self.tenant_id)
+                .where(Event.event_type == "prompt_enviado")
+                .order_by(Event.episode_id, Event.seq.asc())
+            )
+            for ev in (await self.ctr.execute(ev_stmt)).all():
+                contenido = (ev.payload or {}).get("content")
+                if isinstance(contenido, str):
+                    mensajes_por_episodio.setdefault(ev.episode_id, []).append(contenido)
 
         out: list[dict] = []
         for row in episodes_raw:
@@ -499,11 +541,108 @@ class RealLongitudinalDataSource:
                     else None,
                     "events_count": row.events_count,
                     "appropriation": cls["appropriation"] if cls else None,
+                    "subgrupo_key": cls["subgrupo_key"] if cls else None,
+                    "pasiva_por_sobreuso": cls["pasiva_por_sobreuso"] if cls else False,
+                    "sin_veredicto": cls["sin_veredicto"] if cls else False,
+                    # HU-068: el ejercicio del episodio (ADR-049, `meta`), para
+                    # que el docente lo lea por ejercicio y no como «Sesión N».
+                    "ejercicio_id": _ejercicio_id_de(row.meta),
+                    # HU-072: señal para acompañar, no parte del veredicto.
+                    "desanimo": senales_de_desanimo(mensajes_por_episodio.get(row.id, [])),
                     "classified_at": (
                         cls["classified_at"].isoformat().replace("+00:00", "Z")
                         if cls and cls["classified_at"]
                         else None
                     ),
+                }
+            )
+        return out
+
+    async def resumen_de_episodios(
+        self,
+        episode_ids: list[UUID],
+        comision_id: UUID,
+        academic_session: AsyncSession,
+    ) -> list[dict]:
+        """HU-068: quién, qué y cuándo de cada episodio, para la cola de revisión.
+
+        Devuelve, por episodio de `comision_id` y del tenant (un id de otra
+        comisión se ignora aunque se pida, N01): `episode_id`,
+        `student_pseudonym`, `tarea_titulo` (de `tareas_practicas` por
+        `problema_id`), `ejercicio_titulo` (de `ejercicios` por
+        `meta.ejercicio_id`) y `opened_at`.
+
+        Sin joins cross-base: una consulta al CTR y una por tabla de
+        `academic_main`, con su propia sesión (RLS la aplica el caller), como
+        `list_episodes_with_classifications_for_student`. Read-only.
+        """
+        from academic_service.models.operacional import Ejercicio, TareaPractica
+        from ctr_service.models import Episode
+
+        if not episode_ids:
+            return []
+        ep_stmt = (
+            select(
+                Episode.id,
+                Episode.student_pseudonym,
+                Episode.problema_id,
+                Episode.opened_at,
+                Episode.meta,
+            )
+            .where(Episode.id.in_(list(episode_ids)))
+            .where(Episode.comision_id == comision_id)
+            .where(Episode.tenant_id == self.tenant_id)
+        )
+        episodios = (await self.ctr.execute(ep_stmt)).all()
+        if not episodios:
+            return []
+
+        # Se compara como texto (`CAST(id AS VARCHAR)` contra `str(uuid)`):
+        # en Postgres da el mismo resultado que comparar uuid, y además
+        # funciona con tablas que guardan el id como texto con guiones (el
+        # SQLite de los tests). Las dos tablas son chicas (decenas a cientos de
+        # filas por tenant), así que perder el índice de la PK no pesa.
+        tp_ids = sorted({str(row.problema_id) for row in episodios})
+        tp_result = await academic_session.execute(
+            select(cast(TareaPractica.id, String).label("id"), TareaPractica.titulo)
+            .where(cast(TareaPractica.id, String).in_(tp_ids))
+            .where(cast(TareaPractica.tenant_id, String) == str(self.tenant_id))
+        )
+        tp_titulo = {str(row.id): row.titulo for row in tp_result.all()}
+
+        ej_ids: set[str] = set()
+        for row in episodios:
+            ej = _ejercicio_id_de(row.meta)
+            if ej is not None:
+                try:
+                    ej_ids.add(str(UUID(ej)))
+                except ValueError:
+                    continue
+        ej_titulo: dict[str, str] = {}
+        if ej_ids:
+            ej_result = await academic_session.execute(
+                select(cast(Ejercicio.id, String).label("id"), Ejercicio.titulo)
+                .where(cast(Ejercicio.id, String).in_(sorted(ej_ids)))
+                .where(cast(Ejercicio.tenant_id, String) == str(self.tenant_id))
+            )
+            ej_titulo = {str(row.id): row.titulo for row in ej_result.all()}
+
+        out: list[dict] = []
+        for row in episodios:
+            ej = _ejercicio_id_de(row.meta)
+            try:
+                ej_norm = str(UUID(ej)) if ej else None
+            except ValueError:
+                ej_norm = None
+            out.append(
+                {
+                    "episode_id": str(row.id),
+                    "student_pseudonym": str(row.student_pseudonym),
+                    "tarea_titulo": tp_titulo.get(str(row.problema_id)),
+                    "ejercicio_titulo": ej_titulo.get(ej_norm) if ej_norm else None,
+                    "opened_at": row.opened_at.isoformat().replace("+00:00", "Z")
+                    if row.opened_at
+                    else None,
                 }
             )
         return out
@@ -594,6 +733,8 @@ class RealLongitudinalDataSource:
                     ),  # None si sin unidad → "sin_unidad" downstream
                     "classified_at": c.classified_at,
                     "appropriation": c.appropriation,
+                    "subgrupo_key": subgrupo_key_de(c.features),
+                    "pasiva_por_sobreuso": pasiva_por_sobreuso(c.appropriation, c.features),
                 }
             )
 

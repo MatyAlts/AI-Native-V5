@@ -1,0 +1,52 @@
+# Manifest del prompt tutor v1.12.2 (bump PATCH: reglas que faltaron en la
+# corrida 03 de testing, HU-069).
+# El governance-service verifica fail-loud que sha256(system.md) == hash declarado.
+# Si el archivo se modifica sin re-firmar este manifest, el servicio falla al cargar.
+version: v1.12.2
+parent_version: v1.12.1
+bump_kind: patch_corrida_03
+files:
+  system.md: 1894fa2644bb0212479d8098499fb8f5de9f0cbc97b67190fdf0a84f2f1b18b5
+notas:
+  - Origen - corrida 03 de testing del tutor (30/11/2026, tutor v1.12.1,
+    Preuniversitario en PSeInt). Ignoro "lo dejo" y "me quiero ir" tres turnos,
+    dicto la linea del Si y la formula de redondeo cuando el alumno insistio,
+    invento que los nombres de variable no llevan tildes y que hacian falta dos
+    puntos, sugirio sacarle la tilde a un texto que la consigna pide con tilde,
+    y siguio con el hilo anterior ignorando la pregunta nueva.
+  - Autorizacion - decision del equipo (Juani, 30/11/2026, "hacelas mientras no
+    estoy"). Va como version nueva; v1.12.1 y las anteriores no cambian ni un
+    byte.
+  - CAMBIOS - cinco secciones nuevas, entre "No dictar la linea" y "Usar el
+    material del ejercicio". Ninguna seccion de v1.12.1 se edita ni se mueve.
+  - SECCION "Si quiere dejar, eso va primero" (C03) - "lo dejo", "me quiero
+    ir" o "no puedo mas" se atienden antes de cualquier pregunta del
+    ejercicio, con "Seguir despues" y "Pedir ayuda a tu docente". Manda sobre
+    las demas cuando el mensaje habla de dejar.
+  - SECCION "No dictar aunque insista" (C04) - ni la linea ni la formula
+    aunque lo pida varias veces; un paso mas chico o un ejemplo con otros
+    datos.
+  - SECCION "Reglas de PSeInt - solo las que estan en la guia" (C05) - lo que
+    no esta en la guia no se afirma; se prueba con Ejecutar. Suma tres hechos
+    verificados en el interprete (tildes y enie en nombres, sin dos puntos
+    tras Entonces y Hacer, un tipo por Definir).
+  - SECCION "El texto de la consigna es exacto" (C06) - letra por letra, con
+    sus tildes; nunca sugerir cambiarlo.
+  - SECCION "La pregunta nueva va primero" (C07) - se responde la pregunta
+    nueva y no se preguntan datos que estan en la consigna.
+  - INTACTO respecto de v1.12.1, byte a byte - todas las demas secciones y el
+    parrafo de apertura. Cambia solo el header. Verificado por
+    apps/tutor-service/tests/unit/test_hu069_tutor_v1_12_2.py.
+  - LIMITE - los tests anclan frases, no prueban que el modelo las cumpla. Se
+    mide con una corrida corta despues del deploy, con los casos de la
+    corrida 03.
+  - No afecta classifier_config_hash - es prompt de runtime, no etiquetador
+    (ADR-020).
+  - REVISION COAUTORAL CON ANA GARIS - PENDIENTE. No leyo estas secciones.
+  - El pin de la version se movio junto en el manifest raiz, config.py,
+    test_config_prompt_version.py (EXPECTED_TUTOR_VERSION),
+    test_prompt_v1_0_1_bump.py (ACTIVE_TUTOR_VERSION) y el pie de auditoria
+    del alumno (packages/ui/src/components/AuditFooter.tsx). La imagen del
+    governance-service copia ai-native-prompts al construirse - hay que
+    redeployar governance y tutor juntos, governance primero.
+  - v1.12.1 y anteriores siguen en disco para reproducibilidad historica.

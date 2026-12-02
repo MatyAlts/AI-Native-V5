@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup — Corregir todo con IA, lote y aviso al devolver</title>
+<link rel="stylesheet" href="../../../../design-system/tokens.css">
+<script src="../../../../design-system/brand.js"></script>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: var(--font-sans); font-size: var(--text-body); line-height: 1.55; color: var(--color-body); background: var(--color-canvas); }
+  main { max-width: 1080px; margin: 0 auto; padding: 24px 24px 64px; }
+  .pantalla { margin: 0 0 40px; }
+  .pantalla > .rot { font-family: var(--font-mono); font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--color-muted); margin: 0 0 8px; }
+  .pantalla > h2 { font-size: 17px; font-weight: 600; color: var(--color-ink); margin: 0 0 4px; }
+  .pantalla > .nota { font-size: 13px; color: var(--color-muted); margin: 0 0 14px; max-width: 760px; }
+  .marco { border: 1px dashed var(--color-border-strong); border-radius: var(--radius-lg); padding: 18px; background: var(--color-canvas); }
+
+  .card { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-lg); box-shadow: var(--shadow-card); }
+  .cab { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; padding: 14px 16px; }
+  .cab h3 { margin: 0; font-size: 15px; font-weight: 600; color: var(--color-ink); display: flex; align-items: center; gap: 8px; }
+  .cab p { margin: 2px 0 0; font-size: 13px; color: var(--color-muted); }
+  .btn { font: inherit; font-size: 13px; font-weight: 500; border-radius: var(--radius-md); padding: 7px 12px; border: 1px solid transparent; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .btn-primary { background: var(--color-accent-brand); color: #fff; }
+  .btn-sec { background: var(--color-surface); color: var(--color-ink); border-color: var(--color-border); }
+  .btn svg { width: 15px; height: 15px; }
+  .ia-ico { color: var(--color-accent-brand); }
+
+  /* Estado por ejercicio en el resumen */
+  ul.estados { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--color-border-soft); }
+  ul.estados li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: center; padding: 9px 16px; border-bottom: 1px solid var(--color-border-soft); }
+  ul.estados li:last-child { border-bottom: 0; }
+  .ej { min-width: 0; color: var(--color-ink); font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ej .n { font-family: var(--font-mono); font-size: 11px; color: var(--color-muted); margin-right: 6px; }
+  .chip { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 500; padding: 2px 9px; border-radius: 999px; white-space: nowrap; }
+  .c-ok { background: var(--color-success-soft); color: var(--color-success); }
+  .c-run { background: var(--color-accent-brand-soft); color: var(--color-accent-brand-deep); }
+  .c-cola { background: var(--color-surface-alt); color: var(--color-neutral); border: 1px solid var(--color-border-soft); }
+  .c-err { background: var(--color-danger-soft); color: var(--color-danger); }
+  .c-warn { background: var(--color-warning-soft); color: var(--color-warning); }
+  .c-omit { background: var(--color-surface-alt); color: var(--color-muted); }
+  .motivo { grid-column: 1 / -1; font-size: 12px; color: var(--color-muted); }
+  .pie { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 16px; border-top: 1px solid var(--color-border-soft); background: var(--color-surface-alt); border-radius: 0 0 var(--radius-lg) var(--radius-lg); font-size: 13px; }
+  .barra { height: 6px; border-radius: 999px; background: var(--color-surface-alt); overflow: hidden; margin: 0 16px 12px; }
+  .barra > span { display: block; height: 100%; background: var(--color-accent-brand); border-radius: 999px; }
+  .spin { width: 11px; height: 11px; border-radius: 999px; border: 2px solid currentColor; border-right-color: transparent; display: inline-block; }
+
+  .acordeon { margin-top: 12px; }
+  .acordeon .fila { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 11px 16px; border-bottom: 1px solid var(--color-border-soft); font-size: 13.5px; color: var(--color-ink); }
+  .acordeon .fila:last-child { border-bottom: 0; }
+  .acordeon .der { display: flex; align-items: center; gap: 10px; color: var(--color-muted); font-family: var(--font-mono); font-size: 12.5px; }
+
+  /* Modal */
+  .modal-bg { background: color-mix(in oklch, var(--color-ink) 35%, transparent); border-radius: var(--radius-lg); padding: 28px 16px; display: grid; place-items: center; }
+  .modal { width: 100%; max-width: 520px; background: var(--color-surface); border-radius: var(--radius-lg); box-shadow: 0 12px 32px rgba(0,0,0,.18); }
+  .modal h3 { margin: 0; padding: 16px 18px 4px; font-size: 16px; font-weight: 600; color: var(--color-ink); }
+  .modal .cuerpo { padding: 4px 18px 14px; font-size: 13.5px; }
+  .modal .cuerpo p { margin: 6px 0 10px; }
+  .modal ul.estados { border: 1px solid var(--color-border-soft); border-radius: var(--radius-md); }
+  .modal ul.estados li { padding: 8px 12px; }
+  .costo { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; margin-top: 12px; padding: 10px 12px; border-radius: var(--radius-md); background: var(--color-surface-alt); font-size: 13px; }
+  .costo strong { color: var(--color-ink); font-variant-numeric: tabular-nums; text-align: right; }
+  .aviso { display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border-radius: var(--radius-md); font-size: 13px; margin-top: 10px; }
+  .aviso svg { width: 16px; height: 16px; flex-shrink: 0; margin-top: 2px; }
+  .aviso.w { background: var(--color-warning-soft); color: var(--color-body); }
+  .aviso.w svg { color: var(--color-warning); }
+  .aviso.d { background: var(--color-danger-soft); color: var(--color-body); }
+  .aviso.d svg { color: var(--color-danger); }
+  .acciones { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 18px 16px; flex-wrap: wrap; }
+  label.chk { display: flex; align-items: center; gap: 8px; font-size: 13.5px; color: var(--color-ink); padding: 4px 0; }
+
+  /* Lote */
+  .lote { padding: 14px 16px; }
+  .lote-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+  .lote-top .t { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--color-ink); font-size: 14px; }
+  .lote-top .c { font-size: 12px; color: var(--color-muted); }
+  .switch { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--color-ink); }
+  .sw { width: 34px; height: 20px; border-radius: 999px; background: var(--color-accent-brand); position: relative; flex-shrink: 0; }
+  .sw::after { content: ""; position: absolute; top: 2px; right: 2px; width: 16px; height: 16px; border-radius: 999px; background: #fff; }
+  .sw.off { background: var(--color-border-strong); }
+  .sw.off::after { right: auto; left: 2px; }
+  .lote-estado { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; font-size: 12.5px; color: var(--color-muted); }
+
+  .dos { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  @media (max-width: 760px) {
+    main { padding: 16px 12px 48px; }
+    .dos { grid-template-columns: 1fr; }
+    .marco { padding: 10px; }
+    .modal-bg { padding: 16px 8px; }
+    .acciones .btn { flex: 1; justify-content: center; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1 style="font-size:24px;font-weight:600;color:var(--color-ink);margin:0 0 4px">Corregir todo con IA, lote y aviso al devolver</h1>
+  <p style="color:var(--color-muted);margin:0 0 28px">Mockup de los changes <code>corregir-todo-ia</code> y <code>aviso-devolver-aprobada</code>. Datos de ejemplo.</p>
+
+  <!-- 1 -->
+  <section class="pantalla" id="entrega">
+    <p class="rot">Pantalla 1 · Entrega de un alumno</p>
+    <h2>Un botón arriba y el estado de cada ejercicio a la vista</h2>
+    <p class="nota">El resumen de la IA ya existía; ahora muestra cada ejercicio con su estado y se actualiza solo. Los ejercicios de abajo siguen siendo desplegables, pero no hace falta abrirlos para ver cómo va.</p>
+    <div class="marco">
+      <div class="card">
+        <div class="cab">
+          <div>
+            <h3><svg class="ia-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l1.9 4.6L18 9l-4.1 1.4L12 15l-1.9-4.6L6 9l4.1-1.4z"/><path d="M19 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/></svg>Sugerencia de la IA</h3>
+            <p>Ana Pérez · TP-03 Estructuras repetitivas</p>
+          </div>
+          <button class="btn btn-primary" disabled style="opacity:.6"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l1.9 4.6L18 9l-4.1 1.4L12 15l-1.9-4.6L6 9l4.1-1.4z"/></svg>Corrigiendo… 2 de 4</button>
+        </div>
+        <div class="barra"><span style="width:50%"></span></div>
+        <ul class="estados">
+          <li><span class="ej"><span class="n">Ej 1</span>Suma de los primeros N</span><span class="chip c-ok">Listo · 9/10</span></li>
+          <li><span class="ej"><span class="n">Ej 2</span>Tabla de multiplicar</span><span class="chip c-ok">Listo · 6/10</span></li>
+          <li><span class="ej"><span class="n">Ej 3</span>Números primos hasta N</span><span class="chip c-run"><span class="spin"></span>Corrigiendo</span></li>
+          <li><span class="ej"><span class="n">Ej 4</span>Menú con while</span><span class="chip c-cola">En cola</span></li>
+        </ul>
+        <div class="pie"><span>La nota sugerida aparece cuando terminen todos los ejercicios.</span><span style="color:var(--color-muted)">Te quedan 86 correcciones hoy</span></div>
+      </div>
+
+      <div class="card acordeon">
+        <div class="fila"><span>Ejercicio 1 · Suma de los primeros N</span><span class="der"><span class="chip c-ok">IA 9/10</span>— /30 ▾</span></div>
+        <div class="fila"><span>Ejercicio 2 · Tabla de multiplicar</span><span class="der"><span class="chip c-ok">IA 6/10</span>— /20 ▾</span></div>
+        <div class="fila"><span>Ejercicio 3 · Números primos hasta N</span><span class="der"><span class="chip c-run">IA…</span>— /30 ▾</span></div>
+        <div class="fila"><span>Ejercicio 4 · Menú con while</span><span class="der"><span class="chip c-cola">en cola</span>— /20 ▾</span></div>
+      </div>
+
+      <p style="font-size:12.5px;color:var(--color-muted);margin:14px 2px 6px">Antes de apretar, la misma tarjeta muestra:</p>
+      <div class="card">
+        <div class="cab">
+          <div>
+            <h3><svg class="ia-ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l1.9 4.6L18 9l-4.1 1.4L12 15l-1.9-4.6L6 9l4.1-1.4z"/></svg>Sugerencia de la IA</h3>
+            <p>Todavía no corregiste esta entrega con IA. La nota la ponés vos.</p>
+          </div>
+          <button class="btn btn-primary"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l1.9 4.6L18 9l-4.1 1.4L12 15l-1.9-4.6L6 9l4.1-1.4z"/></svg>Corregir todo con IA</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 2 -->
+  <section class="pantalla" id="vista-previa">
+    <p class="rot">Pantalla 2 · Vista previa antes de gastar</p>
+    <h2>Una sola confirmación, con el costo a la vista</h2>
+    <p class="nota">Se arma con la vista previa de cada ejercicio, que no gasta. Los ya corregidos con el mismo código no se pagan. Si la cuota no alcanza, el botón dice "Corregir los primeros K" (variante de la derecha).</p>
+    <div class="dos">
+      <div class="modal-bg">
+        <div class="modal" role="dialog" aria-label="Corregir todo con IA">
+          <h3>Corregir todo con IA</h3>
+          <div class="cuerpo">
+            <p>Ana Pérez · TP-03. Cada ejercicio se corrige contra su propia rúbrica.</p>
+            <ul class="estados">
+              <li><span class="ej"><span class="n">Ej 1</span>Suma de los primeros N</span><span class="chip c-omit">Ya corregido · se omite</span></li>
+              <li><span class="ej"><span class="n">Ej 2</span>Tabla de multiplicar</span><span class="chip c-run">Se corrige</span></li>
+              <li><span class="ej"><span class="n">Ej 3</span>Números primos hasta N</span><span class="chip c-err">No se puede</span><span class="motivo">El alumno no entregó código en este ejercicio.</span></li>
+              <li><span class="ej"><span class="n">Ej 4</span>Menú con while</span><span class="chip c-run">Se corrige</span></li>
+            </ul>
+            <div class="costo"><span>Correcciones que se gastan</span><strong>2</strong><span>Te quedan hoy</span><strong>88 de 100</strong></div>
+          </div>
+          <div class="acciones"><button class="btn btn-sec">Cancelar</button><button class="btn btn-primary">Corregir 2 ejercicios</button></div>
+        </div>
+      </div>
+      <div class="modal-bg">
+        <div class="modal" role="dialog" aria-label="Corregir todo con IA, cuota corta">
+          <h3>Corregir todo con IA</h3>
+          <div class="cuerpo">
+            <p>Juan Ruiz · TP-04. Cada ejercicio se corrige contra su propia rúbrica.</p>
+            <ul class="estados">
+              <li><span class="ej"><span class="n">Ej 1</span>Factorial</span><span class="chip c-run">Se corrige</span></li>
+              <li><span class="ej"><span class="n">Ej 2</span>Fibonacci</span><span class="chip c-run">Se corrige</span></li>
+              <li><span class="ej"><span class="n">Ej 3</span>Potencia</span><span class="chip c-cola">No alcanza la cuota</span></li>
+            </ul>
+            <div class="costo"><span>Correcciones que se gastan</span><strong>2 de 3</strong><span>Te quedan hoy</span><strong>2 de 100</strong></div>
+            <div class="aviso w"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg><span>Tu cuota alcanza para 2 de los 3 ejercicios. El 3 queda sin corregir; se libera a medida que pasan las 24 horas.</span></div>
+          </div>
+          <div class="acciones"><button class="btn btn-sec">Cancelar</button><button class="btn btn-primary">Corregir los primeros 2</button></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3 -->
+  <section class="pantalla" id="lote">
+    <p class="rot">Pantalla 3 · Corregir en lote</p>
+    <h2>La IA va una entrega por delante</h2>
+    <p class="nota">El interruptor arranca apagado. Al prenderlo se ve el costo de toda la cola (izquierda). Prendido, la IA corrige la entrega en pantalla y, cuando terminó de mandarla, la siguiente mientras revisás. Nunca lanza la cola entera.</p>
+    <div class="dos">
+      <div class="modal-bg">
+        <div class="modal" role="dialog" aria-label="Corregir con IA cada entrega">
+          <h3>Corregir con IA cada entrega</h3>
+          <div class="cuerpo">
+            <p>La IA va a corregir cada entrega de la cola cuando llegues a ella, y la siguiente mientras revisás. No escribe ninguna nota: la ponés vos.</p>
+            <div class="costo"><span>Entregas en la cola</span><strong>7</strong><span>Ejercicios a corregir (como máximo)</span><strong>26</strong><span>Te quedan hoy</span><strong>86 de 100</strong></div>
+            <p style="font-size:12.5px;color:var(--color-muted);margin:10px 0 0">Los ejercicios ya corregidos con el mismo código no se vuelven a pagar.</p>
+          </div>
+          <div class="acciones"><button class="btn btn-sec">Cancelar</button><button class="btn btn-primary">Prender</button></div>
+        </div>
+      </div>
+      <div>
+        <div class="card lote">
+          <div class="lote-top">
+            <span class="t"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="color:var(--color-accent-brand)"><path d="m12 2 9 5-9 5-9-5z"/><path d="m3 12 9 5 9-5"/><path d="m3 17 9 5 9-5"/></svg>Corrección en lote</span>
+            <span class="c">Entrega <b style="color:var(--color-ink)">2</b> de <b style="color:var(--color-ink)">7</b> · 1 calificada</span>
+          </div>
+          <div class="barra" style="margin:0 0 10px"><span style="width:14%"></span></div>
+          <span class="switch"><span class="sw"></span>Corregir con IA cada entrega</span>
+          <div class="lote-estado"><span class="chip c-ok">Esta entrega: lista</span><span class="chip c-run"><span class="spin"></span>Siguiente: corrigiendo 2 de 4</span></div>
+        </div>
+        <p style="font-size:12.5px;color:var(--color-muted);margin:14px 2px 6px">Si se termina la cuota en medio del lote:</p>
+        <div class="card lote">
+          <div class="lote-top">
+            <span class="t">Corrección en lote</span>
+            <span class="c">Entrega 5 de 7</span>
+          </div>
+          <span class="switch"><span class="sw off"></span>Corregir con IA cada entrega</span>
+          <div class="aviso d"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M15 9l-6 6M9 9l6 6"/></svg><span>Se terminó tu cuota de correcciones de hoy. Apagamos la corrección automática; lo que ya estaba corrigiéndose sigue. Podés seguir calificando a mano.</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 4 -->
+  <section class="pantalla" id="devolver">
+    <p class="rot">Pantalla 4 · Pedir corrección de un trabajo aprobado (change aviso-devolver-aprobada)</p>
+    <h2>Avisa, pero deja devolver igual</h2>
+    <p class="nota">Aprobado es nota 6 o más. Con un 5,5 o sin nota, el modal queda como hoy (derecha) y el botón dice "Confirmar".</p>
+    <div class="dos">
+      <div class="modal-bg">
+        <div class="modal" role="dialog" aria-label="Pedir corrección, aprobado">
+          <h3>Pedir corrección</h3>
+          <div class="cuerpo">
+            <div class="aviso w" style="margin-top:4px"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg><span><b>Este trabajo está aprobado (nota 8).</b> Pedir corrección lo vuelve a dejar pendiente para el alumno.</span></div>
+            <p>Elegí qué ejercicios tiene que rehacer el alumno. Los demás quedan como están, con el código que entregó.</p>
+            <label class="chk"><input type="checkbox"> Ejercicio 1: Suma de los primeros N</label>
+            <label class="chk"><input type="checkbox" checked> Ejercicio 2: Tabla de multiplicar</label>
+            <label class="chk"><input type="checkbox"> Ejercicio 3: Números primos hasta N</label>
+          </div>
+          <div class="acciones"><button class="btn btn-sec">Cancelar</button><button class="btn btn-primary">Pedir corrección igual</button></div>
+        </div>
+      </div>
+      <div class="modal-bg">
+        <div class="modal" role="dialog" aria-label="Pedir corrección, desaprobado">
+          <h3>Pedir corrección</h3>
+          <div class="cuerpo">
+            <p>Elegí qué ejercicios tiene que rehacer el alumno. Los demás quedan como están, con el código que entregó.</p>
+            <label class="chk"><input type="checkbox"> Ejercicio 1: Suma de los primeros N</label>
+            <label class="chk"><input type="checkbox" checked> Ejercicio 2: Tabla de multiplicar</label>
+            <label class="chk"><input type="checkbox"> Ejercicio 3: Números primos hasta N</label>
+          </div>
+          <div class="acciones"><button class="btn btn-sec">Cancelar</button><button class="btn btn-primary">Confirmar</button></div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+</body>
+</html>

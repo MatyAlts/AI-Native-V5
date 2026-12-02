@@ -1,6 +1,7 @@
 /**
- * La tarjeta de la comision avisa cuantos pedidos de ayuda pendientes hay
- * (change alumno-pide-ayuda-al-docente). Sin pendientes no muestra nada.
+ * La tarjeta de la comision avisa cuantos errores de la plataforma sin
+ * responder hay (change alumno-pide-ayuda-al-docente; nombre de HU-076). Sin
+ * pendientes no muestra nada.
  */
 import { screen } from "@testing-library/react"
 import { describe, expect, test } from "vitest"
@@ -17,8 +18,8 @@ const comision = {
 
 const kpisBase = { alumnos: 5, episodiosSemana: 3, alertas: 0, adversosSemana: 0 }
 
-describe("ComisionDelDocenteCard: pedidos de ayuda", () => {
-  test("con 2 pendientes muestra 2 pedidos de ayuda con link a la vista", async () => {
+describe("ComisionDelDocenteCard: errores de la plataforma", () => {
+  test("con 2 pendientes muestra 2 errores de la plataforma con link a la vista", async () => {
     renderWithRouter(
       <ComisionDelDocenteCard
         comision={comision}
@@ -26,7 +27,9 @@ describe("ComisionDelDocenteCard: pedidos de ayuda", () => {
         kpis={{ ...kpisBase, pedidosAyudaPendientes: 2 }}
       />,
     )
-    const link = await screen.findByRole("link", { name: /2 pedidos de ayuda/i })
+    const link = await screen.findByRole("link", {
+      name: /2 errores de la plataforma sin responder/i,
+    })
     expect(link.getAttribute("href")).toContain("/pedidos-ayuda")
     expect(link.getAttribute("href")).toContain(`comisionId=${comision.id}`)
   })
@@ -39,7 +42,9 @@ describe("ComisionDelDocenteCard: pedidos de ayuda", () => {
         kpis={{ ...kpisBase, pedidosAyudaPendientes: 1 }}
       />,
     )
-    expect(await screen.findByRole("link", { name: /1 pedido de ayuda/i })).toBeTruthy()
+    expect(
+      await screen.findByRole("link", { name: /^1 error de la plataforma sin responder/i }),
+    ).toBeTruthy()
   })
 
   test.each([0, null, undefined])("con %s no muestra nada", async (n) => {
@@ -51,6 +56,7 @@ describe("ComisionDelDocenteCard: pedidos de ayuda", () => {
       />,
     )
     await screen.findByTestId("comision-card")
-    expect(screen.queryByText(/pedido.* de ayuda/i)).toBeNull()
+    expect(screen.queryByTestId("comision-card-pedidos-ayuda")).toBeNull()
+    expect(screen.queryByText(/errores? de la plataforma/i)).toBeNull()
   })
 })

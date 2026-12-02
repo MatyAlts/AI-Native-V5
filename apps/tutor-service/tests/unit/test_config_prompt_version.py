@@ -38,7 +38,10 @@ from tutor_service.config import Settings
 # El cuarto se descubrio en CI durante el bump a v1.4.0: correr solo la suite
 # del tutor-service da verde y el de governance queda rojo. Si bumpeas, corre
 # `uv run pytest apps -q` y no el servicio suelto.
-EXPECTED_TUTOR_VERSION = "v1.10.0"
+# HU-064 (2026-11-30): se mueve a v1.12.1 junto con config.py.
+# HU-069 (2026-11-30): se mueve a v1.12.2 junto con config.py.
+# HU-074 (2026-12-01): se mueve a v1.13.0 junto con config.py.
+EXPECTED_TUTOR_VERSION = "v1.13.0"
 
 
 def _repo_root() -> Path:
@@ -148,6 +151,17 @@ def test_prompt_activo_no_ejemplifica_en_un_unico_lenguaje() -> None:
         / "system.md"
     )
     cuerpo = system_md.read_text(encoding="utf-8").split("<!--")[0]
+    # HU-064 (2026-11-30): la seccion "Codigo de otro lenguaje dentro del
+    # ejercicio" de v1.12.1 nombra Python a proposito, como el lenguaje AJENO
+    # que el alumno mezcla ("Eso es de Python"); su aceptacion lo exige
+    # (test_hu064_tutor_v1_12_1.py C04). No es un ejemplo del metodo atado a un
+    # lenguaje, asi que se excluye solo esa seccion; el resto sigue sin Python.
+    cuerpo = re.sub(
+        r"\n## Codigo de otro lenguaje dentro del ejercicio\n.*?(?=\n## )",
+        "\n",
+        cuerpo,
+        flags=re.S,
+    )
     assert "Python" not in cuerpo and "python" not in cuerpo, (
         "el cuerpo del prompt activo menciona Python. Los ejemplos deben valer "
         "para cualquier lenguaje del ejercicio."

@@ -1,5 +1,5 @@
 /**
- * Vista "Pedidos de ayuda" del docente (change alumno-pide-ayuda-al-docente).
+ * Vista "Errores de la plataforma" del docente (change alumno-pide-ayuda-al-docente, HU-076).
  *
  * El docente ve lo que los alumnos de SU comision le pidieron, con el dato
  * adjunto (TP, ejercicio, episodio, hora). MVP: no hay respuesta escrita, solo
@@ -136,10 +136,10 @@ describe("PedidosAyudaView", () => {
     expect(screen.queryByRole("button", { name: /Marcar resuelto/i })).toBeNull()
   })
 
-  test("sin pedidos pendientes muestra un vacio honesto", async () => {
+  test("sin errores pendientes muestra un vacio honesto", async () => {
     stub({ pendientes: [], resueltos: [] })
     renderWithRouter(<PedidosAyudaView comisionId={COMISION_ID} getToken={getToken} />)
-    expect(await screen.findByText(/No hay pedidos pendientes/i)).toBeTruthy()
+    expect(await screen.findByText(/No hay errores sin responder/i)).toBeTruthy()
   })
 
   test("si el servidor rechaza (404), lo dice en vez de quedar en blanco", async () => {

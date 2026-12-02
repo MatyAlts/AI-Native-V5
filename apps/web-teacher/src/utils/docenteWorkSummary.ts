@@ -62,7 +62,7 @@ export function computeDocenteWorkSummary(
     totalEpisodiosCerrados > episodiosAnalizables || totalTrabajosDistintos > gruposConTendencia
 
   const caption = hayDiscrepancia
-    ? `Este resumen cuenta solo los trabajos agrupados por unidad con tendencia calculable. En total el alumno tiene ${totalTrabajosDistintos} trabajo${totalTrabajosDistintos !== 1 ? "s" : ""} practico${totalTrabajosDistintos !== 1 ? "s" : ""} (${totalEpisodiosCerrados} sesion${totalEpisodiosCerrados !== 1 ? "es" : ""}) — ver el detalle abajo.`
+    ? `Este resumen cuenta solo los trabajos agrupados por unidad con tendencia calculable. En total el alumno tiene ${totalTrabajosDistintos} trabajo${totalTrabajosDistintos !== 1 ? "s" : ""} práctico${totalTrabajosDistintos !== 1 ? "s" : ""} (${totalEpisodiosCerrados} ${totalEpisodiosCerrados !== 1 ? "sesiones" : "sesión"}): mirá el detalle abajo.`
     : null
 
   return {

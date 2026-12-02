@@ -71,7 +71,11 @@ const calificacion = {
 
 const getToken = () => Promise.resolve("dev-token")
 
-function stubFetch(estado: string, marcas: Record<number, boolean> = {}) {
+function stubFetch(
+  estado: string,
+  marcas: Record<number, boolean> = {},
+  nota: number | null = calificacion.nota_final,
+) {
   const calls: { method: string; url: string; body: string | null }[] = []
   const json = (status: number, body: unknown) =>
     Promise.resolve({
@@ -91,7 +95,8 @@ function stubFetch(estado: string, marcas: Record<number, boolean> = {}) {
       if (u.includes("/api/v1/tareas-practicas/")) return json(200, tarea)
       if (u.endsWith("/return")) return json(200, entrega("returned", { 2: true, 4: true }))
       if (u.endsWith("/calificacion")) {
-        return estado === "submitted" ? json(404, { detail: "no hay" }) : json(200, calificacion)
+        if (estado === "submitted" || nota === null) return json(404, { detail: "no hay" })
+        return json(200, { ...calificacion, nota_final: nota })
       }
       if (u.includes(`/api/v1/entregas/${ENTREGA_ID}`)) return json(200, entrega(estado, marcas))
       return json(200, { data: [entrega(estado, marcas)], meta: { cursor_next: null } })
@@ -102,6 +107,10 @@ function stubFetch(estado: string, marcas: Record<number, boolean> = {}) {
 
 async function abrir() {
   renderWithRouter(<CorreccionesView comisionId={COMISION_ID} getToken={getToken} />)
+  // Las entregas `graded` viven en "Corregido", que arranca cerrada
+  // (change correcciones-lista-secciones). Abrirla no cambia nada para las
+  // `submitted`: cada seccion muestra solo su estado.
+  fireEvent.click(await screen.findByTestId("resumen-corregidos"))
   await waitFor(() => expect(screen.getByTestId("entrega-drill-btn")).toBeDefined())
   fireEvent.click(screen.getByTestId("entrega-drill-btn"))
 }
@@ -184,5 +193,100 @@ describe("Pedir correccion", () => {
     await abrir()
     const pedidos = await screen.findByTestId("pedidos-correccion")
     expect(pedidos.textContent?.toLowerCase()).toContain("todos")
+  })
+})
+
+// Change aviso-devolver-aprobada: con nota >= 6 se avisa, pero se puede devolver.
+describe("Aviso al pedir correccion de un trabajo aprobado", () => {
+  async function abrirModal(nota: number | null) {
+    const calls = stubFetch("graded", {}, nota)
+    await abrir()
+    await waitFor(() => expect(screen.getByTestId("devolver-btn")).toBeDefined())
+    if (nota !== null) {
+      // Espera a que la calificacion este cargada: el aviso depende de ella.
+      await waitFor(() =>
+        expect((document.getElementById("nota-final") as HTMLInputElement | null)?.value).toBe(
+          String(nota),
+        ),
+      )
+    }
+    fireEvent.click(screen.getByTestId("devolver-btn"))
+    return { calls, modal: await screen.findByTestId("pedir-correccion-modal") }
+  }
+
+  it("con nota 8 avisa y el boton dice 'Pedir corrección igual'", async () => {
+    const { modal } = await abrirModal(8)
+    expect(within(modal).getByTestId("pedir-correccion-aviso-aprobada").textContent).toContain(
+      "Este trabajo está aprobado (nota 8)",
+    )
+    expect(within(modal).getByTestId("pedir-correccion-confirmar-btn").textContent).toBe(
+      "Pedir corrección igual",
+    )
+  })
+
+  it("el 6 aprueba", async () => {
+    const { modal } = await abrirModal(6)
+    expect(within(modal).getByTestId("pedir-correccion-aviso-aprobada")).toBeDefined()
+  })
+
+  it("con 5,5 no avisa y el boton dice 'Confirmar'", async () => {
+    const { modal } = await abrirModal(5.5)
+    expect(within(modal).queryByTestId("pedir-correccion-aviso-aprobada")).toBeNull()
+    expect(within(modal).getByTestId("pedir-correccion-confirmar-btn").textContent).toBe(
+      "Confirmar",
+    )
+    // El modal sigue completo: el texto de siempre esta.
+    expect(modal.textContent).toContain("Elegí qué ejercicios tiene que rehacer")
+  })
+
+  it("sin nota no avisa", async () => {
+    const { modal } = await abrirModal(null)
+    expect(within(modal).queryByTestId("pedir-correccion-aviso-aprobada")).toBeNull()
+    expect(modal.textContent).toContain("Elegí qué ejercicios tiene que rehacer")
+  })
+
+  it("si la calificacion no se pudo leer, avisa igual con la nota del listado", async () => {
+    // El listado ya trae la nota vigente (`nota_final`). Si el GET de la
+    // calificacion falla, el boton "Pedir corrección" sigue visible: el aviso
+    // no puede depender solo de esa lectura.
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string | URL | Request) => {
+        const u = typeof url === "string" ? url : url.toString()
+        const json = (status: number, body: unknown) =>
+          Promise.resolve({
+            ok: status >= 200 && status < 300,
+            status,
+            json: () => Promise.resolve(body),
+            text: () => Promise.resolve(JSON.stringify(body)),
+          } as Response)
+        const conNota = { ...entrega("graded"), nota_final: 8 }
+        if (u.includes("/correccion-ia")) return json(200, { correcciones: [] })
+        if (u.includes("/ejercicios")) return json(200, [])
+        if (u.includes("/api/v1/tareas-practicas/")) return json(200, tarea)
+        if (u.endsWith("/calificacion")) return json(500, { detail: "caido" })
+        if (u.includes(`/api/v1/entregas/${ENTREGA_ID}`)) return json(200, conNota)
+        return json(200, { data: [conNota], meta: { cursor_next: null } })
+      }),
+    )
+    await abrir()
+    await waitFor(() => expect(screen.getByTestId("devolver-btn")).toBeDefined())
+    fireEvent.click(screen.getByTestId("devolver-btn"))
+    const modal = await screen.findByTestId("pedir-correccion-modal")
+    expect(within(modal).getByTestId("pedir-correccion-aviso-aprobada").textContent).toContain(
+      "Este trabajo está aprobado (nota 8)",
+    )
+    expect(within(modal).getByTestId("pedir-correccion-confirmar-btn").textContent).toBe(
+      "Pedir corrección igual",
+    )
+  })
+
+  it("con el aviso se puede devolver igual", async () => {
+    const { calls, modal } = await abrirModal(9)
+    fireEvent.click(within(modal).getByTestId("pedir-correccion-ej-1"))
+    fireEvent.click(within(modal).getByTestId("pedir-correccion-confirmar-btn"))
+    await waitFor(() => expect(calls.some((c) => c.url.endsWith("/return"))).toBe(true))
+    const post = calls.find((c) => c.url.endsWith("/return"))
+    expect(JSON.parse(post?.body ?? "null")).toEqual({ ordenes: [1] })
   })
 })

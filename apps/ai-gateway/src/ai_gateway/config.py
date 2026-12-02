@@ -60,6 +60,14 @@ class Settings(BaseSettings):
     openrouter_api_key: str = ""
     openrouter_referer: str = "https://active-ia.com"
     openrouter_title: str = "AI-Native"
+    # Preferencias de proveedor de OpenRouter por modelo (HU-077). JSON objeto
+    # `{modelo_namespaced: {preferencias "provider" de OpenRouter}}`, por ejemplo
+    # `{"deepseek/deepseek-v4.1-flash-1017": {"order": ["deepinfra"], "allow_fallbacks": false}}`.
+    # Las preferencias (order, only, allow_fallbacks, quantizations, data_collection,
+    # etc.) se pasan tal cual en `extra_body["provider"]`. Se lee en cada pedido:
+    # vacia, modelo ausente o JSON invalido = el pedido sale sin preferencias (y
+    # un JSON invalido deja un log de error, no tira el pedido).
+    openrouter_provider_prefs: str = ""
 
     # ── BYOK (Sec 5+7 epic ai-native-completion / ADR-038-039) ──────────
     # Master key (32 bytes base64) para encriptacion AES-GCM at-rest de las

@@ -54,6 +54,11 @@ export interface TrajectoryPoint {
   episode_id: string
   classified_at: string
   appropriation: AppropriationLabel
+  // `features.subgrupo.key` (aditivo, informativo; ausente en backends viejos).
+  subgrupo_key?: string | null
+  // HU-007: lo calcula el backend (`platform_ops.pasiva_por_sobreuso`); la UI no
+  // recalcula la regla. Ausente en backends viejos = false (delegacion).
+  pasiva_por_sobreuso?: boolean
 }
 
 export interface StudentTrajectory {
@@ -116,7 +121,7 @@ export interface ExportJobStatus {
 
 export type TokenGetter = () => Promise<string | null>
 
-async function authHeaders(getToken?: TokenGetter): Promise<Record<string, string>> {
+export async function authHeaders(getToken?: TokenGetter): Promise<Record<string, string>> {
   const headers: Record<string, string> = { "Content-Type": "application/json" }
   if (getToken) {
     const token = await getToken()
@@ -125,7 +130,7 @@ async function authHeaders(getToken?: TokenGetter): Promise<Record<string, strin
   return headers
 }
 
-async function throwIfNotOk(r: Response): Promise<void> {
+export async function throwIfNotOk(r: Response): Promise<void> {
   if (r.ok) return
   const raw = await r.text()
   let detail: unknown = raw
@@ -348,112 +353,6 @@ export async function downloadExport(jobId: string, getToken?: TokenGetter): Pro
   if (r.status === 425) throw new Error("Job aún no terminado")
   await throwIfNotOk(r)
   return r.json()
-}
-
-// ── Materiales (RAG) ──────────────────────────────────────────────────
-
-export type MaterialTipo = "pdf" | "markdown" | "code_archive" | "video" | "text"
-export type MaterialEstado =
-  | "uploaded"
-  | "extracting"
-  | "chunking"
-  | "embedding"
-  | "indexed"
-  | "failed"
-
-export interface Material {
-  id: string
-  tenant_id: string
-  materia_id: string | null
-  comision_id: string | null // Deprecated: usar materia_id
-  tipo: MaterialTipo
-  nombre: string
-  tamano_bytes: number
-  storage_path: string
-  estado: MaterialEstado
-  chunks_count: number | null
-  error_message: string | null
-  indexed_at: string | null
-  uploaded_by: string
-  created_at: string
-  meta?: Record<string, unknown>
-}
-
-export interface MaterialListResponse {
-  data: Material[]
-  meta: { cursor_next: string | null }
-}
-
-/**
- * Subida multipart al api-gateway. No usa el flujo de `authHeaders()` con
- * Content-Type JSON — para multipart hay que dejar que el browser arme el
- * boundary solo. El proxy de Vite sigue inyectando los X-* en dev.
- */
-async function multipartUpload<T>(
-  path: string,
-  fields: Record<string, string | Blob>,
-  getToken?: TokenGetter,
-): Promise<T> {
-  const headers = new Headers()
-  if (getToken) {
-    const token = await getToken()
-    if (token) headers.set("Authorization", `Bearer ${token}`)
-  }
-
-  const body = new FormData()
-  for (const [key, val] of Object.entries(fields)) {
-    body.append(key, val)
-  }
-
-  const r = await fetch(path, { method: "POST", headers, body })
-  await throwIfNotOk(r)
-  if (r.status === 204) return undefined as T
-  return r.json()
-}
-
-export async function listMateriales(
-  params: { materia_id: string; cursor?: string; limit?: number },
-  getToken?: TokenGetter,
-): Promise<MaterialListResponse> {
-  const qs = new URLSearchParams({ materia_id: params.materia_id })
-  if (params.cursor) qs.set("cursor", params.cursor)
-  if (params.limit) qs.set("limit", String(params.limit))
-  const r = await fetch(`/api/v1/materiales?${qs.toString()}`, {
-    headers: await authHeaders(getToken),
-  })
-  await throwIfNotOk(r)
-  return r.json()
-}
-
-export async function getMaterial(id: string, getToken?: TokenGetter): Promise<Material> {
-  const r = await fetch(`/api/v1/materiales/${id}`, {
-    headers: await authHeaders(getToken),
-  })
-  await throwIfNotOk(r)
-  return r.json()
-}
-
-export async function uploadMaterial(
-  materiaId: string,
-  file: File,
-  getToken?: TokenGetter,
-): Promise<Material> {
-  return multipartUpload<Material>("/api/v1/materiales", { materia_id: materiaId, file }, getToken)
-}
-
-export async function deleteMaterial(id: string, getToken?: TokenGetter): Promise<void> {
-  const r = await fetch(`/api/v1/materiales/${id}`, {
-    method: "DELETE",
-    headers: await authHeaders(getToken),
-  })
-  await throwIfNotOk(r)
-}
-
-export const materialesApi = {
-  list: listMateriales,
-  get: getMaterial,
-  upload: uploadMaterial,
-  delete: deleteMaterial,
 }
 
 // ── Tareas Prácticas (TPs) ────────────────────────────────────────────
@@ -1178,6 +1077,10 @@ export interface Unidad {
   nombre: string
   orden: number
   descripcion: string | null
+  /** HU-033: introduccion del campus en HTML (se muestra en `HtmlAislado`). */
+  introduccion_html?: string | null
+  /** HU-033: fecha sin hora ("2027-03-09"); null = abierta. No pasarla por `new Date`. */
+  fecha_apertura?: string | null
   created_by: string
   created_at: string
   updated_at: string
@@ -1194,6 +1097,8 @@ export interface UnidadUpdate {
   nombre?: string
   descripcion?: string | null
   orden?: number
+  introduccion_html?: string | null
+  fecha_apertura?: string | null
 }
 
 export interface UnidadReorderItem {
@@ -1284,6 +1189,96 @@ export const unidadesApi = {
   assignTP: assignTPToUnidad,
 }
 
+// ── Campus del curso (HU-033) ─────────────────────────────────────────
+
+export interface Bienvenida {
+  html: string | null
+}
+
+export async function getBienvenida(
+  comisionId: string,
+  getToken?: TokenGetter,
+): Promise<Bienvenida> {
+  const r = await fetch(`/api/v1/comisiones/${comisionId}/bienvenida`, {
+    headers: await authHeaders(getToken),
+  })
+  await throwIfNotOk(r)
+  return r.json()
+}
+
+export async function putBienvenida(
+  comisionId: string,
+  html: string | null,
+  getToken?: TokenGetter,
+): Promise<Bienvenida> {
+  const r = await fetch(`/api/v1/comisiones/${comisionId}/bienvenida`, {
+    method: "PUT",
+    headers: await authHeaders(getToken),
+    body: JSON.stringify({ html }),
+  })
+  await throwIfNotOk(r)
+  return r.json()
+}
+
+// ── Plantillas de campus (HU-036) ─────────────────────────────────────
+
+export interface PlantillaCampus {
+  id: string
+  nombre: string
+  materia_id: string
+  created_at: string
+}
+
+export interface AplicacionPlantilla {
+  unidades_creadas: number
+  unidades_omitidas: string[]
+  tps_creados: number
+  bienvenida_aplicada: boolean
+  /** Codigos de TP que no se crearon porque ya existian en la comision. */
+  tps_omitidos?: string[]
+}
+
+/** Plantillas de la materia de la comision (requiere ser staff de ella). */
+export async function listPlantillasCampus(
+  comisionId: string,
+  getToken?: TokenGetter,
+): Promise<PlantillaCampus[]> {
+  return fetchList<PlantillaCampus>(
+    `/api/v1/plantillas-campus?comision_id=${encodeURIComponent(comisionId)}`,
+    getToken,
+  )
+}
+
+/** Guarda el campus de la comision como plantilla de su materia. */
+export async function guardarPlantillaCampus(
+  comisionId: string,
+  nombre: string,
+  getToken?: TokenGetter,
+): Promise<PlantillaCampus> {
+  const r = await fetch("/api/v1/plantillas-campus", {
+    method: "POST",
+    headers: await authHeaders(getToken),
+    body: JSON.stringify({ comision_id: comisionId, nombre }),
+  })
+  await throwIfNotOk(r)
+  return r.json()
+}
+
+/** Aplica la plantilla a la comision: no pisa lo existente, TPs en borrador. */
+export async function aplicarPlantillaCampus(
+  plantillaId: string,
+  comisionId: string,
+  getToken?: TokenGetter,
+): Promise<AplicacionPlantilla> {
+  const r = await fetch(`/api/v1/plantillas-campus/${plantillaId}/aplicar`, {
+    method: "POST",
+    headers: await authHeaders(getToken),
+    body: JSON.stringify({ comision_id: comisionId }),
+  })
+  await throwIfNotOk(r)
+  return r.json()
+}
+
 // ── ADR-020: Distribución N1-N4 por episodio ─────────────────────────
 
 export type NLevel = "N1" | "N2" | "N3" | "N4" | "meta"
@@ -1294,6 +1289,12 @@ export interface NLevelDistribution {
   distribution_seconds: Record<NLevel, number>
   distribution_ratio: Record<NLevel, number>
   total_events_per_level: Record<NLevel, number>
+  /**
+   * HU-072: frases del alumno que expresan desanimo o ganas de abandonar, tal
+   * cual las escribio (`platform_ops.senales_de_desanimo`). Senal para
+   * acompanar, no parte del veredicto. Ausente = sin citas.
+   */
+  desanimo?: string[]
 }
 
 export async function getEpisodeNLevelDistribution(
@@ -1349,6 +1350,34 @@ export interface RegimenLLMRaw {
   confianza: number
   justificacion_global: string
 }
+// Jueces v2 (HU-001, codebook MTAC v1) y v3 (HU-005, codebook MTAC v2):
+// OTRA forma de `raw`, normalizada en el backend por
+// `regimen_llm.py::normalizar_regimen_llm_persistido` segun `juez_version`.
+// Cada dimension trae `valor`, `localizador` y la `cita` textual del alumno;
+// la autonomia (D4) tiene cuatro valores propios. El v3 suma la marca de
+// frontera. La vista no lee estas formas directo: pasa por
+// `utils/lecturaJuez.ts`, que unifica v1/v2/v3 en lo que se dibuja.
+export interface RegimenLLMDimensionMTAC<V extends string> {
+  valor: V
+  localizador: string
+  cita: string
+}
+export type RegimenMTAC = "REFLEXIVA" | "SUPERFICIAL" | "PASIVA" | "EVIDENCIA_INSUFICIENTE"
+export interface RegimenLLMRawMTAC {
+  d1_verbalizacion: RegimenLLMDimensionMTAC<"presente" | "ausente" | "no_evaluable">
+  d2_verificacion: RegimenLLMDimensionMTAC<"presente" | "ausente" | "no_evaluable">
+  d3_justificacion: RegimenLLMDimensionMTAC<"presente" | "ausente" | "no_evaluable">
+  d4_autonomia: RegimenLLMDimensionMTAC<
+    "interlocutor" | "oraculo" | "transferencia" | "no_evaluable"
+  >
+  regimen: RegimenMTAC
+  confianza: number
+  justificacion_global: string
+  // Solo v3.
+  es_frontera?: boolean
+  frontera_entre?: RegimenMTAC[]
+}
+
 export interface RegimenLLM {
   estado:
     | "ok"
@@ -1356,12 +1385,18 @@ export interface RegimenLLM {
     | "baja_confianza"
     | "error_parseo"
     | "abstencion_traza_insuficiente"
-  regimen: "REFLEXIVA" | "SUPERFICIAL" | null
+    // Solo jueces v2/v3 (`juez_v2.py`).
+    | "derivado_evidencia_insuficiente"
+    | "salida_invalida"
+    | "proveedor_no_disponible"
+  regimen: RegimenMTAC | null
   confianza: number | null
-  raw: RegimenLLMRaw | null
+  raw: RegimenLLMRaw | RegimenLLMRawMTAC | null
   razon: string
   model_used: string
   prompt_version: string
+  // Ausente en los veredictos del juez v1.
+  juez_version?: "v2" | "v3"
 }
 
 export interface EpisodeClassification {
@@ -1378,6 +1413,12 @@ export interface EpisodeClassification {
   is_current: boolean
   subgrupo: Subgrupo | null
   regimen_llm: RegimenLLM | null
+  // Ver `TrajectoryPoint.pasiva_por_sobreuso` (HU-007). Ausente = false.
+  pasiva_por_sobreuso?: boolean
+  // HU-068: el juez no decidio y nadie lo reviso (`platform_ops.sin_veredicto`).
+  // `appropriation` es entonces la etiqueta del proxy conductual. Ausente = false.
+  sin_veredicto?: boolean
+  needs_review_reason?: string | null
 }
 
 export async function getEpisodeClassification(
@@ -1405,6 +1446,8 @@ export interface ReviewQueueItem {
   appropriation: AppropriationLabel
   needs_review_reason: string | null
   estado_juez: string | null
+  /** HU-068: cuando se clasifico (ISO). Ausente en backends anteriores. */
+  classified_at?: string | null
 }
 
 export interface ReviewQueueOut {
@@ -1422,6 +1465,34 @@ export async function getReviewQueue(
   })
   await throwIfNotOk(r)
   return r.json()
+}
+
+/**
+ * HU-068: quien, que y cuando de cada episodio de la cola de revision
+ * (`GET /api/v1/analytics/cohort/{comision_id}/episodes/resumen`). Solo trae
+ * episodios de esa comision; un id ajeno no vuelve.
+ */
+export interface EpisodeResumen {
+  episode_id: string
+  student_pseudonym: string
+  tarea_titulo: string | null
+  ejercicio_titulo: string | null
+  opened_at: string | null
+}
+
+export async function getEpisodesResumen(
+  comisionId: string,
+  episodeIds: string[],
+  getToken?: TokenGetter,
+): Promise<EpisodeResumen[]> {
+  if (episodeIds.length === 0) return []
+  const qs = `?episode_ids=${encodeURIComponent(episodeIds.join(","))}`
+  const r = await fetch(`/api/v1/analytics/cohort/${comisionId}/episodes/resumen${qs}`, {
+    headers: await authHeaders(getToken),
+  })
+  await throwIfNotOk(r)
+  const body = (await r.json()) as { items?: EpisodeResumen[] }
+  return Array.isArray(body?.items) ? body.items : []
 }
 
 export interface ReviewIn {
@@ -1603,7 +1674,19 @@ export interface StudentEpisode {
   closed_at: string | null
   events_count: number
   appropriation: AppropriationLabel | null
+  // Ver `TrajectoryPoint.subgrupo_key` y `TrajectoryPoint.pasiva_por_sobreuso`.
+  subgrupo_key?: string | null
+  pasiva_por_sobreuso?: boolean
   classified_at: string | null
+  /** HU-068: ejercicio del episodio (`Episode.meta`), o null en TPs sin ejercicios. */
+  ejercicio_id?: string | null
+  /**
+   * HU-068: el juez no decidio y ningun docente lo reviso (`platform_ops.sin_veredicto`).
+   * La etiqueta es la del proxy conductual: se muestra «sin veredicto». Ausente = false.
+   */
+  sin_veredicto?: boolean
+  /** HU-072: citas de desanimo del alumno en el episodio. Ausente = sin citas. */
+  desanimo?: string[]
 }
 
 export interface StudentEpisodesPayload {
@@ -1805,6 +1888,10 @@ export interface EjercicioEstado {
   // Backend serializa `completed_at` (no `completado_at` — el contrato TS
   // estaba en drift; ver evaluation-service/schemas/entrega.py EjercicioEstadoSchema).
   completed_at: string | null
+  // HU-063: pruebas públicas que pasaron en el último Probar antes de cerrar.
+  // Ausentes o null en entregas viejas y en cierres sin haber probado.
+  pruebas_pasadas?: number | null
+  pruebas_total?: number | null
 }
 
 export interface EntregaDocente {
@@ -1830,6 +1917,11 @@ export interface EntregaDocente {
   es_reentrega?: boolean
   /** Nota de la calificacion vigente (la anterior, si es una re-entrega). */
   nota_final?: number | null
+  /** Fecha de la calificacion vigente; `null` sin calificacion. */
+  graded_at?: string | null
+  /** Codigo y titulo del TP, resueltos por el listado (null si no son visibles). */
+  tarea_codigo?: string | null
+  tarea_titulo?: string | null
 }
 
 export interface ArtefactoEjercicio {
@@ -1920,6 +2012,33 @@ export async function listEntregas(
     meta: { cursor_next: string | null; total?: number | null; limit?: number | null }
   }
   return { data: body.data, meta: body.meta }
+}
+
+/**
+ * Totales por estado de `GET /api/v1/entregas/conteos`. Cada numero es igual al
+ * total del listado con ese `estado` (mismo alcance en el servidor), asi que la
+ * lista los muestra tal cual en vez de contar lo cargado.
+ */
+export interface EntregaConteos {
+  draft: number
+  submitted: number
+  graded: number
+  returned: number
+  /** Parte de `submitted` que ya tenia una calificacion vigente. */
+  reentregas: number
+}
+
+export async function contarEntregas(
+  params: { comision_id: string; tarea_practica_id?: string },
+  getToken?: TokenGetter,
+): Promise<EntregaConteos> {
+  const qs = new URLSearchParams({ comision_id: params.comision_id })
+  if (params.tarea_practica_id) qs.set("tarea_practica_id", params.tarea_practica_id)
+  const r = await fetch(`/api/v1/entregas/conteos?${qs.toString()}`, {
+    headers: await authHeaders(getToken),
+  })
+  await throwIfNotOk(r)
+  return (await r.json()) as EntregaConteos
 }
 
 export async function getEntrega(id: string, getToken?: TokenGetter): Promise<EntregaDocente> {
@@ -2020,6 +2139,7 @@ export async function getEntregaArtefacto(
 
 export const entregasDocenteApi = {
   list: listEntregas,
+  conteos: contarEntregas,
   get: getEntrega,
   calificar: calificarEntrega,
   devolver: devolverEntrega,
@@ -2192,7 +2312,7 @@ export async function runRemoteTestCases(
   throw new ExecutionUnavailableError("La ejecucion tardo mas de lo esperado")
 }
 
-export type Language = "python" | "java"
+export type Language = "python" | "java" | "pseint"
 
 /** Lo que el backend asume cuando una fila no declara lenguaje. */
 export const DEFAULT_LANGUAGE: Language = "python"
@@ -2203,6 +2323,7 @@ export const DEFAULT_LANGUAGE: Language = "python"
 export const LANGUAGE_LABELS: Record<Language, string> = {
   python: "Python",
   java: "Java",
+  pseint: "PSeInt",
 }
 
 /**
@@ -2305,6 +2426,35 @@ export async function listEjercicios(
   })
   await throwIfNotOk(r)
   return r.json()
+}
+
+/** Tope de páginas de `listarTodosLosEjercicios`: con 200 por página son 10.000 ejercicios. */
+const MAX_PAGINAS_EJERCICIOS = 50
+
+/**
+ * Trae el banco entero: pide páginas de 200 siguiendo `meta.cursor_next` hasta
+ * que venga null. Corta también si el servidor repite un cursor o tras
+ * `MAX_PAGINAS_EJERCICIOS` páginas, para no colgarse ante un backend roto.
+ */
+export async function listarTodosLosEjercicios(
+  params: Omit<Parameters<typeof listEjercicios>[0], "cursor" | "limit"> = {},
+  getToken?: TokenGetter,
+): Promise<Ejercicio[]> {
+  const todos: Ejercicio[] = []
+  const vistos = new Set<string>()
+  let cursor: string | undefined
+  for (let pagina = 0; pagina < MAX_PAGINAS_EJERCICIOS; pagina++) {
+    const r = await listEjercicios(
+      { ...params, ...(cursor ? { cursor } : {}), limit: 200 },
+      getToken,
+    )
+    todos.push(...r.data)
+    const next = r.meta?.cursor_next ?? null
+    if (!next || vistos.has(next)) break
+    vistos.add(next)
+    cursor = next
+  }
+  return todos
 }
 
 export async function getEjercicio(id: string, getToken?: TokenGetter): Promise<Ejercicio> {
@@ -2595,98 +2745,20 @@ export const instrumentosSummaryApi = {
   transferencia: getTransferenciaSummary,
 }
 
-// ── Active-IA: cuenta del docente + sincronizacion de rubricas (Epic 2) ──
-
-export interface ActiveIACredencialEstado {
-  conectada: boolean
-  /** El simulador de escritura esta puesto: nada llega a Active-IA. */
-  modo_simulado: boolean
-  username: string | null
-  created_at: string | null
-  last_login_at: string | null
-  last_login_ok: boolean | null
-}
-
-export type EstadoSyncEjercicio =
-  | "sincronizado"
-  | "desactualizado"
-  | "sin_sincronizar"
-  | "sin_rubrica"
-
-export interface EjercicioSync {
-  ejercicio_id: string
-  titulo: string
-  estado: EstadoSyncEjercicio
-  rubrica_id: string | null
-  sincronizado_at: string | null
-  /** El vinculo salio del simulador: esa rubrica NO existe en Active-IA. */
-  simulado: boolean
-}
-
-export interface SincronizacionTP {
-  ejercicios: EjercicioSync[]
-  /** Si es true, NADA de lo que muestra esta pantalla llego a Active-IA. */
-  modo_simulado: boolean
-}
-
-export async function getActiveIACredencial(
-  getToken?: TokenGetter,
-): Promise<ActiveIACredencialEstado> {
-  const r = await fetch("/api/v1/activeia/credenciales", {
-    headers: await authHeaders(getToken),
-  })
-  await throwIfNotOk(r)
-  return r.json()
-}
-
-export async function conectarActiveIA(
-  username: string,
-  password: string,
-  getToken?: TokenGetter,
-): Promise<ActiveIACredencialEstado> {
-  const r = await fetch("/api/v1/activeia/credenciales", {
-    method: "POST",
-    headers: await authHeaders(getToken),
-    body: JSON.stringify({ username, password }),
-  })
-  await throwIfNotOk(r)
-  return r.json()
-}
-
-export async function desconectarActiveIA(getToken?: TokenGetter): Promise<void> {
-  const r = await fetch("/api/v1/activeia/credenciales", {
-    method: "DELETE",
-    headers: await authHeaders(getToken),
-  })
-  await throwIfNotOk(r)
-}
-
-export async function getSincronizacionTP(
-  tareaPracticaId: string,
-  getToken?: TokenGetter,
-): Promise<SincronizacionTP> {
-  const r = await fetch(`/api/v1/activeia/tp/${tareaPracticaId}/sincronizacion`, {
-    headers: await authHeaders(getToken),
-  })
-  await throwIfNotOk(r)
-  return r.json()
-}
-
-export async function sincronizarTP(
-  tareaPracticaId: string,
-  getToken?: TokenGetter,
-): Promise<SincronizacionTP> {
-  const r = await fetch(`/api/v1/activeia/tp/${tareaPracticaId}/sincronizar`, {
-    method: "POST",
-    headers: await authHeaders(getToken),
-  })
-  await throwIfNotOk(r)
-  return r.json()
-}
-
 // ── Epic 3: correccion asistida por ejercicio ────────────────────────────
 
 export type EstadoCorreccionIA = "pending" | "running" | "done" | "error"
+
+/** HU-068: un caso de prueba ejecutado antes de corregir con IA. */
+export interface CasoDePruebaCorreccion {
+  id?: string | null
+  nombre?: string | null
+  paso?: boolean
+  /** Salida real del codigo del alumno (recortada). */
+  salida_obtenida?: string
+  /** `false` = caso oculto. Ausente = publico (mismo criterio que el backend). */
+  es_publico?: boolean
+}
 
 export interface CorreccionIA {
   id: string
@@ -2709,6 +2781,12 @@ export interface CorreccionIA {
     total?: number
     passed?: number
     failed?: number
+    /** HU-015: `false` si el sandbox no ejecuto ningun caso (todos saltados).
+     *  Ausente en correcciones viejas: tratarlo como ejecutado. */
+    ejecutado?: boolean
+    /** HU-068: cada caso ejecutado en el sandbox (`ResultadoTests.casos`). Los
+     *  ocultos vienen sin la salida esperada. Ausente en correcciones viejas. */
+    casos?: CasoDePruebaCorreccion[]
   } & Record<string, unknown>
   artefacto_sha256: string
   error_code: string | null

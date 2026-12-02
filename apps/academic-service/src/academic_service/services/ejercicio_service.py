@@ -15,9 +15,11 @@ from __future__ import annotations
 from typing import Any
 from uuid import UUID, uuid4
 
+from fastapi import HTTPException, status
 from platform_contracts.academic.ejercicio import (
     EjercicioCreate,
     EjercicioUpdate,
+    validar_casos_pseint,
 )
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -58,6 +60,17 @@ class EjercicioService:
     async def update(self, id_: UUID, data: EjercicioUpdate, user: User) -> Ejercicio:
         obj = await self.repo.get_or_404(id_)
         changes = data.model_dump(exclude_unset=True, mode="json")
+        # HU-058: el schema solo cruza language y test_cases si vienen juntos.
+        # Un PATCH con uno solo se cruza contra lo guardado, antes de tocar el objeto.
+        try:
+            validar_casos_pseint(
+                changes.get("language", obj.language),
+                changes.get("test_cases", obj.test_cases),
+            )
+        except ValueError as e:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(e)
+            ) from e
         for k, v in changes.items():
             setattr(obj, k, v)
 

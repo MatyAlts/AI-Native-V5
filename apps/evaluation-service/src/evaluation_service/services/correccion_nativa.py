@@ -272,6 +272,13 @@ def _casos_para_el_prompt(tests: dict[str, Any]) -> list[dict[str, Any]]:
                 "nombre": caso.get("nombre"),
                 "publico": publico,
                 "paso": caso.get("paso"),
+                # HU-079. `fail` es «la salida no coincide»; `error` es «no
+                # terminó o se rompió» (por ejemplo, tiempo agotado). Sin esto
+                # el modelo veía `paso: false` con salida vacía e inventaba un
+                # motivo sobre el formato. El texto del error lo trae `_mapear`
+                # solo para los públicos, y acá tampoco se pasa de un oculto.
+                "estado": caso.get("estado"),
+                **({"error": caso.get("error")} if publico and caso.get("error") else {}),
                 # La salida REAL del alumno va SIEMPRE, oculto o no: es lo que
                 # su código produjo, no la solución. Mismo criterio explícito
                 # que `_mapear`, que la incluye para todos los casos — y es

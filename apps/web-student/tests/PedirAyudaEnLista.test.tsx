@@ -1,6 +1,6 @@
 /**
- * "Pedir ayuda a tu docente" en la lista de ejercicios de la TP
- * (change alumno-pide-ayuda-al-docente). Desde aca el alumno puede pedir
+ * "Errores de la plataforma" en la lista de ejercicios de la TP
+ * (change alumno-pide-ayuda-al-docente, HU-076). Desde aca el alumno puede reportar
  * aunque no haya episodio (p. ej. el ejercicio no abrio): el modal ofrece
  * elegir el ejercicio, que es opcional.
  */
@@ -150,11 +150,13 @@ describe("ExerciseListView: pedir ayuda", () => {
 
     fireEvent.click(screen.getByTestId("pedir-ayuda-button"))
     const dialogo = within(screen.getByRole("dialog"))
-    fireEvent.click(dialogo.getByLabelText(/Error de la plataforma/i))
+    fireEvent.change(dialogo.getByLabelText(/Qué falló/i), { target: { value: "No abre" } })
     fireEvent.change(dialogo.getByLabelText(/En qué ejercicio/i), { target: { value: "2" } })
     fireEvent.click(dialogo.getByRole("button", { name: /^Enviar/i }))
 
-    await waitFor(() => expect(dialogo.getByText(/Tu pedido le llegó a tu docente/i)).toBeDefined())
+    await waitFor(() =>
+      expect(dialogo.getByText(/Tu reporte llegó a los desarrolladores/i)).toBeDefined(),
+    )
     const post = llamadas.find((l) => l.method === "POST" && l.url === "/api/v1/pedidos-ayuda")
     expect(post?.body).toMatchObject({
       tarea_practica_id: TAREA_ID,

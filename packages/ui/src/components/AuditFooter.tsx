@@ -19,7 +19,7 @@
  *    episodio activo cae al ultimo conocido + label "ultima verificacion:
  *    hace X". NO live counter falso.
  *
- * Tambien expone `labeler` (default 1.1.0) para extension futura.
+ * Tambien muestra la version del labeler (`LABELER_VERSION`, abajo).
  */
 import { useEffect, useState } from "react"
 
@@ -33,12 +33,27 @@ const LS_AUDIT_CHAIN_KEY = "audit-chain-state"
 //
 // BUG-05 (QA 2026-09-23): divergio. El manifest y config.py corren v1.5.0 y
 // esta constante seguia en v1.3.0 desde los bumps v1.4.0/v1.5.0 — el pie mentia
-// la version en prod. Bump de emergencia a v1.5.0. FIX REAL (pendiente): leer
-// `GET /api/v1/active_configs` para que no vuelva a divergir en el proximo bump.
-const PROMPT_VERSION = "tutor/v1.5.0"
+// la version en prod. Bump de emergencia a v1.5.0.
+//
+// HU-010 (2026-11-22): volvio a divergir (el pie decia v1.5.0 con el tutor en
+// v1.11.0). Ahora esta en v1.11.0 y lo ata una prueba:
+// `apps/web-student/tests/Hu010Pie.test.tsx` lee `default_prompt_version` de
+// `apps/tutor-service/src/tutor_service/config.py` y exige que el pie muestre
+// esa misma version. Un bump del prompt que no mueva esta constante pone ese
+// test en rojo. Leer `GET /api/v1/active_configs` sigue siendo la alternativa
+// para no depender de un literal, pero no hace falta mientras el test lo ate.
+// HU-054 (2026-11-29): se mueve a v1.12.0 junto con config.py.
+// HU-064 (2026-11-30): se mueve a v1.12.1 junto con config.py.
+// HU-069 (2026-11-30): se mueve a v1.12.2 junto con config.py.
+// HU-074 (2026-12-01): se mueve a v1.13.0 junto con config.py.
+const PROMPT_VERSION = "tutor/v1.13.0"
 // NO es el prompt: es el etiquetador N1-N4 (ADR-020). Se bumpea por sus propias
 // reglas y cambiarlo re-etiqueta historicos. No tocar en bumps de prompt.
-const LABELER_VERSION = "1.2.0"
+// HU-018 (F04): el pie decia 1.2.0 con el labeler en 1.3.0. Tiene que ser el
+// `LABELER_VERSION` de `apps/classifier-service/.../services/event_labeler.py`,
+// y lo vigila `apps/classifier-service/tests/unit/test_hu018_version_labeler_en_pie.py`:
+// un bump del labeler que no mueva esta constante pone ese test en rojo.
+const LABELER_VERSION = "1.3.0"
 
 interface ChainState {
   events: number
