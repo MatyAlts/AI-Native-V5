@@ -355,112 +355,6 @@ export async function downloadExport(jobId: string, getToken?: TokenGetter): Pro
   return r.json()
 }
 
-// ── Materiales (RAG) ──────────────────────────────────────────────────
-
-export type MaterialTipo = "pdf" | "markdown" | "code_archive" | "video" | "text"
-export type MaterialEstado =
-  | "uploaded"
-  | "extracting"
-  | "chunking"
-  | "embedding"
-  | "indexed"
-  | "failed"
-
-export interface Material {
-  id: string
-  tenant_id: string
-  materia_id: string | null
-  comision_id: string | null // Deprecated: usar materia_id
-  tipo: MaterialTipo
-  nombre: string
-  tamano_bytes: number
-  storage_path: string
-  estado: MaterialEstado
-  chunks_count: number | null
-  error_message: string | null
-  indexed_at: string | null
-  uploaded_by: string
-  created_at: string
-  meta?: Record<string, unknown>
-}
-
-export interface MaterialListResponse {
-  data: Material[]
-  meta: { cursor_next: string | null }
-}
-
-/**
- * Subida multipart al api-gateway. No usa el flujo de `authHeaders()` con
- * Content-Type JSON — para multipart hay que dejar que el browser arme el
- * boundary solo. El proxy de Vite sigue inyectando los X-* en dev.
- */
-async function multipartUpload<T>(
-  path: string,
-  fields: Record<string, string | Blob>,
-  getToken?: TokenGetter,
-): Promise<T> {
-  const headers = new Headers()
-  if (getToken) {
-    const token = await getToken()
-    if (token) headers.set("Authorization", `Bearer ${token}`)
-  }
-
-  const body = new FormData()
-  for (const [key, val] of Object.entries(fields)) {
-    body.append(key, val)
-  }
-
-  const r = await fetch(path, { method: "POST", headers, body })
-  await throwIfNotOk(r)
-  if (r.status === 204) return undefined as T
-  return r.json()
-}
-
-export async function listMateriales(
-  params: { materia_id: string; cursor?: string; limit?: number },
-  getToken?: TokenGetter,
-): Promise<MaterialListResponse> {
-  const qs = new URLSearchParams({ materia_id: params.materia_id })
-  if (params.cursor) qs.set("cursor", params.cursor)
-  if (params.limit) qs.set("limit", String(params.limit))
-  const r = await fetch(`/api/v1/materiales?${qs.toString()}`, {
-    headers: await authHeaders(getToken),
-  })
-  await throwIfNotOk(r)
-  return r.json()
-}
-
-export async function getMaterial(id: string, getToken?: TokenGetter): Promise<Material> {
-  const r = await fetch(`/api/v1/materiales/${id}`, {
-    headers: await authHeaders(getToken),
-  })
-  await throwIfNotOk(r)
-  return r.json()
-}
-
-export async function uploadMaterial(
-  materiaId: string,
-  file: File,
-  getToken?: TokenGetter,
-): Promise<Material> {
-  return multipartUpload<Material>("/api/v1/materiales", { materia_id: materiaId, file }, getToken)
-}
-
-export async function deleteMaterial(id: string, getToken?: TokenGetter): Promise<void> {
-  const r = await fetch(`/api/v1/materiales/${id}`, {
-    method: "DELETE",
-    headers: await authHeaders(getToken),
-  })
-  await throwIfNotOk(r)
-}
-
-export const materialesApi = {
-  list: listMateriales,
-  get: getMaterial,
-  upload: uploadMaterial,
-  delete: deleteMaterial,
-}
-
 // ── Tareas Prácticas (TPs) ────────────────────────────────────────────
 
 export type TareaEstado = "draft" | "published" | "archived"
@@ -2023,6 +1917,11 @@ export interface EntregaDocente {
   es_reentrega?: boolean
   /** Nota de la calificacion vigente (la anterior, si es una re-entrega). */
   nota_final?: number | null
+  /** Fecha de la calificacion vigente; `null` sin calificacion. */
+  graded_at?: string | null
+  /** Codigo y titulo del TP, resueltos por el listado (null si no son visibles). */
+  tarea_codigo?: string | null
+  tarea_titulo?: string | null
 }
 
 export interface ArtefactoEjercicio {
@@ -2113,6 +2012,33 @@ export async function listEntregas(
     meta: { cursor_next: string | null; total?: number | null; limit?: number | null }
   }
   return { data: body.data, meta: body.meta }
+}
+
+/**
+ * Totales por estado de `GET /api/v1/entregas/conteos`. Cada numero es igual al
+ * total del listado con ese `estado` (mismo alcance en el servidor), asi que la
+ * lista los muestra tal cual en vez de contar lo cargado.
+ */
+export interface EntregaConteos {
+  draft: number
+  submitted: number
+  graded: number
+  returned: number
+  /** Parte de `submitted` que ya tenia una calificacion vigente. */
+  reentregas: number
+}
+
+export async function contarEntregas(
+  params: { comision_id: string; tarea_practica_id?: string },
+  getToken?: TokenGetter,
+): Promise<EntregaConteos> {
+  const qs = new URLSearchParams({ comision_id: params.comision_id })
+  if (params.tarea_practica_id) qs.set("tarea_practica_id", params.tarea_practica_id)
+  const r = await fetch(`/api/v1/entregas/conteos?${qs.toString()}`, {
+    headers: await authHeaders(getToken),
+  })
+  await throwIfNotOk(r)
+  return (await r.json()) as EntregaConteos
 }
 
 export async function getEntrega(id: string, getToken?: TokenGetter): Promise<EntregaDocente> {
@@ -2213,6 +2139,7 @@ export async function getEntregaArtefacto(
 
 export const entregasDocenteApi = {
   list: listEntregas,
+  conteos: contarEntregas,
   get: getEntrega,
   calificar: calificarEntrega,
   devolver: devolverEntrega,
@@ -2501,6 +2428,35 @@ export async function listEjercicios(
   return r.json()
 }
 
+/** Tope de páginas de `listarTodosLosEjercicios`: con 200 por página son 10.000 ejercicios. */
+const MAX_PAGINAS_EJERCICIOS = 50
+
+/**
+ * Trae el banco entero: pide páginas de 200 siguiendo `meta.cursor_next` hasta
+ * que venga null. Corta también si el servidor repite un cursor o tras
+ * `MAX_PAGINAS_EJERCICIOS` páginas, para no colgarse ante un backend roto.
+ */
+export async function listarTodosLosEjercicios(
+  params: Omit<Parameters<typeof listEjercicios>[0], "cursor" | "limit"> = {},
+  getToken?: TokenGetter,
+): Promise<Ejercicio[]> {
+  const todos: Ejercicio[] = []
+  const vistos = new Set<string>()
+  let cursor: string | undefined
+  for (let pagina = 0; pagina < MAX_PAGINAS_EJERCICIOS; pagina++) {
+    const r = await listEjercicios(
+      { ...params, ...(cursor ? { cursor } : {}), limit: 200 },
+      getToken,
+    )
+    todos.push(...r.data)
+    const next = r.meta?.cursor_next ?? null
+    if (!next || vistos.has(next)) break
+    vistos.add(next)
+    cursor = next
+  }
+  return todos
+}
+
 export async function getEjercicio(id: string, getToken?: TokenGetter): Promise<Ejercicio> {
   const r = await fetch(`/api/v1/ejercicios/${id}`, {
     headers: await authHeaders(getToken),
@@ -2787,95 +2743,6 @@ export const instrumentosSummaryApi = {
   cuestionarioIA: getCuestionarioIASummary,
   pretest: getPretestSummary,
   transferencia: getTransferenciaSummary,
-}
-
-// ── Active-IA: cuenta del docente + sincronizacion de rubricas (Epic 2) ──
-
-export interface ActiveIACredencialEstado {
-  conectada: boolean
-  /** El simulador de escritura esta puesto: nada llega a Active-IA. */
-  modo_simulado: boolean
-  username: string | null
-  created_at: string | null
-  last_login_at: string | null
-  last_login_ok: boolean | null
-}
-
-export type EstadoSyncEjercicio =
-  | "sincronizado"
-  | "desactualizado"
-  | "sin_sincronizar"
-  | "sin_rubrica"
-
-export interface EjercicioSync {
-  ejercicio_id: string
-  titulo: string
-  estado: EstadoSyncEjercicio
-  rubrica_id: string | null
-  sincronizado_at: string | null
-  /** El vinculo salio del simulador: esa rubrica NO existe en Active-IA. */
-  simulado: boolean
-}
-
-export interface SincronizacionTP {
-  ejercicios: EjercicioSync[]
-  /** Si es true, NADA de lo que muestra esta pantalla llego a Active-IA. */
-  modo_simulado: boolean
-}
-
-export async function getActiveIACredencial(
-  getToken?: TokenGetter,
-): Promise<ActiveIACredencialEstado> {
-  const r = await fetch("/api/v1/activeia/credenciales", {
-    headers: await authHeaders(getToken),
-  })
-  await throwIfNotOk(r)
-  return r.json()
-}
-
-export async function conectarActiveIA(
-  username: string,
-  password: string,
-  getToken?: TokenGetter,
-): Promise<ActiveIACredencialEstado> {
-  const r = await fetch("/api/v1/activeia/credenciales", {
-    method: "POST",
-    headers: await authHeaders(getToken),
-    body: JSON.stringify({ username, password }),
-  })
-  await throwIfNotOk(r)
-  return r.json()
-}
-
-export async function desconectarActiveIA(getToken?: TokenGetter): Promise<void> {
-  const r = await fetch("/api/v1/activeia/credenciales", {
-    method: "DELETE",
-    headers: await authHeaders(getToken),
-  })
-  await throwIfNotOk(r)
-}
-
-export async function getSincronizacionTP(
-  tareaPracticaId: string,
-  getToken?: TokenGetter,
-): Promise<SincronizacionTP> {
-  const r = await fetch(`/api/v1/activeia/tp/${tareaPracticaId}/sincronizacion`, {
-    headers: await authHeaders(getToken),
-  })
-  await throwIfNotOk(r)
-  return r.json()
-}
-
-export async function sincronizarTP(
-  tareaPracticaId: string,
-  getToken?: TokenGetter,
-): Promise<SincronizacionTP> {
-  const r = await fetch(`/api/v1/activeia/tp/${tareaPracticaId}/sincronizar`, {
-    method: "POST",
-    headers: await authHeaders(getToken),
-  })
-  await throwIfNotOk(r)
-  return r.json()
 }
 
 // ── Epic 3: correccion asistida por ejercicio ────────────────────────────

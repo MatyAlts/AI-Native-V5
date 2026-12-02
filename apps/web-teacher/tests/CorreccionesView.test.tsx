@@ -11,7 +11,7 @@
  *   - GradingFormView: muestra boton Devolver para entregas graded
  *   - GradingFormView: no muestra boton Calificar para entregas graded
  */
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react"
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { CorreccionesView } from "../src/views/CorreccionesView"
 import { renderWithRouter, setupFetchMock } from "./_mocks"
@@ -111,7 +111,7 @@ describe("CorreccionesView — EntregasListView", () => {
     expect(rows.length).toBe(1)
   })
 
-  it("muestra badge de estado 'Enviada' para submitted", async () => {
+  it("una entrega submitted cae en Pendiente a corregir", async () => {
     setupFetchMock({
       // Las sub-rutas van ARRIBA: `/api/v1/entregas` las matchea a todas por
       // `includes`, y les devolveria el shape pageable donde el codigo espera
@@ -129,12 +129,12 @@ describe("CorreccionesView — EntregasListView", () => {
       "/api/v1/tareas-practicas/": () => mockTarea,
     })
     renderWithRouter(<CorreccionesView comisionId={COMISION_ID} getToken={getToken} />)
-    await waitFor(() => {
-      expect(screen.getByTestId("entrega-estado-submitted")).toBeDefined()
-    })
-    // "Enviada" aparece en 2 lugares: el badge de estado y el label del timestamp
-    // de submitted_at. Asertamos que el badge contiene la etiqueta correcta.
-    expect(screen.getByTestId("entrega-estado-submitted")).toHaveTextContent("Enviada")
+    // Sin badge de estado desde `correcciones-lista-secciones`: el estado lo dice
+    // la seccion. La submitted tiene que caer en "Pendiente a corregir" con la
+    // accion "Corregir".
+    const seccion = await screen.findByTestId("seccion-pendientes")
+    await waitFor(() => expect(within(seccion).getByTestId("entrega-row")).toBeDefined())
+    expect(within(seccion).getByTestId("entrega-row")).toHaveTextContent("Corregir")
   })
 
   it("muestra mensaje cuando no hay entregas", async () => {
@@ -143,9 +143,11 @@ describe("CorreccionesView — EntregasListView", () => {
     })
     renderWithRouter(<CorreccionesView comisionId={COMISION_ID} getToken={getToken} />)
     // Mismo motivo que arriba: se espera por el MENSAJE, no por el contenedor.
+    // Las dos secciones abiertas al inicio dicen que estan vacias.
     await waitFor(() => {
-      expect(screen.getByText(/aun no tiene entregas/i)).toBeDefined()
+      expect(screen.getByTestId("vacio-pendientes")).toHaveTextContent(/no hay trabajos/i)
     })
+    expect(screen.getByTestId("vacio-devueltas")).toHaveTextContent(/no hay trabajos/i)
   })
 
   it("click en Corregir abre el GradingFormView", async () => {
@@ -257,6 +259,8 @@ describe("CorreccionesView — GradingFormView", () => {
       "/api/v1/tareas-practicas/": () => mockTarea,
     })
     renderWithRouter(<CorreccionesView comisionId={COMISION_ID} getToken={getToken} />)
+    // "Corregido" arranca cerrada (correcciones-lista-secciones).
+    fireEvent.click(await screen.findByTestId("resumen-corregidos"))
     await waitFor(() => {
       expect(screen.getByTestId("entrega-drill-btn")).toBeDefined()
     })
@@ -333,6 +337,8 @@ describe("CorreccionesView — GradingFormView", () => {
       target: { value: "Buen trabajo" },
     })
     fireEvent.click(screen.getByTestId("calificar-btn"))
+    // HU-075 C04: publicar pide confirmación; se confirma en el diálogo.
+    fireEvent.click(await screen.findByTestId("confirmar-publicar-btn"))
 
     await waitFor(() => {
       expect(screen.getByTestId("devolver-btn")).toBeDefined()
@@ -375,6 +381,8 @@ describe("CorreccionesView — GradingFormView", () => {
     fireEvent.change(screen.getByTestId("nota-final-input"), { target: { value: "7" } })
     fireEvent.change(screen.getByTestId("feedback-input"), { target: { value: "Correcto" } })
     fireEvent.click(screen.getByTestId("calificar-btn"))
+    // HU-075 C04: publicar pide confirmación; se confirma en el diálogo.
+    fireEvent.click(await screen.findByTestId("confirmar-publicar-btn"))
 
     await waitFor(() => {
       expect(screen.getByTestId("devolver-btn")).toBeDefined()
@@ -710,6 +718,8 @@ describe("CorreccionesView — re-entrega (submitted con calificacion previa)", 
     fireEvent.change(screen.getByTestId("nota-final-input"), { target: { value: "9" } })
     fireEvent.change(screen.getByTestId("feedback-input"), { target: { value: "Mejoró mucho" } })
     fireEvent.click(screen.getByTestId("calificar-btn"))
+    // HU-075 C04: publicar pide confirmación; se confirma en el diálogo.
+    fireEvent.click(await screen.findByTestId("confirmar-publicar-btn"))
   }
 
   const escrituras = (calls: { method: string; url: string }[]) =>

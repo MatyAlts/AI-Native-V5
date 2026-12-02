@@ -221,7 +221,9 @@ describe("HU-068 C08 · un solo veredicto arriba", () => {
     const bloque = await screen.findByTestId("veredicto-principal")
     expect(bloque).toHaveTextContent(/sin veredicto/i)
     expect(bloque).toHaveTextContent(/pendiente de revisi[oó]n/i)
-    expect(bloque).not.toHaveTextContent(/superficial/i)
+    // HU-075: la escala (con «Superficial») vive en el bloque; sin veredicto
+    // ningún punto queda resaltado, así la etiqueta no se presenta como veredicto.
+    expect(within(bloque).queryAllByRole("listitem", { current: true })).toEqual([])
   })
 
   test("con veredicto: la apropiación arriba y el perfil por reglas aparte, como señales", async () => {

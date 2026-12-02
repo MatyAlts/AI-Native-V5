@@ -797,11 +797,15 @@ class CohortProgressionOut(BaseModel):
 # ── Cache TTL en proceso para progression ─────────────────────────────
 # `build_trajectories` + `summarize_cohort` es CPU-bound y serializa todas las
 # requests (informe Fase 5: throughput clavado en ~8 req/s). Memoizamos el
-# resultado por (tenant, comision) con TTL corto. In-process a propósito:
+# resultado por (tenant, comision) con TTL de 10 min. In-process a propósito:
 # analytics-service es instancia única en el piloto y NO usa Redis — meterlo
 # acá solo para esto sería sumar dependencia + modo de falla. Si se escala a
 # múltiples réplicas, migrar a un cache compartido (Redis).
-_PROGRESSION_CACHE_TTL_SEC = 60.0
+# 10 min (antes 60 s): con 60 s casi toda visita real a la portada caía con
+# el cache vencido (medido en prod el 02/12/2026: 3,1-5,4 s en frío contra
+# 1,5 s con cache). Costo aceptado: una revisión humana o una clasificación
+# nueva tarda hasta 10 min en verse acá. Nada invalida este cache antes.
+_PROGRESSION_CACHE_TTL_SEC = 600.0
 _progression_cache: dict[tuple[str, str, str], tuple[float, CohortProgressionOut]] = {}
 
 
@@ -1912,6 +1916,40 @@ class CohortAlertsSummaryOut(BaseModel):
     labeler_version: str
 
 
+# ── Cache TTL en proceso para alerts-summary ──────────────────────────
+# Mismo problema y misma solución que `_progression_cache` (ver arriba): el
+# cómputo de slopes por alumno es CPU-bound y serializa el event loop de la
+# única instancia de analytics-service. La portada del panel docente pide este
+# endpoint UNA VEZ POR COMISIÓN, todas a la vez: medido en prod el 02/12/2026,
+# cada llamada tarda 0,1-0,75 s sola y 1,1-1,9 s dentro de la portada, porque
+# esperan en fila. Las alertas son un agregado longitudinal (slope sobre todo
+# el historial de la cohorte): 10 min de atraso no cambian ninguna decisión.
+# Empezó en 60 s y se subió a 10 min por el mismo motivo que `/progression`:
+# con 60 s la carga real de la portada caía casi siempre con el cache vencido.
+# Clave (tenant, comision, periodo); el guard de acceso corre antes (Depends),
+# así que un hit no saltea autorización. Sólo se cachea el modo real.
+_ALERTS_SUMMARY_CACHE_TTL_SEC = 600.0
+_alerts_summary_cache: dict[tuple[str, str, str], tuple[float, CohortAlertsSummaryOut]] = {}
+
+
+def _alerts_summary_cache_get(key: tuple[str, str, str]) -> CohortAlertsSummaryOut | None:
+    entry = _alerts_summary_cache.get(key)
+    if entry is None:
+        return None
+    cached_at, value = entry
+    if time.monotonic() - cached_at > _ALERTS_SUMMARY_CACHE_TTL_SEC:
+        _alerts_summary_cache.pop(key, None)
+        return None
+    return value
+
+
+def _alerts_summary_cache_set(
+    key: tuple[str, str, str], value: CohortAlertsSummaryOut
+) -> CohortAlertsSummaryOut:
+    _alerts_summary_cache[key] = (time.monotonic(), value)
+    return value
+
+
 @router.get(
     "/cohort/{comision_id}/alerts-summary",
     response_model=CohortAlertsSummaryOut,
@@ -1951,6 +1989,11 @@ async def get_cohort_alerts_summary(
             alerts_summary=None,
             labeler_version=ALERTS_VERSION,
         )
+
+    cache_key = (str(tenant_id), str(comision_id), str(periodo_id or ""))
+    cached = _alerts_summary_cache_get(cache_key)
+    if cached is not None:
+        return cached
 
     from platform_ops import (
         compute_cii_evolution_longitudinal,
@@ -2012,13 +2055,16 @@ async def get_cohort_alerts_summary(
             n_evaluated,
             MIN_STUDENTS_FOR_QUARTILES,
         )
-        return CohortAlertsSummaryOut(
-            comision_id=str(comision_id),
-            n_students_evaluated=n_evaluated,
-            min_students_threshold=MIN_STUDENTS_FOR_QUARTILES,
-            insufficient_data=True,
-            alerts_summary=None,
-            labeler_version=ALERTS_VERSION,
+        return _alerts_summary_cache_set(
+            cache_key,
+            CohortAlertsSummaryOut(
+                comision_id=str(comision_id),
+                n_students_evaluated=n_evaluated,
+                min_students_threshold=MIN_STUDENTS_FOR_QUARTILES,
+                insufficient_data=True,
+                alerts_summary=None,
+                labeler_version=ALERTS_VERSION,
+            ),
         )
 
     # Agregar conteos por código de alerta (cuenta estudiantes distintos).
@@ -2060,13 +2106,16 @@ async def get_cohort_alerts_summary(
         count_slope_neg,
     )
 
-    return CohortAlertsSummaryOut(
-        comision_id=str(comision_id),
-        n_students_evaluated=n_evaluated,
-        min_students_threshold=MIN_STUDENTS_FOR_QUARTILES,
-        insufficient_data=False,
-        alerts_summary=summary,
-        labeler_version=ALERTS_VERSION,
+    return _alerts_summary_cache_set(
+        cache_key,
+        CohortAlertsSummaryOut(
+            comision_id=str(comision_id),
+            n_students_evaluated=n_evaluated,
+            min_students_threshold=MIN_STUDENTS_FOR_QUARTILES,
+            insufficient_data=False,
+            alerts_summary=summary,
+            labeler_version=ALERTS_VERSION,
+        ),
     )
 
 

@@ -18,7 +18,7 @@
  *      revision (no el grupo de "estados que esta pantalla no conoce").
  * N01  Un `raw` con forma desconocida no rompe la pagina.
  */
-import { screen, waitFor } from "@testing-library/react"
+import { fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, describe, expect, test, vi } from "vitest"
 import { EpisodeNLevelView } from "../src/views/EpisodeNLevelView"
 import { RevisionColaView } from "../src/views/RevisionColaView"
@@ -85,8 +85,10 @@ function clasificacion(appropriation: string, regimen_llm: unknown) {
   }
 }
 
-async function render(c: unknown) {
-  localStorage.setItem("analytics-view-mode", "docente")
+// HU-075: un solo modo. El detalle del juez (dimensiones, valores del codebook,
+// régimen y frontera) vive detrás de «Ver el detalle técnico»; se abre y se
+// devuelve ese bloque.
+async function render(c: unknown): Promise<HTMLElement> {
   setupFetchMock({
     "/n-level-distribution": () => distribucion,
     "/api/v1/classifications/": () => c,
@@ -95,6 +97,8 @@ async function render(c: unknown) {
   await waitFor(() => {
     expect(screen.getByText(/veredicto del juez ia/i)).toBeInTheDocument()
   })
+  fireEvent.click(screen.getByRole("button", { name: /Ver el detalle técnico/ }))
+  return screen.findByTestId("detalle-tecnico")
 }
 
 afterEach(() => {
@@ -104,15 +108,17 @@ afterEach(() => {
 
 describe("HU-008 · veredictos de los jueces v2/v3 en la vista del episodio", () => {
   test("C01: v3 ok se muestra con regimen, dimensiones y citas", async () => {
-    await render(clasificacion("apropiacion_reflexiva", veredicto("ok", "REFLEXIVA", rawV3())))
-    expect(screen.getByText("Reflexiva")).toBeInTheDocument()
-    for (const nombre of ["Verbalizacion", "Verificacion", "Justificacion", "Autonomia"]) {
-      expect(screen.getByText(nombre)).toBeInTheDocument()
+    const d = await render(
+      clasificacion("apropiacion_reflexiva", veredicto("ok", "REFLEXIVA", rawV3())),
+    )
+    expect(within(d).getByText("Reflexiva")).toBeInTheDocument()
+    for (const nombre of ["Verbalización", "Verificación", "Justificación", "Autonomía"]) {
+      expect(within(d).getByText(nombre)).toBeInTheDocument()
     }
-    expect(screen.getByText(/primero pienso en el caso base/)).toBeInTheDocument()
-    expect(screen.getByText(/yo lo haria con un for/)).toBeInTheDocument()
-    expect(screen.getByText("interlocutor")).toBeInTheDocument()
-    expect(screen.getByText(/Explica su plan/)).toBeInTheDocument()
+    expect(within(d).getByText(/primero pienso en el caso base/)).toBeInTheDocument()
+    expect(within(d).getByText(/yo lo haria con un for/)).toBeInTheDocument()
+    expect(within(d).getByText("interlocutor")).toBeInTheDocument()
+    expect(within(d).getByText(/Explica su plan/)).toBeInTheDocument()
   })
 
   test("C02: v2 ok PASIVA con autonomia transferencia", async () => {
@@ -125,16 +131,20 @@ describe("HU-008 · veredictos de los jueces v2/v3 en la vista del episodio", ()
       es_frontera: undefined,
       frontera_entre: undefined,
     })
-    await render(clasificacion("delegacion_pasiva", veredicto("ok", "PASIVA", raw, "v2")))
-    expect(screen.getByText("Pasiva")).toBeInTheDocument()
-    expect(screen.getByText("transferencia")).toBeInTheDocument()
-    expect(screen.getByText(/pasame el codigo/)).toBeInTheDocument()
+    const d = await render(
+      clasificacion("delegacion_pasiva", veredicto("ok", "PASIVA", raw, "v2")),
+    )
+    expect(within(d).getByText("Pasiva")).toBeInTheDocument()
+    expect(within(d).getByText("transferencia")).toBeInTheDocument()
+    expect(within(d).getByText(/pasame el codigo/)).toBeInTheDocument()
   })
 
   test("C03: un caso de frontera del v3 se marca", async () => {
     const raw = rawV3({ es_frontera: true, frontera_entre: ["REFLEXIVA", "SUPERFICIAL"] })
-    await render(clasificacion("apropiacion_reflexiva", veredicto("ok", "REFLEXIVA", raw)))
-    expect(screen.getByText(/frontera/i)).toBeInTheDocument()
+    const d = await render(
+      clasificacion("apropiacion_reflexiva", veredicto("ok", "REFLEXIVA", raw)),
+    )
+    expect(within(d).getByText(/frontera/i)).toBeInTheDocument()
   })
 
   test("C03: sin frontera no aparece la marca", async () => {

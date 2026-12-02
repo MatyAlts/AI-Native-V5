@@ -215,9 +215,19 @@
 #   - No afecta classifier_config_hash: es prompt de runtime, no etiquetador.
 #   - Deploy: reconstruir y redeployar governance-service y despues
 #     tutor-service, o el tutor pide v1.12.2 y recibe 404.
+# Activacion tutor v1.13.0 (2026-12-01, HU-074, compacto del laboratorio):
+#   - Reescritura compacta de v1.12.2 ordenada por prioridades; salen la
+#     muletilla "que te hace pensar", el boton de docente, el comentario HTML
+#     de historial y las reglas de PSeInt (pasan a la guia PSeInt 1.6.0).
+#   - Probado en el laboratorio con Haiku, no con gpt-4o-mini: se mide con una
+#     corrida corta despues del deploy.
+#   - Revision coautoral con Ana Garis: PENDIENTE.
+#   - No afecta classifier_config_hash: es prompt de runtime, no etiquetador.
+#   - Deploy: reconstruir y redeployar governance-service y despues
+#     tutor-service, o el tutor pide v1.13.0 y recibe 404.
 active:
   default:
-    tutor: v1.12.2
+    tutor: v1.13.0
     classifier: v1.0.0
     correccion: v1.0.0
     reflection: v1.0.0

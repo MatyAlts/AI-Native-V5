@@ -197,19 +197,4 @@ describe("HomeView", () => {
       expect(screen.getByText(/No pudimos cargar tus comisiones/i)).toBeInTheDocument()
     })
   })
-
-  test("tools transversales como divider tipografico (no card-grid)", async () => {
-    setupFetchMock({
-      "/api/v1/comisiones/mis": () => oneComisionResponse,
-      "/progression": () => progressionResponse,
-      "/adversarial-events": () => adversarialResponse,
-    })
-    renderWithRouter(<HomeView getToken={fakeGetToken} />)
-    await waitFor(() => {
-      expect(screen.getByText(/Herramientas transversales/i)).toBeInTheDocument()
-    })
-    // Las tools son line-items (no cards)
-    expect(screen.getByText(/Plantillas/i)).toBeInTheDocument()
-    expect(screen.getByText(/Exportar dataset/i)).toBeInTheDocument()
-  })
 })

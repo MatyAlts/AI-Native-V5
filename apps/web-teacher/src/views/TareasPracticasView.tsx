@@ -47,8 +47,8 @@ import {
   type TareaPracticaUpdate,
   type TareaPracticaVersionRef,
   type TpEjercicio,
-  listEjercicios,
   listMyComisiones,
+  listarTodosLosEjercicios,
   tareasPracticasApi,
   tareasPracticasTemplatesApi,
   tpEjerciciosApi,
@@ -1348,7 +1348,7 @@ function ComposicionModal({
     try {
       const [p, b] = await Promise.all([
         tpEjerciciosApi.list(tarea.id, getToken),
-        listEjercicios({ limit: 200 }, getToken).then((r) => r.data),
+        listarTodosLosEjercicios({}, getToken),
       ])
       setPairs(p)
       setBiblioteca(b)
@@ -1383,8 +1383,8 @@ function ComposicionModal({
   const usedIds = new Set(pairs.map((p) => p.ejercicio_id))
   const disponibles = biblioteca.filter((ej) => !usedIds.has(ej.id))
 
-  // Filtro + orden client-side sobre lo ya cargado (listEjercicios limit=200, sin
-  // paginacion server-side). Materia: incluye globales (materia_id === null) para
+  // Filtro + orden client-side sobre el banco entero (listarTodosLosEjercicios
+  // sigue el cursor hasta el final). Materia: incluye globales (materia_id === null) para
   // no ocultar el banco compartido. Orden por titulo (legible), no por UUID.
   const query = search.trim().toLowerCase()
   const visibles = disponibles

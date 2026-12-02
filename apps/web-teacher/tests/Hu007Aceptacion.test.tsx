@@ -78,9 +78,9 @@ describe("HU-007 · veredicto del episodio usa el dato del backend", () => {
       "/api/v1/classifications/": () => clasificacion(false),
     })
     renderWithRouter(<EpisodeNLevelView getToken={async () => "t"} initialEpisodeId={EPISODE_ID} />)
-    await waitFor(() => {
-      expect(screen.getByText("Delegacion pasiva")).toBeInTheDocument()
-    })
+    // HU-075: el veredicto es el punto resaltado de la escala, con tilde.
+    const resaltado = await screen.findByRole("listitem", { current: true })
+    expect(resaltado).toHaveTextContent("Delegación pasiva")
     expect(screen.queryByText("Uso intensivo del tutor")).not.toBeInTheDocument()
   })
 

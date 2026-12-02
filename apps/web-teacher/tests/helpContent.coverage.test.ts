@@ -64,11 +64,10 @@ describe("helpContent coverage", () => {
   test("helpContent.tsx exporta el shape esperado por consumers", () => {
     // Sanity: el modulo expone un objeto con keys string y values ReactNode.
     // No iteramos los values (son JSX renderable solo en runtime React);
-    // verificamos que tiene al menos las 9 keys vigentes del piloto.
+    // verificamos que tiene al menos las 8 keys vigentes del piloto.
     const expected = [
       "export",
       "kappaRating",
-      "materiales",
       "progression",
       "tareasPracticas",
       "templates",

@@ -265,6 +265,7 @@ La fórmula comparte la canonicalización de hashes del resto del repo (mismo `s
 - `REDIS_URL` — default `redis://127.0.0.1:6379/1` (DB index 1, separada del CTR).
 - `DEFAULT_MONTHLY_BUDGET_USD` — default `100.0`. En F4+ se prevé consultar [academic-service](./academic-service.md) por el límite específico del tenant/feature; hoy es único para todos.
 - `ANTHROPIC_API_KEY`, `OPENAI_API_KEY` — por default vacías. Con providers reales activos y key vacía, el provider falla y el gateway devuelve 502.
+- `OPENROUTER_PROVIDER_PREFS` — default vacía (HU-077). JSON objeto `{modelo_namespaced: {preferencias "provider" de OpenRouter}}` que fija a qué proveedor rutea OpenRouter cada modelo; las preferencias (`order`, `only`, `allow_fallbacks`, `quantizations`, `data_collection`, etc.) viajan tal cual en `extra_body["provider"]`, en `/complete` y en `/stream`. Se lee en cada pedido. Modelo ausente o variable vacía: el pedido sale como siempre. JSON inválido: se ignora con un log de error, no tira el pedido. Ejemplo: `OPENROUTER_PROVIDER_PREFS={"deepseek/deepseek-v4.1-flash-1017":{"order":["deepinfra"],"allow_fallbacks":false}}`.
 - Factory selection por variable de entorno (`LLM_PROVIDER=mock` el default en dev) — asegura que el test suite no consume API keys reales.
 
 **Puerto de desarrollo**: `8011`.

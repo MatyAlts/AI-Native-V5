@@ -40,7 +40,8 @@ from tutor_service.config import Settings
 # `uv run pytest apps -q` y no el servicio suelto.
 # HU-064 (2026-11-30): se mueve a v1.12.1 junto con config.py.
 # HU-069 (2026-11-30): se mueve a v1.12.2 junto con config.py.
-EXPECTED_TUTOR_VERSION = "v1.12.2"
+# HU-074 (2026-12-01): se mueve a v1.13.0 junto con config.py.
+EXPECTED_TUTOR_VERSION = "v1.13.0"
 
 
 def _repo_root() -> Path:

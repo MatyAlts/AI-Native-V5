@@ -32,8 +32,9 @@ export const helpContent: HelpContentMap = {
         </li>
         <li>
           <strong>Editor de codigo:</strong> Escribis tu codigo en el lenguaje de la TP. Python y
-          PSeInt se ejecutan en tu navegador; en PSeInt, cada Leer te pide el dato en una ventanita,
-          igual que el input() de Python. Java se compila y corre en el servidor.
+          PSeInt se ejecutan en tu navegador; cada Leer de PSeInt y cada input() de Python te piden
+          el dato en un campo debajo de la salida: lo escribis y apretas Enter. Java se compila y
+          corre en el servidor.
         </li>
         <li>
           <strong>Diagrama (PSeInt):</strong> En el panel de salida, la pestana Diagrama dibuja tu
@@ -64,9 +65,10 @@ export const helpContent: HelpContentMap = {
           devolucion sobre como trabajaste.
         </li>
         <li>
-          <strong>Pedir ayuda a tu docente:</strong> Si algo no anda o te trabaste, usa el boton
-          &quot;Pedir ayuda a tu docente&quot;: le llega a tu docente con el ejercicio adjunto. No
-          es una pista; el tutor sigue siendo tu ayuda para resolver.
+          <strong>Errores de la plataforma:</strong> Si la plataforma falla (no carga, Probar no
+          responde, algo se rompe), usa el boton &quot;Errores de la plataforma&quot;: le llega a
+          los desarrolladores con el ejercicio adjunto, para que la plataforma siga mejorando. Las
+          dudas sobre el ejercicio preguntaselas al tutor.
         </li>
         <li>
           <strong>Cambiar TP:</strong> Cierra el episodio actual y volves al selector. No perdes lo

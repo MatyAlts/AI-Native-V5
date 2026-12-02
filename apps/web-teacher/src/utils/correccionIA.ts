@@ -460,7 +460,7 @@ export interface ResultadoCompletarCriterios {
 }
 
 /**
- * Lo que hace "Completar criterios desde Active-IA" (HU-013), con el resultado
+ * Lo que hace "Completar criterios desde la IA" (HU-013), con el resultado
  * que se le muestra al docente. No escribe nada: devuelve que escribir.
  */
 export function completarCriteriosDesdeCorrecciones(
@@ -489,4 +489,34 @@ export function completarCriteriosDesdeCorrecciones(
     yaConValor,
     faltantes,
   }
+}
+
+/**
+ * HU-075 (C04b): el comentario de la IA por criterio, para dejarlo cargado en
+ * la revisión del docente junto con el puntaje. Misma correccion y mismo
+ * emparejamiento por nombre que `sugerirPuntajesDesdeCorrecciones`; solo se
+ * devuelve un comentario si ese criterio tambien tiene puntaje propuesto, asi
+ * nunca queda un comentario sin puntaje (que `validateCriterios` frena).
+ */
+export function sugerirComentariosDesdeCorrecciones(
+  rows: RubricaRowInput[],
+  correcciones: CorreccionIA[],
+): Record<string, string> {
+  const puntajes = sugerirPuntajesDesdeCorrecciones(rows, correcciones)
+  const correccionDe = elegirCorreccionPorFila(correcciones)
+  const normalizar = (v: unknown) =>
+    String(v ?? "")
+      .trim()
+      .toLowerCase()
+  const comentarios: Record<string, string> = {}
+  for (const row of rows) {
+    if (!(row.key in puntajes)) continue
+    const c = correccionDe(row)
+    const match = c?.desglose.find(
+      (criterio) => normalizar(criterio.nombre ?? criterio.criterio) === normalizar(row.nombre),
+    )
+    const texto = match?.justificacion ?? match?.comentario
+    if (typeof texto === "string" && texto.trim() !== "") comentarios[row.key] = texto.trim()
+  }
+  return comentarios
 }

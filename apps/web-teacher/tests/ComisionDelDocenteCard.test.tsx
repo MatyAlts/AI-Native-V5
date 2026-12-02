@@ -60,7 +60,8 @@ describe("ComisionDelDocenteCard", () => {
     expect(kpis).toHaveTextContent("12")
     expect(kpis).toHaveTextContent(/alertas/)
     expect(kpis).toHaveTextContent("2")
-    expect(kpis).toHaveTextContent(/adversos sem\./)
+    // HU-075 C02: la tarjeta ya no muestra adversos.
+    expect(kpis).not.toHaveTextContent(/advers/i)
     expect(screen.getByTestId("comision-card-cohort-link")).toHaveTextContent(/Ver cohorte/i)
   })
 
