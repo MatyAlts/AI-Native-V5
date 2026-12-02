@@ -119,6 +119,7 @@ export function CorreccionesView({ comisionId, getToken }: Props) {
         description="Cola de corrección: calificá cada entrega pendiente y avanzá automáticamente a la siguiente sin volver a la lista."
         eyebrow="Inicio · Correcciones · Lote"
         helpContent={helpContent.correcciones}
+        fullWidth
       >
         <BatchGradingView
           queue={view.queue}
@@ -135,6 +136,8 @@ export function CorreccionesView({ comisionId, getToken }: Props) {
       description="La IA corrige, vos revisás ejercicio por ejercicio y publicás la nota."
       eyebrow="Inicio · Correcciones · Detalle"
       helpContent={helpContent.correcciones}
+      // HU-075 C14: corregir usa todo el ancho de la pantalla.
+      fullWidth
     >
       <GradingFormView
         entrega={view.entrega}
@@ -1699,7 +1702,7 @@ function GradingFormView({
   }
 
   return (
-    <div className="space-y-6 max-w-3xl" data-testid="grading-form-view">
+    <div className="space-y-6" data-testid="grading-form-view">
       {/* En modo cola el back lo provee el header de la cola (Salir de la cola). */}
       {!queueMode && (
         <button
@@ -2019,158 +2022,169 @@ function GradingFormView({
                   </button>
 
                   {open && (
-                    <div id={panelId} className="border-t border-border-soft px-4 py-4 space-y-4">
-                      {desanimo.length > 0 && (
-                        <p className="rounded-xl border border-warning/30 bg-warning-soft/60 px-3 py-2 text-xs text-ink">
-                          <span className="font-semibold text-warning">Desánimo: </span>
-                          escribió «{desanimo[0]}». Conviene arrancar la devolución por lo que le
-                          salió bien.
-                        </p>
-                      )}
-                      <EjercicioCodigo
-                        resolvedEpisodeId={grupo.resolvedEpisodeId}
-                        orden={grupo.orden}
-                        active={open}
-                        getToken={getToken}
-                        codigoEntregado={buscarArtefacto(artefactos, grupo)?.codigo ?? null}
-                        artefactoListo={artefactoListo}
-                      />
+                    <div
+                      id={panelId}
+                      // HU-075 C14: en pantallas anchas, dos columnas. A la
+                      // izquierda lo que hizo el alumno (código y cómo
+                      // trabajó); a la derecha la propuesta de la IA, la
+                      // rúbrica y el «Aceptar». En pantallas chicas, apilado.
+                      className="grid gap-5 border-t border-border-soft px-5 py-5 lg:grid-cols-2 lg:gap-6"
+                    >
+                      <div className="min-w-0 space-y-4">
+                        {desanimo.length > 0 && (
+                          <p className="rounded-xl border border-warning/30 bg-warning-soft/60 px-3 py-2 text-xs text-ink">
+                            <span className="font-semibold text-warning">Desánimo: </span>
+                            escribió «{desanimo[0]}». Conviene arrancar la devolución por lo que le
+                            salió bien.
+                          </p>
+                        )}
+                        <EjercicioCodigo
+                          resolvedEpisodeId={grupo.resolvedEpisodeId}
+                          orden={grupo.orden}
+                          active={open}
+                          getToken={getToken}
+                          codigoEntregado={buscarArtefacto(artefactos, grupo)?.codigo ?? null}
+                          artefactoListo={artefactoListo}
+                        />
+                      </div>
 
-                      {/* Correccion asistida de ESTE ejercicio. Va por
+                      <div className="min-w-0 space-y-4 lg:border-l lg:border-border-soft lg:pl-6">
+                        {/* Correccion asistida de ESTE ejercicio. Va por
                           ejercicio y no por entrega porque cada uno se corrige
                           contra su propia rubrica: una sola nota para el TP
                           entero permitiria que una pieza del ejercicio 3
                           cuente como cumplimiento de un criterio del 1. */}
-                      <CorreccionIAPanel
-                        enRevision={entrega.estado === "submitted"}
-                        entregaId={entrega.id}
-                        orden={grupo.orden}
-                        getToken={getToken}
-                        onCambio={(c) => {
-                          // Se reemplaza la del mismo ejercicio en vez de
-                          // apilar: si no, la card veria dos correcciones del
-                          // mismo `orden` y el promedio dependeria de cual
-                          // gana el desempate.
-                          setCorreccionesIA((prev) => [...prev.filter((p) => p.id !== c.id), c])
-                        }}
-                      />
+                        <CorreccionIAPanel
+                          enRevision={entrega.estado === "submitted"}
+                          entregaId={entrega.id}
+                          orden={grupo.orden}
+                          getToken={getToken}
+                          onCambio={(c) => {
+                            // Se reemplaza la del mismo ejercicio en vez de
+                            // apilar: si no, la card veria dos correcciones del
+                            // mismo `orden` y el promedio dependeria de cual
+                            // gana el desempate.
+                            setCorreccionesIA((prev) => [...prev.filter((p) => p.id !== c.id), c])
+                          }}
+                        />
 
-                      {tieneRub && (
-                        <div>
-                          <p className="text-[10px] font-mono uppercase tracking-wider text-muted-soft mb-1">
-                            {conPropuesta ? "Rúbrica · propuesta de la IA" : "Rúbrica"}
-                          </p>
-                          <div className="divide-y divide-border-soft">
-                            {grupo.rows.map((row) => {
-                              const inputId = `crit-${row.key.replace(/[^a-zA-Z0-9_-]/g, "-")}`
-                              return (
-                                <div
-                                  key={row.key}
-                                  data-testid={`criterio-row-${row.key}`}
-                                  className="py-2.5 first:pt-0"
-                                >
-                                  <div className="flex items-start justify-between gap-3">
-                                    <div className="min-w-0 flex-1">
-                                      <label htmlFor={inputId} className="block text-sm text-ink">
-                                        {row.nombre}
-                                      </label>
-                                      {row.descripcion && (
-                                        <p className="text-xs text-muted mt-0.5 leading-relaxed">
-                                          {row.descripcion}
-                                        </p>
-                                      )}
+                        {tieneRub && (
+                          <div>
+                            <p className="text-[10px] font-mono uppercase tracking-wider text-muted-soft mb-1">
+                              {conPropuesta ? "Rúbrica · propuesta de la IA" : "Rúbrica"}
+                            </p>
+                            <div className="divide-y divide-border-soft">
+                              {grupo.rows.map((row) => {
+                                const inputId = `crit-${row.key.replace(/[^a-zA-Z0-9_-]/g, "-")}`
+                                return (
+                                  <div
+                                    key={row.key}
+                                    data-testid={`criterio-row-${row.key}`}
+                                    className="py-2.5 first:pt-0"
+                                  >
+                                    <div className="flex items-start justify-between gap-3">
+                                      <div className="min-w-0 flex-1">
+                                        <label htmlFor={inputId} className="block text-sm text-ink">
+                                          {row.nombre}
+                                        </label>
+                                        {row.descripcion && (
+                                          <p className="text-xs text-muted mt-0.5 leading-relaxed">
+                                            {row.descripcion}
+                                          </p>
+                                        )}
+                                      </div>
+                                      <div className="flex items-center gap-1.5 shrink-0">
+                                        <input
+                                          id={inputId}
+                                          type="number"
+                                          min="0"
+                                          max={row.puntajeMax}
+                                          step="0.5"
+                                          value={scoresEf[row.key] ?? ""}
+                                          onChange={(e) =>
+                                            setCriterioScores((prev) => ({
+                                              ...prev,
+                                              [row.key]: e.target.value,
+                                            }))
+                                          }
+                                          disabled={!editable}
+                                          data-testid={`criterio-puntaje-${row.key}`}
+                                          className="w-16 border border-border rounded px-2 py-1.5 text-sm text-ink bg-surface focus:outline-none focus:ring-1 focus:ring-ink disabled:bg-surface-alt disabled:text-muted tabular-nums"
+                                          placeholder="0"
+                                        />
+                                        <span className="text-xs text-muted font-mono tabular-nums">
+                                          / {row.puntajeMax}
+                                        </span>
+                                      </div>
                                     </div>
-                                    <div className="flex items-center gap-1.5 shrink-0">
-                                      <input
-                                        id={inputId}
-                                        type="number"
-                                        min="0"
-                                        max={row.puntajeMax}
-                                        step="0.5"
-                                        value={scoresEf[row.key] ?? ""}
-                                        onChange={(e) =>
-                                          setCriterioScores((prev) => ({
-                                            ...prev,
-                                            [row.key]: e.target.value,
-                                          }))
-                                        }
-                                        disabled={!editable}
-                                        data-testid={`criterio-puntaje-${row.key}`}
-                                        className="w-16 border border-border rounded px-2 py-1.5 text-sm text-ink bg-surface focus:outline-none focus:ring-1 focus:ring-ink disabled:bg-surface-alt disabled:text-muted tabular-nums"
-                                        placeholder="0"
-                                      />
-                                      <span className="text-xs text-muted font-mono tabular-nums">
-                                        / {row.puntajeMax}
-                                      </span>
-                                    </div>
+                                    <input
+                                      type="text"
+                                      value={commentsEf[row.key] ?? ""}
+                                      onChange={(e) =>
+                                        setCriterioComments((prev) => ({
+                                          ...prev,
+                                          [row.key]: e.target.value,
+                                        }))
+                                      }
+                                      disabled={!editable}
+                                      data-testid={`criterio-comentario-${row.key}`}
+                                      aria-label={`Comentario de ${row.nombre}`}
+                                      className="mt-2 w-full border border-border rounded px-2.5 py-1.5 text-xs text-ink bg-surface focus:outline-none focus:ring-1 focus:ring-ink disabled:bg-surface-alt disabled:text-muted"
+                                      placeholder="Comentario para el alumno (opcional)"
+                                    />
                                   </div>
-                                  <input
-                                    type="text"
-                                    value={commentsEf[row.key] ?? ""}
-                                    onChange={(e) =>
-                                      setCriterioComments((prev) => ({
-                                        ...prev,
-                                        [row.key]: e.target.value,
-                                      }))
-                                    }
-                                    disabled={!editable}
-                                    data-testid={`criterio-comentario-${row.key}`}
-                                    aria-label={`Comentario de ${row.nombre}`}
-                                    className="mt-2 w-full border border-border rounded px-2.5 py-1.5 text-xs text-ink bg-surface focus:outline-none focus:ring-1 focus:ring-ink disabled:bg-surface-alt disabled:text-muted"
-                                    placeholder="Comentario para el alumno (opcional)"
-                                  />
-                                </div>
-                              )
-                            })}
+                                )
+                              })}
+                            </div>
+                            <div className="flex items-center justify-end gap-2 pt-2.5 text-sm">
+                              <span className="text-muted">Subtotal</span>
+                              <span className="font-mono tabular-nums text-ink">
+                                {st.filled > 0 ? st.sumP : "—"}
+                                <span className="text-muted-soft"> / {st.sumMax}</span>
+                              </span>
+                            </div>
                           </div>
-                          <div className="flex items-center justify-end gap-2 pt-2.5 text-sm">
-                            <span className="text-muted">Subtotal</span>
-                            <span className="font-mono tabular-nums text-ink">
-                              {st.filled > 0 ? st.sumP : "—"}
-                              <span className="text-muted-soft"> / {st.sumMax}</span>
-                            </span>
-                          </div>
-                        </div>
-                      )}
+                        )}
 
-                      {/* HU-075 (C04b): el ejercicio cuenta como revisado solo
+                        {/* HU-075 (C04b): el ejercicio cuenta como revisado solo
                           cuando el docente lo acepta. Cambiar un puntaje no. */}
-                      {entrega.estado === "submitted" && (
-                        <div className="flex flex-wrap items-center justify-end gap-3 border-t border-border-soft pt-3">
-                          {revisado ? (
-                            <>
-                              <span className="inline-flex items-center gap-1.5 text-sm font-medium text-success">
-                                <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                                Revisado
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => volverARevisar(grupo)}
-                                className="press-shrink text-xs text-muted hover:text-ink hover:underline"
-                              >
-                                Volver a revisarlo
-                              </button>
-                            </>
-                          ) : (
-                            <>
-                              <span className="text-xs text-muted">
-                                {conPropuesta
-                                  ? "Si estás de acuerdo con la IA, aceptala; si no, cambiá lo que haga falta y aceptá."
-                                  : "Cuando termines de revisarlo, marcalo."}
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() => aceptarEjercicio(grupo)}
-                                data-testid={`aceptar-ej-${grupo.orden}`}
-                                className="press-shrink inline-flex items-center gap-1.5 rounded-lg bg-accent-brand px-3.5 py-2 text-sm font-medium text-white hover:bg-accent-brand-deep transition-colors"
-                              >
-                                <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-                                {conPropuesta ? "Aceptar la propuesta" : "Aceptar: ya lo revisé"}
-                              </button>
-                            </>
-                          )}
-                        </div>
-                      )}
+                        {entrega.estado === "submitted" && (
+                          <div className="flex flex-wrap items-center justify-end gap-3 border-t border-border-soft pt-3">
+                            {revisado ? (
+                              <>
+                                <span className="inline-flex items-center gap-1.5 text-sm font-medium text-success">
+                                  <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                                  Revisado
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => volverARevisar(grupo)}
+                                  className="press-shrink text-xs text-muted hover:text-ink hover:underline"
+                                >
+                                  Volver a revisarlo
+                                </button>
+                              </>
+                            ) : (
+                              <>
+                                <span className="text-xs text-muted">
+                                  {conPropuesta
+                                    ? "Si estás de acuerdo con la IA, aceptala; si no, cambiá lo que haga falta y aceptá."
+                                    : "Cuando termines de revisarlo, marcalo."}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => aceptarEjercicio(grupo)}
+                                  data-testid={`aceptar-ej-${grupo.orden}`}
+                                  className="press-shrink inline-flex items-center gap-1.5 rounded-lg bg-accent-brand px-3.5 py-2 text-sm font-medium text-white hover:bg-accent-brand-deep transition-colors"
+                                >
+                                  <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                                  {conPropuesta ? "Aceptar la propuesta" : "Aceptar: ya lo revisé"}
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        )}
+                      </div>
                     </div>
                   )}
                 </div>
