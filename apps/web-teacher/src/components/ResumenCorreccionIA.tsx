@@ -11,8 +11,8 @@
  *    ver de donde sale el numero que va a usar como base.
  * 2. **Si falta una correccion, no promedia.** Nombra los que faltan en vez
  *    de dar un numero que se lee como la nota del TP y no lo es.
- * 3. **El desglose de Active-IA se muestra SOLO, tal cual vino.** Pasarlo a
- *    la rubrica es aparte: "Completar criterios desde Active-IA" (HU-013) y
+ * 3. **El desglose de la IA se muestra SOLO, tal cual vino.** Pasarlo a
+ *    la rubrica es aparte: "Completar criterios desde la IA" (HU-013) y
  *    "Usar como base" delegan en `sugerirPuntajesDesdeCorrecciones`, que solo
  *    llena casilleros vacios con nombre y maximo iguales.
  */
@@ -58,10 +58,10 @@ export function ResumenCorreccionIA({
     (c) => c.estado === "done" && Array.isArray(c.desglose) && c.desglose.length > 0,
   )
 
-  // Decision de producto (Juani, 2026-09-24): la sugerencia se presenta SIEMPRE
-  // como "Active-IA", aunque bajo el capo corra el corrector propio. Es branding
-  // del producto y revierte el ajuste BUG-11 que la atribuia al motor real.
-  const motorLabel = "Active-IA"
+  // HU-075 (C12, 01/12): la que corrige es «la IA". Produccion corre el motor
+  // propio (`CORRECCION_MOTOR=nativa`); nombrar a Active-IA, que no se usa,
+  // confundia al docente. Reemplaza la decision de branding del 2026-09-24.
+  const motorLabel = "la IA"
 
   // Sin ninguna correccion terminada no hay nada que resumir, y una card
   // vacia que dice "faltan 4" antes de que el docente pida la primera seria
@@ -80,7 +80,7 @@ export function ResumenCorreccionIA({
         </p>
         <span className="ml-auto">
           <HelpButton
-            title="La sugerencia de Active-IA"
+            title="La propuesta de la IA"
             content={helpContent.correccionSugerida}
             size="sm"
           />
@@ -162,42 +162,12 @@ export function ResumenCorreccionIA({
 
       <Desgloses correcciones={correcciones} />
 
-      {/* Los modos de fallo MEDIDOS de este motor. No es un disclaimer
-          generico: cada uno tiene un caso control detras. */}
-      <details className="text-xs text-muted">
-        <summary className="cursor-pointer">Qué hace bien y qué no este motor</summary>
-        <ul className="mt-2 list-disc list-inside space-y-1">
-          <li>
-            <strong>Cuenta presencia, no vinculo.</strong> Le dio 100/100 a una entrega con "3
-            categorías OK" y "10 productos OK" donde ningún producto quedaba vinculado a ninguna
-            categoría.
-          </li>
-          <li>
-            <strong>Elogia lo hardcodeado.</strong> Puntaje completo a una "búsqueda" que era{" "}
-            <code>if puntajes[i] == 990</code>.
-          </li>
-          <li>
-            <strong>Puede recomendar lo que la cátedra prohíbe.</strong> Sugirió try/except en
-            Programación 1, donde la consigna lo veda.
-          </li>
-          <li>
-            Gana donde tiene la rúbrica cargada y el humano no la leyó. Pierde donde hay que
-            entender si el programa <em>responde la pregunta</em>.
-          </li>
-          <li>
-            <strong>El chequeo de suma no lo cubre todo.</strong> Verifica que los criterios sumen
-            el total, y nada más. El 2026-08-17 una rúbrica declaraba una reducción del 30% que el
-            motor no aplicó: los criterios sumaban exacto y la nota estaba mal igual.{" "}
-            <em>Que el desglose cierre no prueba que la nota sea correcta.</em>
-          </li>
-        </ul>
-      </details>
     </section>
   )
 }
 
 /**
- * El desglose de cada correccion, tal como lo devolvio Active-IA.
+ * El desglose de cada correccion, tal como lo devolvio la IA.
  *
  * Deliberadamente NO se cruza con la rubrica local. `mapSavedToInputs`
  * empareja criterios por string, y dos criterios que se llaman parecido
@@ -222,7 +192,7 @@ function Desgloses({ correcciones }: { correcciones: CorreccionIA[] }) {
             <ul className="space-y-0.5 text-xs">
               {c.desglose.map((criterio, i) => {
                 // `sin_ejecucion` lo estampa el backend con los criterios que
-                // Active-IA cerro en 0 porque el código no compilaba (§3.2 de
+                // La IA cerro en 0 porque el código no compilaba (§3.2 de
                 // su contrato). "No lo hizo" y "no se pudo verificar" son dos
                 // cosas distintas, y solo una es culpa del alumno: mostrarlas
                 // iguales es el mismo modo de falla que le reportamos al motor.

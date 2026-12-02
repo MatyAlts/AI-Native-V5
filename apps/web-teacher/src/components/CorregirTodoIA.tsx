@@ -415,8 +415,8 @@ export function CorregirTodoIA({
             )}
             {simuladas.length > 0 && (
               <p className="text-[13px] text-warning" data-testid="previa-simulada">
-                La rúbrica de {simuladas.map((o) => `Ej ${o}`).join(", ")} es SIMULADA: no existe en
-                Active-IA. Ese resultado no va a servir.
+                La rúbrica de {simuladas.map((o) => `Ej ${o}`).join(", ")} es de prueba (simulada):
+                ese resultado no va a servir.
               </p>
             )}
             <div className="flex flex-wrap justify-end gap-2 pt-1">

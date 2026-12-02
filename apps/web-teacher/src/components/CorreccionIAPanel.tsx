@@ -259,13 +259,13 @@ function PreviewCard({
       {/* Una rubrica desactualizada no da una nota floja: corrige otra cosa. */}
       {desactualizada && (
         <p className="text-warning" data-testid="correccion-ia-rubrica-vieja">
-          La rúbrica de Active-IA quedó desactualizada respecto de la de acá. Sincronizala antes de
-          corregir, o el resultado va a evaluar otra cosa.
+          La rúbrica que usa la IA quedó desactualizada respecto de la del ejercicio: el resultado
+          va a evaluar otra cosa.
         </p>
       )}
       {preview.rubrica_simulada && (
         <p className="text-warning" data-testid="correccion-ia-rubrica-simulada">
-          Esta rúbrica es SIMULADA: no existe en Active-IA. El resultado no va a servir.
+          Esta rúbrica es de prueba (simulada): el resultado no va a servir.
         </p>
       )}
       {preview.ya_corregido && (
@@ -387,8 +387,7 @@ function Resultado({
       data-testid="correccion-ia-resultado"
     >
       <p className="text-body">
-        {/* Decision de producto (Juani, 2026-09-24): se muestra SIEMPRE "Active-IA",
-            aunque corra el corrector propio. Branding del producto, revierte BUG-11. */}
+        {/* HU-075 (C12): la que corrige es «la IA»; Active-IA no se nombra. */}
         {enRevision && correccion.nota_100 !== null ? (
           <>
             La IA propone <strong>{redondearA10(correccion.nota_100)}/10</strong> para este
@@ -396,7 +395,7 @@ function Resultado({
           </>
         ) : (
           <>
-            Active-IA sugiere <strong>{correccion.nota_100}/100</strong>
+            La IA sugiere <strong>{correccion.nota_100}/100</strong>
           </>
         )}
       </p>

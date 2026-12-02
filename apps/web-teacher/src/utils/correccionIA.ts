@@ -460,7 +460,7 @@ export interface ResultadoCompletarCriterios {
 }
 
 /**
- * Lo que hace "Completar criterios desde Active-IA" (HU-013), con el resultado
+ * Lo que hace "Completar criterios desde la IA" (HU-013), con el resultado
  * que se le muestra al docente. No escribe nada: devuelve que escribir.
  */
 export function completarCriteriosDesdeCorrecciones(

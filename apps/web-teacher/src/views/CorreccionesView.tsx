@@ -1843,7 +1843,7 @@ function GradingFormView({
         getToken={getToken}
       />
 
-      {/* Sugerencia de Active-IA: el cálculo ponderado, plegado. La nota
+      {/* Sugerencia de la IA: el cálculo ponderado, plegado. La nota
           sugerida es UNA sola (HU-075 C04) y vive en el paso 3; esto muestra
           de dónde sale lo que propuso la IA y no escribe la nota. */}
       {correccionesIA.some((c) => c.estado === "done") && (
