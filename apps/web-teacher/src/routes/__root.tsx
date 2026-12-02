@@ -30,14 +30,11 @@ import {
 import {
   BarChart3,
   BookOpen,
-  Bot,
   CheckSquare,
   ClipboardList,
   Compass,
-  Cpu,
   Download,
   FlaskConical,
-  FolderOpen,
   GraduationCap,
   Group,
   Home,
@@ -110,6 +107,10 @@ export const NAV_RESTRINGIDO: NavGroup[] = [
 // llegaba escribiendo la URL a mano. Un menu es de las pocas cosas que se
 // verifican mirando, y por eso nadie lo miro.
 //
+// HU-075 (C11, ajustes de la demo): sin «Active-IA», «Uso de IA» ni
+// «Materiales». La corrección con IA corre con el motor propio
+// (`CORRECCION_MOTOR=nativa`) y no necesita conectar ninguna cuenta.
+//
 // HU-075 (C01): un solo menú, sin interruptor Docente/Investigador. Lo del día
 // a día arriba; lo de investigación en un grupo plegado al final, con las
 // mismas rutas de siempre (N03: ninguna vista desaparece).
@@ -126,17 +127,9 @@ export const NAV_GROUPS: GrupoMenu[] = [
       { id: "/campus", label: "Campus del curso", icon: LayoutTemplate },
       { id: "/ejercicios", label: "Banco de ejercicios", icon: BookOpen },
       { id: "/tareas-practicas", label: "Trabajos Prácticos", icon: ClipboardList },
-      { id: "/materiales", label: "Materiales", icon: FolderOpen },
       { id: "/correcciones", label: "Correcciones", icon: CheckSquare },
       // Ayuda HUMANA: lo que los alumnos le piden al docente desde el ejercicio.
       { id: "/pedidos-ayuda", label: "Pedidos de ayuda", icon: LifeBuoy },
-      // Va DEBAJO de Correcciones porque es su continuacion: acá el docente
-      // conecta su cuenta de Active-IA y sincroniza las rubricas, que es lo
-      // que habilita el boton "Corregir con IA". La ruta existio meses sin
-      // puerta en el menu (ver `navegacionAlcanzable.test.ts`). El `comisionId`
-      // lo arrastra el menu entre rutas (ver `carry` mas abajo).
-      { id: "/activeia", label: "Active-IA", icon: Bot },
-      { id: "/uso-ia", label: "Uso de IA", icon: Cpu },
     ],
   },
   {
