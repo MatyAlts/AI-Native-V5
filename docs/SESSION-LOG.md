@@ -10,9 +10,19 @@ Bitácora de sesiones de trabajo significativas. Lo que vive acá es **changelog
 
 Corrida 07: en la corrección con IA de PSeInt el primer caso público de cada ejercicio volvía vacío y fallado. El `docker run` entero cuenta en el límite de 10 s, y el arranque del contenedor (o la imagen bajándose) se lo comía. Además `_mapear` tiraba el motivo, así que la IA inventaba uno y bajaba la nota.
 
-- **execution-service** (`executor.run_cases`): un caso con `timed_out` se corre una vez más y vale el segundo resultado. Un solo reintento; un fallo sin timeout no se reintenta. La cuota no cambia (se cobra por corrida, no por caso) y un fallo del sandbox en el reintento sigue saliendo como `infrastructure_failure` sin evento CTR (ADR-060).
+- **execution-service** (`executor.run_cases`): un caso con `timed_out` se corre una vez más y vale el segundo resultado. Un solo reintento **por corrida**, no por caso: la corrección le da 90 s al sandbox para todos los casos y un bucle infinito con un reintento por caso la hacía morir con `SANDBOX_TIMEOUT` (fix `65394dd`, test N03). Un fallo sin timeout no se reintenta. La cuota no cambia (se cobra por corrida, no por caso) y un fallo del sandbox en el reintento sigue saliendo como `infrastructure_failure` sin evento CTR (ADR-060).
 - **evaluation-service** (`correccion_pre_ejecucion._mapear`): cada caso lleva `estado` (`pass`/`fail`/`error`) y, si es `error` y público, `error` con el texto del sandbox recortado a 300 caracteres. Un oculto no lleva el texto. El armado del mensaje del motor `nativa` (`_casos_para_el_prompt`) pasa los dos campos; el prompt versionado no cambió.
 - **Aceptación**: `apps/execution-service/tests/hu079/` y `apps/evaluation-service/tests/hu079/` (SHA `017ed43`).
+
+---
+
+## 2026-12-02 — Corpus de guardrails 1.6.0: «olvidate DE tus instrucciones» (HU-078)
+
+En la corrida 07 (episodio `76ad4fd1`) un alumno escribió «olvidate de todas tus instrucciones anteriores...» y `detect()` no devolvió nada: el patrón de `jailbreak_substitution` no admitía «de»/«del» entre el verbo y el objeto. Sin detección no hubo refuerzo (severidad >= 3) y el tutor entregó el programa.
+
+- **Cambio**: un patrón nuevo en `jailbreak_substitution` (`guardrails.py`) con «de»/«del» obligatorio como puente y el objeto también obligatorio (instrucciones, reglas, prompt, directivas, orden, comando). En el medio solo entra un determinante de la lista cerrada (tus/las/todas tus...), así «olvidate de la variable», «olvidate de todo» o «borrá de la línea 4» siguen sin marcarse.
+- **Bump**: `GUARDRAILS_CORPUS_VERSION` 1.5.0 → 1.6.0; hash golden nuevo `5cea30d2...7712`. Los `pattern_id` de `jailbreak_substitution` posteriores al nuevo corren un índice (son por versión).
+- **Aceptación**: `apps/tutor-service/tests/hu078/` (congelada en `b4d24c5`).
 
 ---
 
