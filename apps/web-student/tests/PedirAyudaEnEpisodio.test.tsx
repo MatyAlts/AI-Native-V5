@@ -1,6 +1,6 @@
 /**
- * El boton "Pedir ayuda a tu docente" en la pantalla del episodio
- * (change alumno-pide-ayuda-al-docente).
+ * El boton "Errores de la plataforma" en la pantalla del episodio
+ * (change alumno-pide-ayuda-al-docente; HU-076: solo errores, sin motivo).
  *
  * Dos lugares: el header del episodio abierto y la pantalla de error "El
  * ejercicio no terminó de abrirse" (el caso por el que existe el change: el
@@ -136,10 +136,12 @@ describe("header del episodio abierto", () => {
 
     const boton = await vista.findByTestId("pedir-ayuda-button")
     fireEvent.click(boton)
-    fireEvent.click(await vista.findByLabelText(/No puedo avanzar/i))
+    fireEvent.change(await vista.findByLabelText(/Qué falló/i), {
+      target: { value: "No anda" },
+    })
     fireEvent.click(within(vista.getByRole("dialog")).getByRole("button", { name: /^Enviar/i }))
 
-    await waitFor(() => expect(vista.getByText(/Tu pedido le llegó a tu docente/i)).toBeTruthy())
+    await waitFor(() => expect(vista.getByText(/Tu reporte le llegó a tu docente/i)).toBeTruthy())
     const post = vi
       .mocked(fetch)
       .mock.calls.find(
@@ -152,7 +154,7 @@ describe("header del episodio abierto", () => {
       episode_id: EPISODIO_ID,
       ejercicio_orden: 1,
       entrega_id: ENTREGA_ID,
-      categoria: "no_puedo_avanzar",
+      categoria: "error_plataforma",
       contexto: { pantalla: "episodio" },
     })
   })
@@ -166,9 +168,11 @@ describe("header del episodio abierto", () => {
     const antes = urls.length
 
     fireEvent.click(boton)
-    fireEvent.click(await vista.findByLabelText(/No puedo avanzar/i))
+    fireEvent.change(await vista.findByLabelText(/Qué falló/i), {
+      target: { value: "No anda" },
+    })
     fireEvent.click(within(vista.getByRole("dialog")).getByRole("button", { name: /^Enviar/i }))
-    await waitFor(() => expect(vista.getByText(/Tu pedido le llegó/i)).toBeTruthy())
+    await waitFor(() => expect(vista.getByText(/Tu reporte le llegó/i)).toBeTruthy())
 
     const nuevas = urls.slice(antes).map((u) => u.url)
     expect(nuevas.length).toBeGreaterThan(0)
@@ -180,16 +184,18 @@ describe("header del episodio abierto", () => {
 })
 
 describe("pantalla 'El ejercicio no terminó de abrirse'", () => {
-  it("con el contexto del ejercicio, ofrece pedir ayuda con el episodio de la URL", async () => {
+  it("con el contexto del ejercicio, ofrece reportar el error con el episodio de la URL", async () => {
     getEstado.mockRejectedValue(new EpisodeStateError(404, "x"))
     const vista = montar(true)
 
     await vista.findByText(/no termin[oó] de abrirse/i)
     fireEvent.click(vista.getByTestId("pedir-ayuda-button"))
-    fireEvent.click(await vista.findByLabelText(/Error de la plataforma/i))
+    fireEvent.change(await vista.findByLabelText(/Qué falló/i), {
+      target: { value: "No anda" },
+    })
     fireEvent.click(within(vista.getByRole("dialog")).getByRole("button", { name: /^Enviar/i }))
 
-    await waitFor(() => expect(vista.getByText(/Tu pedido le llegó a tu docente/i)).toBeTruthy())
+    await waitFor(() => expect(vista.getByText(/Tu reporte le llegó a tu docente/i)).toBeTruthy())
     const post = vi
       .mocked(fetch)
       .mock.calls.find(

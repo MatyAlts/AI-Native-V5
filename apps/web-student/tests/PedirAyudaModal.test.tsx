@@ -1,7 +1,8 @@
 /**
- * Modal "Pedir ayuda a tu docente" (change alumno-pide-ayuda-al-docente).
+ * Modal "Errores de la plataforma" (change alumno-pide-ayuda-al-docente;
+ * HU-076: solo errores de la plataforma, sin elegir motivo, mensaje obligatorio).
  *
- * El pedido va a una PERSONA (los docentes de la comision), no al tutor: no
+ * El reporte va a una PERSONA (los docentes de la comision), no al tutor: no
  * emite nada al CTR. Estos tests fijan el contrato del modal; que el boton no
  * toque el episodio se prueba en `PedirAyudaEnEpisodio.test.tsx`.
  */
@@ -71,6 +72,11 @@ function montar(extra: Partial<React.ComponentProps<typeof PedirAyudaModal>> = {
   return { onClose }
 }
 
+/** HU-076: el mensaje («¿Qué falló?») es lo que habilita el envio. */
+function escribir(texto = "Probar no responde") {
+  fireEvent.change(screen.getByLabelText(/Qué falló/i), { target: { value: texto } })
+}
+
 beforeEach(() => {
   mockFetch({})
 })
@@ -81,11 +87,11 @@ afterEach(() => {
 })
 
 describe("PedirAyudaModal", () => {
-  it("aclara que el pedido le llega al docente (HU-062 C01)", () => {
+  it("aclara que el reporte le llega al docente (HU-062 C01, HU-076)", () => {
     montar()
-    const aviso = screen.getByText(/^Esto le llega a tu docente/)
+    const aviso = screen.getByText(/^Contale a tu docente/)
     expect(aviso.textContent?.replace(/\s+/g, " ").trim()).toBe(
-      "Esto le llega a tu docente. No es una pista: el tutor sigue siendo tu ayuda para resolver el ejercicio.",
+      "Contale a tu docente qué falló en la plataforma: le llega con el ejercicio y el episodio adjuntos. Las dudas sobre el ejercicio preguntáselas al tutor.",
     )
   })
 
@@ -95,26 +101,26 @@ describe("PedirAyudaModal", () => {
     expect(modal.textContent ?? "").not.toMatch(/no al tutor/i)
   })
 
-  it("Enviar esta deshabilitado sin categoria y se habilita al elegirla", () => {
+  it("Enviar esta deshabilitado sin mensaje y se habilita al escribirlo", () => {
     montar()
     const enviar = screen.getByRole("button", { name: /^Enviar/i }) as HTMLButtonElement
     expect(enviar.disabled).toBe(true)
 
-    fireEvent.click(screen.getByLabelText(/No puedo avanzar/i))
+    escribir("   ")
+    expect(enviar.disabled).toBe(true)
+
+    escribir()
 
     expect(enviar.disabled).toBe(false)
   })
 
   it("manda categoria, mensaje y contexto a POST /api/v1/pedidos-ayuda", async () => {
     montar()
-    fireEvent.click(screen.getByLabelText(/No puedo avanzar/i))
-    fireEvent.change(screen.getByLabelText(/Mensaje/i), {
-      target: { value: "no entiendo el while" },
-    })
+    escribir("Probar no responde")
 
     fireEvent.click(screen.getByRole("button", { name: /^Enviar/i }))
 
-    await waitFor(() => expect(screen.getByText(/Tu pedido le llegó a tu docente/i)).toBeTruthy())
+    await waitFor(() => expect(screen.getByText(/Tu reporte le llegó a tu docente/i)).toBeTruthy())
     const post = llamadas.find((l) => l.method === "POST")
     expect(post?.url).toBe("/api/v1/pedidos-ayuda")
     expect(post?.body).toMatchObject({
@@ -122,8 +128,8 @@ describe("PedirAyudaModal", () => {
       ejercicio_orden: 2,
       episode_id: EP,
       entrega_id: ENTREGA,
-      categoria: "no_puedo_avanzar",
-      mensaje: "no entiendo el while",
+      categoria: "error_plataforma",
+      mensaje: "Probar no responde",
       contexto: { pantalla: "episodio" },
     })
   })
@@ -135,7 +141,7 @@ describe("PedirAyudaModal", () => {
       ejercicioOrden: undefined,
       entregaId: undefined,
     })
-    fireEvent.click(screen.getByLabelText(/Error de la plataforma/i))
+    escribir()
 
     fireEvent.click(screen.getByRole("button", { name: /^Enviar/i }))
 
@@ -144,12 +150,12 @@ describe("PedirAyudaModal", () => {
     expect(body.categoria).toBe("error_plataforma")
     expect(body).not.toHaveProperty("episode_id")
     expect(body).not.toHaveProperty("ejercicio_orden")
-    expect(body).not.toHaveProperty("mensaje")
+    expect(body).not.toHaveProperty("entrega_id")
   })
 
   it("incluye el texto de error visible cuando lo hay", async () => {
     montar({ pantalla: "episodio_error", errorVisible: "El ejercicio no terminó de abrirse." })
-    fireEvent.click(screen.getByLabelText(/Error de la plataforma/i))
+    escribir()
 
     fireEvent.click(screen.getByRole("button", { name: /^Enviar/i }))
 
@@ -165,12 +171,12 @@ describe("PedirAyudaModal", () => {
       post: { status: 429, body: { detail: "Esperá 50 segundos antes de mandar otro pedido." } },
     })
     montar()
-    fireEvent.click(screen.getByLabelText(/No puedo avanzar/i))
+    escribir()
 
     fireEvent.click(screen.getByRole("button", { name: /^Enviar/i }))
 
     await waitFor(() => expect(screen.getByText(/Esperá 50 segundos/i)).toBeTruthy())
-    expect(screen.queryByText(/Tu pedido le llegó/i)).toBeNull()
+    expect(screen.queryByText(/Tu reporte le llegó/i)).toBeNull()
   })
 
   it("409: muestra el motivo y no da el pedido por enviado", async () => {
@@ -178,30 +184,30 @@ describe("PedirAyudaModal", () => {
       post: { status: 409, body: { detail: "Ya tenés 3 pedidos sin responder en este trabajo." } },
     })
     montar()
-    fireEvent.click(screen.getByLabelText(/Otro/i))
+    escribir()
 
     fireEvent.click(screen.getByRole("button", { name: /^Enviar/i }))
 
     await waitFor(() => expect(screen.getByText(/Ya tenés 3 pedidos sin responder/i)).toBeTruthy())
-    expect(screen.queryByText(/Tu pedido le llegó/i)).toBeNull()
+    expect(screen.queryByText(/Tu reporte le llegó/i)).toBeNull()
   })
 
   it("403 sin detalle legible: frase generica, no un error crudo", async () => {
     mockFetch({ post: { status: 403, body: {} } })
     montar()
-    fireEvent.click(screen.getByLabelText(/No puedo avanzar/i))
+    escribir()
 
     fireEvent.click(screen.getByRole("button", { name: /^Enviar/i }))
 
     await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/inscripto|docente/i))
-    expect(screen.queryByText(/Tu pedido le llegó/i)).toBeNull()
+    expect(screen.queryByText(/Tu reporte le llegó/i)).toBeNull()
   })
 
   it("despues del exito no se puede enviar de nuevo (evita el doble clic)", async () => {
     montar()
-    fireEvent.click(screen.getByLabelText(/No puedo avanzar/i))
+    escribir()
     fireEvent.click(screen.getByRole("button", { name: /^Enviar/i }))
-    await waitFor(() => expect(screen.getByText(/Tu pedido le llegó/i)).toBeTruthy())
+    await waitFor(() => expect(screen.getByText(/Tu reporte le llegó/i)).toBeTruthy())
 
     expect(screen.queryByRole("button", { name: /^Enviar/i })).toBeNull()
     expect(llamadas.filter((l) => l.method === "POST")).toHaveLength(1)
@@ -209,13 +215,13 @@ describe("PedirAyudaModal", () => {
 
   it("el mensaje tiene tope de 1000 y muestra el contador", () => {
     montar()
-    const area = screen.getByLabelText(/Mensaje/i) as HTMLTextAreaElement
+    const area = screen.getByLabelText(/Qué falló/i) as HTMLTextAreaElement
     expect(area.maxLength).toBe(1000)
     fireEvent.change(area, { target: { value: "hola" } })
     expect(screen.getByText("4/1000")).toBeTruthy()
   })
 
-  it("lista 'Tus pedidos en este trabajo' con su estado", async () => {
+  it("lista 'Tus reportes en este trabajo' con su estado, y los viejos con su motivo", async () => {
     mockFetch({
       mios: [
         {
@@ -238,7 +244,9 @@ describe("PedirAyudaModal", () => {
     })
     montar()
 
-    expect(await screen.findByText(/Tus pedidos en este trabajo/i)).toBeTruthy()
+    expect(await screen.findByText(/Tus reportes en este trabajo/i)).toBeTruthy()
+    expect(screen.getByText(/No puedo avanzar · ejercicio 1/)).toBeTruthy()
+    expect(screen.getByText(/^Otro/)).toBeTruthy()
     expect(await screen.findByText("Pendiente")).toBeTruthy()
     expect(await screen.findByText("Resuelto")).toBeTruthy()
     expect(llamadas[0]?.url).toContain(`/api/v1/pedidos-ayuda/mios?tarea_practica_id=${TP}`)
@@ -254,7 +262,7 @@ describe("PedirAyudaModal", () => {
         { orden: 2, titulo: "Resta" },
       ],
     })
-    fireEvent.click(screen.getByLabelText(/No puedo avanzar/i))
+    escribir()
     fireEvent.change(screen.getByLabelText(/En qué ejercicio/i), { target: { value: "2" } })
 
     fireEvent.click(screen.getByRole("button", { name: /^Enviar/i }))
