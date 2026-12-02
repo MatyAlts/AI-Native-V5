@@ -21,8 +21,6 @@ import {
   ArrowRight,
   CheckCircle2,
   ClipboardCheck,
-  Download,
-  FileText,
   LifeBuoy,
   TrendingDown,
   Users,
@@ -230,32 +228,6 @@ export function HomeView({ getToken }: Props) {
 
       {/* ═══ SEÑALES DE ACOMPAÑAMIENTO ═══════════════════════════════ */}
       {items && items.length > 0 && <PedagogicalSignalsSection items={items} />}
-
-      {/* ═══ TOOLS TRANSVERSALES ═════════════════════════════════════ */}
-      {items && items.length > 0 && (
-        <section
-          className="pt-2 animate-fade-in-up animate-delay-300"
-          aria-label="Herramientas transversales"
-        >
-          <h2 className="mb-4 text-lg font-semibold tracking-tight text-ink">
-            Herramientas transversales
-          </h2>
-          <ul className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <ToolCard
-              to="/templates"
-              icon={<FileText className="h-4 w-4" />}
-              title="Plantillas"
-              description="Catálogo de TPs canónicos por materia"
-            />
-            <ToolCard
-              to="/export"
-              icon={<Download className="h-4 w-4" />}
-              title="Exportar dataset"
-              description="Datos académicos anonimizados (SHA-256+salt)"
-            />
-          </ul>
-        </section>
-      )}
     </div>
   )
 }
@@ -356,35 +328,6 @@ function ParaAtenderHoy({ items }: { items: ComisionWithKpis[] }) {
         </ul>
       )}
     </section>
-  )
-}
-
-function ToolCard({
-  to,
-  icon,
-  title,
-  description,
-}: {
-  to: string
-  icon: React.ReactNode
-  title: string
-  description: string
-}) {
-  return (
-    <li>
-      <Link
-        to={to}
-        className="hover-lift press-shrink group flex items-start gap-3 rounded-xl border border-border bg-surface p-4 transition-colors hover:border-accent-brand/40"
-      >
-        <span className="inline-flex h-8 w-8 items-center justify-center rounded-md bg-accent-brand-soft text-accent-brand-deep transition-colors group-hover:bg-accent-brand group-hover:text-white">
-          {icon}
-        </span>
-        <div className="flex flex-col gap-0.5 min-w-0">
-          <span className="text-sm font-medium text-ink leading-tight">{title}</span>
-          <span className="text-xs text-muted leading-relaxed">{description}</span>
-        </div>
-      </Link>
-    </li>
   )
 }
 
