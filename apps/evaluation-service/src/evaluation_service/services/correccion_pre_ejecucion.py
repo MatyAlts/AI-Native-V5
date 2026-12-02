@@ -206,6 +206,41 @@ async def _esperar_resultado(
     )
 
 
+# Tope del texto de error de un caso público que viaja a la corrección.
+_ERROR_CASO_MAX = 300
+
+
+def _mapear_caso(c: dict[str, Any]) -> dict[str, Any]:
+    """Un caso del sandbox en la forma que viaja a la corrección.
+
+    `estado` y `error` existen desde HU-079. En la corrida 07 el primer caso
+    de PSeInt volvió `status="error"` por tiempo agotado y acá solo se
+    guardaba `paso: false` con salida vacía: la IA leyó «falló», inventó un
+    motivo y bajó la nota de un TP correcto. Con `estado` el motor distingue
+    un `fail` (la salida no coincide) de un `error` (no terminó o se rompió),
+    y con `error` sabe por qué.
+
+    El texto del error va SOLO en los públicos: el de un oculto puede traer
+    el valor esperado o el nombre de lo que se evalúa (mismo criterio que
+    `executor.to_client_payload`, que ya lo manda en `None`).
+    """
+    estado = str(c.get("status") or "").lower()
+    publico = c.get("is_public", True) is not False
+    caso: dict[str, Any] = {
+        "id": c.get("id"),
+        "nombre": c.get("name"),
+        "paso": estado == "pass",
+        "estado": estado,
+        # La salida REAL del alumno sí va: es su código, no el enunciado.
+        # Lo que no va es la esperada de un caso oculto.
+        "salida_obtenida": str(c.get("got") or "")[:2000],
+        "es_publico": publico,
+    }
+    if estado == "error" and publico:
+        caso["error"] = str(c.get("error") or "")[:_ERROR_CASO_MAX] or None
+    return caso
+
+
 def _mapear(result: dict[str, Any]) -> ResultadoTests:
     """Traduce el resultado del sandbox a lo que viaja en la corrección.
 
@@ -270,18 +305,7 @@ def _mapear(result: dict[str, Any]) -> ResultadoTests:
         # código. Se dice explícito en vez de mandar ceros que parecen fallos.
         return ResultadoTests(compila=True, ejecutado=False)
 
-    casos = [
-        {
-            "id": c.get("id"),
-            "nombre": c.get("name"),
-            "paso": str(c.get("status") or "").lower() == "pass",
-            # La salida REAL del alumno sí va: es su código, no el enunciado.
-            # Lo que no va es la esperada de un caso oculto.
-            "salida_obtenida": str(c.get("got") or "")[:2000],
-            "es_publico": c.get("is_public", True) is not False,
-        }
-        for c in ejecutados
-    ]
+    casos = [_mapear_caso(c) for c in ejecutados]
 
     # Los conteos salen del sandbox, no se recalculan desde `casos`: dos
     # números que pueden contradecirse le dan al motor la chance de creerle al

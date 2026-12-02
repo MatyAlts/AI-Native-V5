@@ -161,3 +161,54 @@ class TestBordes:
 
         assert len(vistos) == 1
         assert vistos[0]["nombre"] == "ok"
+
+
+class TestHu079ElMotivoDelErrorLlegaAlModelo:
+    """HU-079: el modelo distingue un caso que no termino de uno que fallo.
+
+    Se arma desde `_mapear`, el productor real, para que un cambio de forma
+    ahi tire este test en vez de dejar al modelo sin el motivo.
+    """
+
+    MOTIVO = "La ejecucion supero el tiempo limite y fue interrumpida (posible bucle infinito)."
+
+    def _vistos(self) -> list[dict]:
+        from evaluation_service.services.correccion_pre_ejecucion import _mapear
+
+        r = _mapear(
+            {
+                "outcome": "completed",
+                "total": 2,
+                "passed": 0,
+                "failed": 2,
+                "cases": [
+                    {
+                        "id": "t1",
+                        "name": "pub",
+                        "status": "error",
+                        "got": "",
+                        "error": self.MOTIVO,
+                        "is_public": True,
+                    },
+                    {
+                        "id": "t2",
+                        "name": "oc",
+                        "status": "error",
+                        "got": "",
+                        "error": self.MOTIVO,
+                        "is_public": False,
+                    },
+                ],
+            }
+        )
+        return _casos_para_el_prompt(r.as_dict())
+
+    def test_un_publico_en_error_lleva_estado_y_motivo(self) -> None:
+        publico = self._vistos()[0]
+        assert publico["estado"] == "error"
+        assert "tiempo limite" in publico["error"]
+
+    def test_un_oculto_en_error_no_lleva_el_texto(self) -> None:
+        oculto = self._vistos()[1]
+        assert oculto["estado"] == "error"
+        assert "error" not in oculto
