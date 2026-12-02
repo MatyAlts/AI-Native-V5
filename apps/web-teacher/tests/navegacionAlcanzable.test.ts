@@ -17,6 +17,11 @@
  * preguntaba si se puede LLEGAR. Un menu es de las pocas cosas que se
  * verifican mirando, y por eso lo encontro un humano usando la app.
  *
+ * HU-075 (ajustes de la demo del 01/12): `/activeia` ya no existe. El motor
+ * de correccion es el propio (`CORRECCION_MOTOR=nativa`) y la pantalla se
+ * borro junto con su item, asi que el caso puntual que pedia verla en el menu
+ * se fue con ella. La clase de bug la sigue cubriendo el primer test.
+ *
  * Este test cierra esa clase entera: si mañana alguien agrega una ruta y se
  * olvida del item, se entera acá y no tres meses despues.
  */
@@ -72,10 +77,6 @@ describe("toda ruta del panel es alcanzable desde el menu", () => {
       (r) => !enMenu.has(r) && !(r in FUERA_DEL_MENU),
     )
     expect(huerfanas, `rutas sin item en el sidebar (agregalas al menu, o a FUERA_DEL_MENU con el motivo): ${huerfanas.join(", ")}`).toEqual([])
-  })
-
-  it("/activeia esta en el menu — es la regresion que origino este archivo", () => {
-    expect(idsDelMenu()).toContain("/activeia")
   })
 
   it("no hay items del menu apuntando a rutas que no existen", () => {

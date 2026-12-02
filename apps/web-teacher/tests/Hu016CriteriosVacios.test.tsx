@@ -105,6 +105,8 @@ async function publicar(posts: { body: Record<string, unknown> }[]) {
   fireEvent.change(screen.getByTestId("nota-final-input"), { target: { value: "8" } })
   fireEvent.change(screen.getByTestId("feedback-input"), { target: { value: "Bien" } })
   fireEvent.click(screen.getByTestId("calificar-btn"))
+  // HU-075 C04: publicar pide confirmación; se confirma en el diálogo.
+  fireEvent.click(await screen.findByTestId("confirmar-publicar-btn"))
   await waitFor(() => expect(posts.length).toBeGreaterThan(0), { timeout: 5000 })
   return posts[0]?.body ?? {}
 }

@@ -8,7 +8,8 @@
  *
  * Honestidad técnica:
  * - el endpoint /comisiones/mis devuelve solo IDs y código; los KPIs de
- *   progression/alertas/adversos se enriquecen en paralelo (best-effort).
+ *   progression, alertas, entregas sin corregir y pedidos de ayuda se enriquecen
+ *   en paralelo (best-effort). Desde HU-075 la portada no muestra adversos.
  * - KPI "alertas" usa GET /api/v1/analytics/cohort/{id}/alerts-summary
  *   (ADR-022). Cohortes con N<5 estudiantes con slope computable → null
  *   (insufficient_data por k-anonymity, RN-131); UI muestra "—".
@@ -16,14 +17,21 @@
 import { HelpButton } from "@platform/ui"
 import { useQueries, useQuery } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
-import { ArrowRight, Download, FileText, TrendingDown, Users } from "lucide-react"
+import {
+  ArrowRight,
+  CheckCircle2,
+  ClipboardCheck,
+  LifeBuoy,
+  TrendingDown,
+  Users,
+} from "lucide-react"
 import { ComisionDelDocenteCard, type ComisionKpis } from "../components/ComisionDelDocenteCard"
 import { comisionLabel } from "../components/ComisionSelector"
 import {
   type CohortAlertsSummary,
   type Comision,
   comisionesApi,
-  getCohortAdversarialEvents,
+  entregasDocenteApi,
   getCohortAlertsSummary,
   getCohortProgression,
   listarPedidosAyuda,
@@ -32,16 +40,6 @@ import { helpContent } from "../utils/helpContent"
 
 interface Props {
   getToken: () => Promise<string | null>
-}
-
-const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000
-
-function countLastWeek(events: { ts: string }[]): number {
-  const cutoff = Date.now() - SEVEN_DAYS_MS
-  return events.filter((e) => {
-    const t = Date.parse(e.ts)
-    return Number.isFinite(t) && t >= cutoff
-  }).length
 }
 
 interface ComisionWithKpis {
@@ -73,10 +71,13 @@ export function HomeView({ getToken }: Props) {
       queryFn: () => getCohortProgression(c.id, getToken),
     })),
   })
-  const adversarialQueries = useQueries({
+  // HU-075 (C02): entregas sin corregir por comisión, del mismo conteo que usa
+  // Correcciones (`GET /entregas/conteos`). Es un aviso: si falla, la tarjeta
+  // muestra «—» y la portada no se traba.
+  const conteosQueries = useQueries({
     queries: comisiones.map((c) => ({
-      queryKey: ["cohort-adversarial", c.id],
-      queryFn: () => getCohortAdversarialEvents(c.id, getToken),
+      queryKey: ["entregas-conteos", c.id, ""],
+      queryFn: () => entregasDocenteApi.conteos({ comision_id: c.id }, getToken),
     })),
   })
   const alertsQueries = useQueries({
@@ -101,19 +102,17 @@ export function HomeView({ getToken }: Props) {
   // por card (equivalente al Promise.allSettled anterior) sin bloquear el
   // render ni contar como "loading".
   const metricsPending =
-    progressionQueries.some((q) => q.isLoading) ||
-    adversarialQueries.some((q) => q.isLoading) ||
-    alertsQueries.some((q) => q.isLoading)
+    progressionQueries.some((q) => q.isLoading) || alertsQueries.some((q) => q.isLoading)
   const loading = comisionesQuery.isLoading || (comisiones.length > 0 && metricsPending)
   const error = comisionesQuery.error ? String(comisionesQuery.error) : null
 
   const enriched: ComisionWithKpis[] = comisiones.map((c, i) => {
     const prog = progressionQueries[i]?.data
-    const adv = adversarialQueries[i]?.data
     const alertsSummary = alertsQueries[i]?.data
     const alumnos = prog ? prog.n_students : null
     const episodiosSemana = prog ? prog.trajectories.reduce((a, t) => a + t.n_episodes, 0) : null
-    const adversosSemana = adv ? countLastWeek(adv.recent_events) : null
+    const conteos = conteosQueries[i]?.data
+    const sinCorregir = conteos ? conteos.submitted : null
     // ADR-022: KPI alertas = n estudiantes con al menos una alerta.
     // Si insufficient_data (N<5 k-anonymity) → null → UI muestra "—".
     const alertas: number | null =
@@ -129,7 +128,7 @@ export function HomeView({ getToken }: Props) {
         alumnos,
         episodiosSemana,
         alertas,
-        adversosSemana,
+        sinCorregir,
         pedidosAyudaPendientes,
         ...(alertsBreakdown ? { alertsBreakdown } : {}),
       },
@@ -140,59 +139,27 @@ export function HomeView({ getToken }: Props) {
   // cuando terminó — así todo el JSX de abajo queda intacto.
   const items = loading ? null : enriched
 
-  const totalAlumnos = items?.reduce((s, e) => s + (e.kpis.alumnos ?? 0), 0) ?? null
-  const totalEpisodios = items?.reduce((s, e) => s + (e.kpis.episodiosSemana ?? 0), 0) ?? null
-  const totalAdversos = items?.reduce((s, e) => s + (e.kpis.adversosSemana ?? 0), 0) ?? null
-
   return (
     <div className="page-enter space-y-10 max-w-7xl mx-auto">
       {/* ═══ HERO ═════════════════════════════════════════════════════ */}
       <header className="flex items-start justify-between gap-6 animate-fade-in-down">
         <div className="flex flex-col gap-1.5 min-w-0">
           <span className="text-[11px] uppercase tracking-[0.12em] font-semibold text-muted">
-            Panel docente · Periodo en curso
+            Panel docente · Período en curso
           </span>
           <h1 className="text-3xl font-semibold tracking-tight text-ink leading-none">
             Tus comisiones
           </h1>
           <p className="text-sm text-muted leading-relaxed mt-1.5 max-w-xl">
-            Cohortes asignadas a vos. Cada tarjeta condensa el pulso de la semana — episodios,
-            alumnos, intentos adversos detectados.
+            Lo que te espera hoy y cómo viene cada comisión: alumnos, entregas por corregir y
+            pedidos de ayuda.
           </p>
         </div>
         <HelpButton title="Tus comisiones" content={helpContent.home} />
       </header>
 
-      {/* ═══ STATS HERO PANEL ═════════════════════════════════════════ */}
-      {items && items.length > 0 && !loading && (
-        <section
-          className="relative overflow-hidden rounded-2xl bg-surface border border-border p-6 sm:p-8 animate-fade-in-up animate-delay-100 shadow-[0_2px_8px_-2px_rgba(0,0,0,0.04)]"
-          aria-label="Resumen agregado de tus comisiones"
-        >
-          {/* Banda vertical Stack Blue — firma identitaria */}
-          <div
-            aria-hidden="true"
-            className="absolute left-0 top-0 bottom-0 w-1 bg-gradient-to-b from-accent-brand via-accent-brand to-accent-brand/40"
-          />
-          {/* Glow muy sutil */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute -top-32 -right-32 w-72 h-72 rounded-full bg-accent-brand/5 blur-3xl"
-          />
-
-          <div className="relative grid grid-cols-2 md:grid-cols-4 gap-x-8 gap-y-6">
-            <HeroStat label="Comisiones" value={items.length} unit="activas" />
-            <HeroStat label="Alumnos" value={totalAlumnos} unit="con actividad" />
-            <HeroStat label="Episodios" value={totalEpisodios} unit="esta semana" />
-            <HeroStat
-              label="Adversos"
-              value={totalAdversos}
-              unit="esta semana"
-              tone={totalAdversos !== null && totalAdversos > 0 ? "warning" : "neutral"}
-            />
-          </div>
-        </section>
-      )}
+      {/* ═══ PARA ATENDER HOY (C02) ═══════════════════════════════════ */}
+      {items && items.length > 0 && <ParaAtenderHoy items={items} />}
 
       {/* ═══ LOADING SKELETON ═════════════════════════════════════════ */}
       {loading && (
@@ -234,11 +201,14 @@ export function HomeView({ getToken }: Props) {
       {items && items.length > 0 && (
         <section aria-label="Lista de comisiones">
           <div className="flex items-baseline justify-between mb-4">
-            <h2 className="text-[11px] uppercase tracking-[0.12em] font-semibold text-muted">
-              Cohortes ({items.length})
+            <h2 className="text-lg font-semibold tracking-tight text-ink">
+              Tus comisiones{" "}
+              <span className="ml-1 text-sm font-normal text-muted tabular-nums">
+                {items.length}
+              </span>
             </h2>
           </div>
-          <ul className="grid grid-cols-1 lg:grid-cols-2 gap-4" data-testid="comisiones-list">
+          <ul className="grid grid-cols-1 lg:grid-cols-2 gap-5" data-testid="comisiones-list">
             {items.map((entry, idx) => (
               <li
                 key={entry.comision.id}
@@ -258,101 +228,106 @@ export function HomeView({ getToken }: Props) {
 
       {/* ═══ SEÑALES DE ACOMPAÑAMIENTO ═══════════════════════════════ */}
       {items && items.length > 0 && <PedagogicalSignalsSection items={items} />}
-
-      {/* ═══ TOOLS TRANSVERSALES ═════════════════════════════════════ */}
-      {items && items.length > 0 && (
-        <section
-          className="pt-2 animate-fade-in-up animate-delay-300"
-          aria-label="Herramientas transversales"
-        >
-          <h2 className="text-[11px] uppercase tracking-[0.12em] font-semibold text-muted mb-4">
-            Herramientas transversales
-          </h2>
-          <ul className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <ToolCard
-              to="/templates"
-              icon={<FileText className="h-4 w-4" />}
-              title="Plantillas"
-              description="Catálogo de TPs canónicos por materia"
-            />
-            <ToolCard
-              to="/export"
-              icon={<Download className="h-4 w-4" />}
-              title="Exportar dataset"
-              description="Datos académicos anonimizados (SHA-256+salt)"
-            />
-          </ul>
-        </section>
-      )}
     </div>
   )
 }
 
 /* ═══ Componentes locales ═══════════════════════════════════════════ */
 
-function HeroStat({
-  label,
-  value,
-  unit,
-  tone = "neutral",
-}: {
-  label: string
-  value: number | null
-  unit: string
-  tone?: "neutral" | "warning"
-}) {
-  const isWarn = tone === "warning" && value !== null && value > 0
-  const valueColor = isWarn ? "text-warning" : "text-ink"
-  const dotColor = isWarn ? "bg-warning" : "bg-muted-soft"
+/**
+ * HU-075 (C02): lo que conviene mirar hoy, sumando todas las comisiones.
+ * Pedidos de ayuda abiertos y entregas sin corregir, cada uno con su puerta.
+ * El desánimo por comisión no tiene endpoint todavía: no se inventa.
+ */
+function ParaAtenderHoy({ items }: { items: ComisionWithKpis[] }) {
+  const conPedidos = items.filter((e) => (e.kpis.pedidosAyudaPendientes ?? 0) > 0)
+  const conEntregas = items.filter((e) => (e.kpis.sinCorregir ?? 0) > 0)
+  const totalPedidos = conPedidos.reduce((s, e) => s + (e.kpis.pedidosAyudaPendientes ?? 0), 0)
+  const totalEntregas = conEntregas.reduce((s, e) => s + (e.kpis.sinCorregir ?? 0), 0)
+  const nada = totalPedidos === 0 && totalEntregas === 0
   return (
-    <div className="flex flex-col gap-2 min-w-0">
-      <div className="flex items-center gap-2">
-        <span
-          aria-hidden="true"
-          className={`inline-block w-2 h-2 rounded-full shrink-0 ${dotColor} ${isWarn ? "animate-pulse-soft" : ""}`}
-        />
-        <span className="text-[10px] uppercase tracking-[0.12em] font-semibold text-muted truncate">
-          {label}
-        </span>
-      </div>
-      <div className="flex items-baseline gap-2 flex-wrap">
-        <span
-          className={`font-mono text-4xl font-semibold tracking-tight leading-none ${valueColor}`}
-        >
-          {value !== null ? value : <span className="text-muted-soft text-2xl">—</span>}
-        </span>
-        <span className="text-xs text-muted">{unit}</span>
-      </div>
-    </div>
-  )
-}
-
-function ToolCard({
-  to,
-  icon,
-  title,
-  description,
-}: {
-  to: string
-  icon: React.ReactNode
-  title: string
-  description: string
-}) {
-  return (
-    <li>
-      <Link
-        to={to}
-        className="hover-lift press-shrink group flex items-start gap-3 rounded-xl border border-border bg-surface p-4 transition-colors hover:border-accent-brand/40"
-      >
-        <span className="inline-flex h-8 w-8 items-center justify-center rounded-md bg-accent-brand-soft text-accent-brand-deep transition-colors group-hover:bg-accent-brand group-hover:text-white">
-          {icon}
-        </span>
-        <div className="flex flex-col gap-0.5 min-w-0">
-          <span className="text-sm font-medium text-ink leading-tight">{title}</span>
-          <span className="text-xs text-muted leading-relaxed">{description}</span>
-        </div>
-      </Link>
-    </li>
+    <section
+      aria-labelledby="para-atender-hoy"
+      className="relative overflow-hidden rounded-2xl border border-border bg-surface p-7 shadow-[0_1px_3px_0_rgba(15,23,42,0.04)] animate-fade-in-up animate-delay-100"
+    >
+      <div
+        aria-hidden="true"
+        className="absolute left-0 top-0 bottom-0 w-1 bg-gradient-to-b from-accent-brand via-accent-brand to-accent-brand/40"
+      />
+      <h2 id="para-atender-hoy" className="text-lg font-semibold tracking-tight text-ink">
+        Para atender hoy
+      </h2>
+      <p className="mt-0.5 text-xs text-muted">Lo más urgente, sumando todas tus comisiones.</p>
+      {nada ? (
+        <p className="mt-3 flex items-center gap-2 text-sm text-muted">
+          <CheckCircle2 className="h-4 w-4 text-success" aria-hidden="true" />
+          No hay pedidos de ayuda abiertos ni entregas esperando corrección.
+        </p>
+      ) : (
+        <ul className="mt-5 grid gap-4 sm:grid-cols-2">
+          {totalPedidos > 0 && (
+            <li className="flex items-start gap-4 rounded-2xl border border-warning/30 bg-warning-soft/60 p-5">
+              <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-surface text-warning shadow-sm">
+                <LifeBuoy className="h-5 w-5" aria-hidden="true" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-ink">
+                  <span className="block text-4xl font-semibold leading-none tracking-tight tabular-nums">
+                    {totalPedidos}
+                  </span>{" "}
+                  <span className="mt-1.5 block text-sm font-medium">
+                    {totalPedidos === 1 ? "pedido de ayuda" : "pedidos de ayuda"} sin responder
+                  </span>
+                </p>
+                <ul className="mt-2 space-y-0.5">
+                  {conPedidos.map((e) => (
+                    <li key={e.comision.id}>
+                      <Link
+                        to="/pedidos-ayuda"
+                        search={{ comisionId: e.comision.id }}
+                        className="text-xs text-muted hover:text-ink hover:underline"
+                      >
+                        en {e.displayName} →
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </li>
+          )}
+          {totalEntregas > 0 && (
+            <li className="flex items-start gap-4 rounded-2xl border border-accent-brand/20 bg-accent-brand-soft/60 p-5">
+              <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-surface text-accent-brand-deep shadow-sm">
+                <ClipboardCheck className="h-5 w-5" aria-hidden="true" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-ink">
+                  <span className="block text-4xl font-semibold leading-none tracking-tight tabular-nums">
+                    {totalEntregas}
+                  </span>{" "}
+                  <span className="mt-1.5 block text-sm font-medium">
+                    {totalEntregas === 1 ? "entrega" : "entregas"} sin corregir
+                  </span>
+                </p>
+                <ul className="mt-2 space-y-0.5">
+                  {conEntregas.map((e) => (
+                    <li key={e.comision.id}>
+                      <Link
+                        to="/correcciones"
+                        search={{ comisionId: e.comision.id }}
+                        className="text-xs text-muted hover:text-ink hover:underline"
+                      >
+                        en {e.displayName} →
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </li>
+          )}
+        </ul>
+      )}
+    </section>
   )
 }
 
@@ -402,9 +377,7 @@ function PedagogicalSignalsSection({ items }: { items: ComisionWithKpis[] }) {
       aria-label="Señales de acompañamiento por comisión"
     >
       <div className="flex items-baseline justify-between mb-1.5">
-        <h2 className="text-[11px] uppercase tracking-[0.12em] font-semibold text-muted">
-          Señales de acompañamiento
-        </h2>
+        <h2 className="text-lg font-semibold tracking-tight text-ink">Señales de acompañamiento</h2>
         {withSignals.length > 0 && (
           <span className="text-[11px] text-muted">
             {withSignals.length} {withSignals.length === 1 ? "cohorte" : "cohortes"} a mirar

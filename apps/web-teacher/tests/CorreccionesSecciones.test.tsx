@@ -169,7 +169,7 @@ describe("3.1 · cuatro secciones con su ayuda", () => {
       expect.stringMatching(/^Trabajos en proceso/),
     ])
     expect(screen.getByTestId("ayuda-pendientes").textContent).toMatch(
-      /ya entregó y espera tu nota.*re-entregas aparecen marcadas.*más vieja a la más nueva/,
+      /ya entregó y espera tu nota.*re-entregas aparecen marcadas.*más nueva a la más vieja/,
     )
     expect(screen.getByTestId("ayuda-devueltas").textContent).toMatch(
       /No tenés que hacer nada.*pasa a Pendiente a corregir.*corregirlo de nuevo/,
@@ -202,7 +202,8 @@ describe("3.1 · cuatro secciones con su ayuda", () => {
 })
 
 describe("3.2 · contenido de cada seccion", () => {
-  it("pendientes de la mas vieja a la mas nueva", async () => {
+  // HU-075 C03: la más nueva primero (antes era de la más vieja a la más nueva).
+  it("pendientes de la mas nueva a la mas vieja", async () => {
     stub([
       entrega("submitted", { submitted_at: "2026-11-30T22:05:00Z", pseudo: "c-30" }),
       entrega("submitted", { submitted_at: "2026-11-26T18:40:00Z", pseudo: "a-26" }),
@@ -215,7 +216,7 @@ describe("3.2 · contenido de cada seccion", () => {
     const titulos = within(seccion("pendientes"))
       .getAllByTestId("entrega-row")
       .map((f) => within(f).getByTitle(/./).getAttribute("title"))
-    expect(titulos).toEqual(["a-26", "b-29", "c-30"])
+    expect(titulos).toEqual(["c-30", "b-29", "a-26"])
   })
 
   it("re-entrega marcada con la nota anterior y los ejercicios rehechos", async () => {

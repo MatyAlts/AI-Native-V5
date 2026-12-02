@@ -26,6 +26,13 @@ export interface DimensionLeida {
   ev: string
   /** Donde esta la cita en la traza (`mensaje 2`). Solo v2/v3. */
   localizador: string
+  /**
+   * HU-075: el valor crudo normalizado, para decirlo en palabras simples.
+   * V/E/J: `presente` | `ausente` | `no_evaluable`. Autonomía:
+   * `interlocutor` | `oraculo` | `transferencia` | `no_evaluable`. Vacío si no
+   * se reconoce.
+   */
+  valor: string
 }
 
 export interface LecturaJuez {
@@ -108,6 +115,12 @@ function leerV1(raw: Record<string, unknown>): DimensionLeida[] {
       estado: v === null ? "" : labels[v],
       ev: texto(d.evidencia),
       localizador: "",
+      valor:
+        v === null
+          ? ""
+          : nombre === "Autonomia"
+            ? (AUTONOMIA_V1_LABEL[v] ?? "").replace(" ", "_")
+            : v,
     }
   })
 }
@@ -129,6 +142,7 @@ function leerMTAC(raw: Record<string, unknown>): DimensionLeida[] {
       estado: labels[valor] ?? "",
       ev: texto(d.cita),
       localizador: texto(d.localizador),
+      valor: labels[valor] !== undefined ? valor : "",
     }
   })
 }

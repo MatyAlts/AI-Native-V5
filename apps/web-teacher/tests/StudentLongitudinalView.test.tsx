@@ -7,7 +7,7 @@
  * - Render de alertas cuando hay (vs cohorte)
  * - Render de "sin alertas" cuando el estudiante está OK
  */
-import { screen, waitFor } from "@testing-library/react"
+import { fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 import { StudentLongitudinalView } from "../src/views/StudentLongitudinalView"
 import { renderWithRouter, setupFetchMock } from "./_mocks"
@@ -123,8 +123,15 @@ function makeEpisode(overrides: Partial<Record<string, unknown>> = {}) {
   }
 }
 
+// HU-075 C01: ya no hay modo investigador. Lo que estas pruebas miraban en
+// ese modo vive ahora detras de «Ver el detalle técnico».
+async function detalleTecnico(): Promise<HTMLElement> {
+  fireEvent.click(await screen.findByRole("button", { name: /Ver el detalle técnico/ }))
+  return screen.findByTestId("detalle-tecnico")
+}
+
 beforeEach(() => {
-  localStorage.setItem("analytics-view-mode", "investigador")
+  localStorage.removeItem("analytics-view-mode")
 })
 
 afterEach(() => {
@@ -141,10 +148,11 @@ describe("StudentLongitudinalView", () => {
         initialStudentId={STUDENT}
       />,
     )
+    const detalle = await detalleTecnico()
     await waitFor(() => {
       // Resumen denso: numero de episodios en el strip de stats (texto exacto del span)
-      expect(screen.getByText("episodios analizables")).toBeInTheDocument()
-      expect(screen.getByText("6")).toBeInTheDocument()
+      expect(within(detalle).getByText("episodios analizables")).toBeInTheDocument()
+      expect(within(detalle).getByText("6")).toBeInTheDocument()
     })
   })
 
@@ -157,11 +165,12 @@ describe("StudentLongitudinalView", () => {
         initialStudentId={STUDENT}
       />,
     )
+    const detalle = await detalleTecnico()
     await waitFor(() => {
-      expect(screen.getByText(/1 alerta/i)).toBeInTheDocument()
+      expect(within(detalle).getByText(/1 alerta/i)).toBeInTheDocument()
     })
     expect(screen.getByText(/Regresión severa vs\. cohorte/i)).toBeInTheDocument()
-    expect(screen.getByText(/Q1 \(peor 25%\)/i)).toBeInTheDocument()
+    expect(within(detalle).getByText(/Q1 \(peor 25%\)/i)).toBeInTheDocument()
   })
 
   test("sin alertas: panel emerald 'dentro del rango esperado'", async () => {
@@ -173,10 +182,11 @@ describe("StudentLongitudinalView", () => {
         initialStudentId={STUDENT}
       />,
     )
+    const detalle = await detalleTecnico()
     await waitFor(() => {
-      expect(screen.getByText(/Sin alertas/i)).toBeInTheDocument()
+      expect(within(detalle).getByText(/Sin alertas/i)).toBeInTheDocument()
     })
-    expect(screen.getByText(/dentro del rango esperado/i)).toBeInTheDocument()
+    expect(within(detalle).getByText(/dentro del rango esperado/i)).toBeInTheDocument()
   })
 
   test("renderiza tabla con un row por template + slopes", async () => {
@@ -188,18 +198,18 @@ describe("StudentLongitudinalView", () => {
         initialStudentId={STUDENT}
       />,
     )
+    const detalle = await detalleTecnico()
     await waitFor(() => {
       // Slope positivo (template 1) y negativo (template 2)
-      expect(screen.getByText(/\+1\.000/)).toBeInTheDocument()
-      expect(screen.getByText(/-1\.000/)).toBeInTheDocument()
+      expect(within(detalle).getByText(/\+1\.000/)).toBeInTheDocument()
+      expect(within(detalle).getByText(/-1\.000/)).toBeInTheDocument()
     })
     // Etiquetas de tendencia
-    expect(screen.getByText(/mejorando/i)).toBeInTheDocument()
-    expect(screen.getByText(/empeorando/i)).toBeInTheDocument()
+    expect(within(detalle).getByText(/mejorando/i)).toBeInTheDocument()
+    expect(within(detalle).getByText(/empeorando/i)).toBeInTheDocument()
   })
 
   test("BUG-20: en modo docente, si el detalle tiene mas trabajos que el resumen, aclara el total real", async () => {
-    localStorage.setItem("analytics-view-mode", "docente")
     const episodes = [
       makeEpisode({ episode_id: "ep-1", problema_id: "tp-1" }),
       makeEpisode({ episode_id: "ep-2", problema_id: "tp-1" }),

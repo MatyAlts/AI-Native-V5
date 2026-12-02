@@ -18,7 +18,7 @@
  *    sigue en `ResumenCorreccionIA` y la decide el docente.
  */
 import { Modal } from "@platform/ui"
-import { AlertTriangle, Sparkles } from "lucide-react"
+import { AlertTriangle, CheckCircle2, Sparkles } from "lucide-react"
 import { useState } from "react"
 import {
   type ColaCorreccionIA,
@@ -161,6 +161,13 @@ export function CorregirTodoIA({
   const enCurso = mios.filter(sinTerminar)
   const listos = mios.filter((t) => !sinTerminar(t)).length
   const hayAlgo = mios.length > 0 || correcciones.length > 0 || Object.keys(rechazos).length > 0
+  // HU-075: con todos los ejercicios ya corregidos por la IA, el botón
+  // principal no invita a gastar cuota otra vez. Volver a corregir queda como
+  // acción secundaria (la vista previa igual omite lo que no cambió).
+  const todoCorregido =
+    ordenes.length > 0 &&
+    enCurso.length === 0 &&
+    ordenes.every((o) => masNueva(correcciones, o)?.estado === "done")
 
   async function abrirPrevia() {
     setCalculando(true)
@@ -255,6 +262,27 @@ export function CorregirTodoIA({
             data-testid="corregir-todo-progreso"
           >
             Corrigiendo… {listos} de {mios.length}
+          </span>
+        ) : todoCorregido ? (
+          <span className="flex flex-col items-end gap-1">
+            <button
+              type="button"
+              disabled
+              data-testid="corregir-todo-btn"
+              className="inline-flex items-center gap-1.5 rounded-md bg-success-soft px-3 py-1.5 text-[13px] font-medium text-success disabled:cursor-default"
+            >
+              <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+              Ya corregido con IA
+            </button>
+            <button
+              type="button"
+              onClick={() => void abrirPrevia()}
+              disabled={calculando}
+              data-testid="corregir-todo-de-nuevo-btn"
+              className="text-xs text-muted hover:text-ink hover:underline disabled:opacity-60"
+            >
+              {calculando ? "Calculando…" : "Volver a corregir"}
+            </button>
           </span>
         ) : (
           <button
@@ -387,8 +415,8 @@ export function CorregirTodoIA({
             )}
             {simuladas.length > 0 && (
               <p className="text-[13px] text-warning" data-testid="previa-simulada">
-                La rúbrica de {simuladas.map((o) => `Ej ${o}`).join(", ")} es SIMULADA: no existe en
-                Active-IA. Ese resultado no va a servir.
+                La rúbrica de {simuladas.map((o) => `Ej ${o}`).join(", ")} es de prueba (simulada):
+                ese resultado no va a servir.
               </p>
             )}
             <div className="flex flex-wrap justify-end gap-2 pt-1">

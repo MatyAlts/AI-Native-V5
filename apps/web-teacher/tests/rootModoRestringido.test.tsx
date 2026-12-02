@@ -88,7 +88,8 @@ describe("root en modo restringido", () => {
     expect(conEtiqueta).toEqual(
       expect.arrayContaining(["Entrenamiento-Recalibración", "Codificación (inter-jueces)"]),
     )
-    expect(nav.textContent).not.toContain("Progresión")
+    // HU-075 C01: el nombre nuevo de Progresión en el menú único.
+    expect(nav.textContent).not.toContain("Cómo avanza la clase")
     expect(nav.textContent).not.toContain("Mis comisiones")
     expect(nav.textContent).not.toContain("Trabajos Prácticos")
   })
@@ -114,14 +115,16 @@ describe("control: el mismo montaje en modo completo", () => {
     const router = montar("/interrater-admin", "completo")
     const nav = await screen.findByRole("navigation")
     expect(router.state.location.pathname).toBe("/interrater-admin")
-    expect(nav.textContent).toContain("Progresión")
+    // HU-075 C01: «Progresión» se llama «Cómo avanza la clase» en el menú único.
+    expect(nav.textContent).toContain("Cómo avanza la clase")
     await waitFor(() =>
       expect(urlsPedidas().some((u) => u.includes("/api/v1/comisiones/mis"))).toBe(true),
     )
     await waitFor(() =>
       expect(urlsPedidas().some((u) => u.includes("/api/v1/universidades/mine"))).toBe(true),
     )
-    expect(screen.getByRole("radiogroup", { name: "Modo de visualizacion", hidden: true })).toBeTruthy()
+    // HU-075 C01: ya no hay interruptor de modo en ningún layout.
+    expect(screen.queryByRole("radiogroup", { name: "Modo de visualizacion", hidden: true })).toBeNull()
     expect(await screen.findByText(TEXTO_TOUR, { exact: false })).toBeTruthy()
   })
 })

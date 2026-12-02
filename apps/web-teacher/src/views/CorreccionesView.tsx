@@ -13,7 +13,7 @@
  *     - Boton "Calificar" → POST /api/v1/entregas/{id}/calificar.
  *     - Boton "Devolver" (visible si ya fue calificada) → POST .../return.
  */
-import { Badge, Modal, PageContainer } from "@platform/ui"
+import { Modal, PageContainer } from "@platform/ui"
 import { Link } from "@tanstack/react-router"
 import {
   AlertTriangle,
@@ -23,8 +23,10 @@ import {
   FileCheck,
   Layers,
   SkipForward,
+  Sparkles,
 } from "lucide-react"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { ChipVeredicto } from "../components/ChipVeredicto"
 import { CorreccionIAPanel } from "../components/CorreccionIAPanel"
 import { CorregirTodoIA } from "../components/CorregirTodoIA"
 import { ResumenCorreccionIA } from "../components/ResumenCorreccionIA"
@@ -47,7 +49,6 @@ import {
   type CalificacionCriterio,
   type EjercicioEstado,
   type EntregaDocente,
-  type EntregaEstado,
   type StudentEpisode,
   type TareaPractica,
   type TpEjercicio,
@@ -61,11 +62,14 @@ import { estaAprobada } from "../utils/aprobacion"
 import {
   completarCriteriosDesdeCorrecciones,
   ejerciciosParaResumen,
+  sugerirComentariosDesdeCorrecciones,
   sugerirPuntajesDesdeCorrecciones,
 } from "../utils/correccionIA"
 import { studentShortLabel } from "../utils/docenteLabels"
 import { etiquetaEstadoEjercicio } from "../utils/estadoEjercicio"
+import { estadoEntrega } from "../utils/estadoEntrega"
 import { helpContent } from "../utils/helpContent"
+import { type Veredicto, veredictoDe } from "../utils/veredicto"
 import { ListaSecciones, type QueueItem } from "./correcciones/ListaSecciones"
 
 interface Props {
@@ -73,19 +77,8 @@ interface Props {
   getToken: () => Promise<string | null>
 }
 
-const ESTADO_LABEL: Record<EntregaEstado, string> = {
-  draft: "En progreso",
-  submitted: "Enviada",
-  graded: "Calificada",
-  returned: "Devuelta",
-}
-
-const ESTADO_VARIANT: Record<EntregaEstado, "default" | "info" | "success" | "warning"> = {
-  draft: "default",
-  submitted: "info",
-  graded: "success",
-  returned: "warning",
-}
+// HU-075 (C04b): los tres pasos de corregir una entrega.
+const PASOS = ["La IA corrige", "Vos revisás", "Publicás"] as const
 
 // ─── Tipos internos ────────────────────────────────────────────────────
 
@@ -127,6 +120,7 @@ export function CorreccionesView({ comisionId, getToken }: Props) {
         description="Cola de corrección: calificá cada entrega pendiente y avanzá automáticamente a la siguiente sin volver a la lista."
         eyebrow="Inicio · Correcciones · Lote"
         helpContent={helpContent.correcciones}
+        fullWidth
       >
         <BatchGradingView
           queue={view.queue}
@@ -140,9 +134,11 @@ export function CorreccionesView({ comisionId, getToken }: Props) {
   return (
     <PageContainer
       title="Corregir entrega"
-      description="Detalle del trabajo del estudiante por ejercicio. Cargá la nota y el feedback para devolverla."
+      description="La IA corrige, vos revisás ejercicio por ejercicio y publicás la nota."
       eyebrow="Inicio · Correcciones · Detalle"
       helpContent={helpContent.correcciones}
+      // HU-075 C14: corregir usa todo el ancho de la pantalla.
+      fullWidth
     >
       <GradingFormView
         entrega={view.entrega}
@@ -222,7 +218,7 @@ function EjercicioCodigo({
       .then((ep) => {
         // `ep.events ?? []`: defensivo ante respuestas sin `events` (evita que
         // `extractFinalCode` tire sobre un undefined).
-        if (!cancelled) setCode(extractFinalCode(ep.events ?? []) ?? "// Sin codigo registrado")
+        if (!cancelled) setCode(extractFinalCode(ep.events ?? []) ?? "// Sin código registrado")
       })
       .catch((e) => {
         if (!cancelled) setFetchError(String(e))
@@ -265,10 +261,10 @@ function EjercicioCodigo({
     <div className="space-y-2">
       <div className="flex items-center justify-between gap-2">
         <span className="text-[10px] font-mono uppercase tracking-wider text-muted-soft">
-          Codigo del alumno
+          Código del alumno
           {mostrado !== null && (
             <span className="ml-2 normal-case" data-testid={`codigo-origen-${orden}`}>
-              {entregado ? "· codigo entregado" : "· reconstruido de la sesion"}
+              {entregado ? "· código entregado" : "· reconstruido de la sesión"}
             </span>
           )}
         </span>
@@ -276,10 +272,10 @@ function EjercicioCodigo({
           <Link
             to="/episode-n-level"
             search={{ episodeId: resolvedEpisodeId }}
-            className="text-[11px] font-mono text-muted hover:text-ink hover:underline"
+            className="text-xs font-medium text-accent-brand-deep hover:underline"
             data-testid={`ep-link-${orden}`}
           >
-            Ver niveles N1-N4 →
+            Ver cómo trabajó →
           </Link>
         )}
       </div>
@@ -397,8 +393,10 @@ interface EjercicioGrupo {
   titulo: string
   // El alumno completo el ejercicio (dato de `ejercicio_estados`).
   completado: boolean
-  // HU-063: «Completado · 1/3 pruebas», «Completado» o «Pendiente».
+  // «Completado», «Pendiente» o (sin conteo de pruebas) la etiqueta de HU-063.
   etiquetaEstado: string
+  // Último Probar del alumno (HU-063). `null` si no hay conteo.
+  pruebas: { pasaron: number; total: number } | null
   resolvedEpisodeId: string | null
   rows: RubricaRow[]
 }
@@ -1033,6 +1031,13 @@ function GradingFormView({
   // Colapso por ejercicio (F17), estado local. `undefined` = default: la primera
   // tarjeta abierta, el resto colapsado (ver `isGrupoOpen`).
   const [openGrupos, setOpenGrupos] = useState<Record<string, boolean>>({})
+  // HU-075 (C04b): ejercicios que el docente ya revisó y aceptó. Cambiar un
+  // puntaje no cuenta: solo el botón «Aceptar».
+  const [revisados, setRevisados] = useState<Set<string>>(new Set())
+  // HU-075 (C04): publicar pide confirmación mostrando lo que verá el alumno.
+  const [confirmarOpen, setConfirmarOpen] = useState(false)
+  // Episodios del alumno (veredicto, desánimo y si el juez decidió), por id.
+  const [episodiosAlumno, setEpisodiosAlumno] = useState<Record<string, StudentEpisode>>({})
 
   const yaCalificada = entrega.estado === "graded" || entrega.estado === "returned"
   // Nota aprobada (>= 6): "Pedir corrección" avisa antes de devolver. Si la
@@ -1117,7 +1122,29 @@ function GradingFormView({
   // pre-llenado no se dispare en cada render.
   const rubricaRows = useMemo(() => buildRubricaRows(tpEjercicios), [tpEjercicios])
   const tieneRubrica = rubricaRows.length > 0
-  const notaSugerida = tieneRubrica ? suggestNota(rubricaRows, criterioScores) : null
+
+  // HU-075 (C04b): la propuesta de la IA queda cargada en cada criterio
+  // (puntaje y comentario) sin que el docente toque nada. Lo que el docente
+  // escribe va en `criterioScores`/`criterioComments` y gana sobre la
+  // propuesta; un casillero que el docente vació queda vacío. Así "Completar
+  // criterios" (HU-013) sigue contando lo que copia como antes.
+  const propuestaScores = useMemo(
+    () => sugerirPuntajesDesdeCorrecciones(rubricaRows, correccionesIA),
+    [rubricaRows, correccionesIA],
+  )
+  const propuestaComments = useMemo(
+    () => sugerirComentariosDesdeCorrecciones(rubricaRows, correccionesIA),
+    [rubricaRows, correccionesIA],
+  )
+  const scoresEf = useMemo(
+    () => ({ ...propuestaScores, ...criterioScores }),
+    [propuestaScores, criterioScores],
+  )
+  const commentsEf = useMemo(
+    () => ({ ...propuestaComments, ...criterioComments }),
+    [propuestaComments, criterioComments],
+  )
+  const notaSugerida = tieneRubrica ? suggestNota(rubricaRows, scoresEf) : null
 
   // Tarjetas por ejercicio (F17): unifican el codigo del alumno + la rubrica de
   // cada ejercicio en un mismo bloque. La columna vertebral son los
@@ -1155,7 +1182,18 @@ function GradingFormView({
         ejercicioId: ej.ejercicio_id ?? tp?.ejercicio_id ?? null,
         titulo: resolveTituloEjercicio(ej, tpEjercicios) ?? `Ejercicio ${ej.orden}`,
         completado: ej.completado,
-        etiquetaEstado: etiquetaEstadoEjercicio(ej),
+        // Con el conteo de pruebas a la vista (pastilla aparte), la etiqueta
+        // dice solo si lo completó; sin conteo, la de siempre (HU-063).
+        etiquetaEstado:
+          ej.pruebas_pasadas != null && ej.pruebas_total != null && ej.pruebas_total > 0
+            ? ej.completado
+              ? "Completado"
+              : "Pendiente"
+            : etiquetaEstadoEjercicio(ej),
+        pruebas:
+          ej.pruebas_pasadas != null && ej.pruebas_total != null && ej.pruebas_total > 0
+            ? { pasaron: ej.pruebas_pasadas, total: ej.pruebas_total }
+            : null,
         resolvedEpisodeId: resolvedEpisodeMap[ej.orden] ?? null,
         rows: rowsByKey.get(k) ?? [],
       })
@@ -1174,6 +1212,7 @@ function GradingFormView({
         titulo: t.ejercicio.titulo || `Ejercicio ${t.orden}`,
         completado: false,
         etiquetaEstado: "Pendiente",
+        pruebas: null,
         resolvedEpisodeId: null,
         rows,
       })
@@ -1187,10 +1226,8 @@ function GradingFormView({
   const gruposCalificables = ejercicioGrupos.filter((g) => g.rows.length > 0)
   const totalCalificables = gruposCalificables.length
   const gruposCorregidos = gruposCalificables.filter(
-    (g) => subtotalDe(g.rows, criterioScores).corregido,
+    (g) => subtotalDe(g.rows, scoresEf).corregido,
   ).length
-  const pctCorregido =
-    totalCalificables > 0 ? Math.round((gruposCorregidos / totalCalificables) * 100) : 0
   // HU-022 (F27): "Aplicar" la nota sugerida solo con TODO corregido. Con un
   // ejercicio sin revisar, un clic le ponia nota a la entrega entera. La
   // sugerencia se sigue mostrando como referencia (HU-016 R02).
@@ -1202,6 +1239,83 @@ function GradingFormView({
   const toggleGrupo = (id: string, idx: number) =>
     setOpenGrupos((prev) => ({ ...prev, [id]: !(prev[id] ?? idx === 0) }))
   const editable = !(yaCalificada && !reediting)
+
+  // HU-075 (C04b): en qué paso está la corrección. Los ejercicios a revisar
+  // son los que tienen rúbrica (o todos, si el TP no tiene rúbrica).
+  const gruposARevisar = gruposCalificables.length > 0 ? gruposCalificables : ejercicioGrupos
+  const totalARevisar = gruposARevisar.length
+  const nRevisados = gruposARevisar.filter((g) => revisados.has(g.id)).length
+  const tienePropuesta = (g: EjercicioGrupo) => g.rows.some((r) => r.key in propuestaScores)
+  const hayPropuesta = gruposARevisar.some(tienePropuesta)
+  const pasoActual: 0 | 1 | 2 =
+    totalARevisar > 0 && nRevisados === totalARevisar ? 2 : hayPropuesta || nRevisados > 0 ? 1 : 0
+
+  // Aceptar un ejercicio: congela la propuesta en lo que escribió el docente
+  // (solo casilleros vacíos), lo marca revisado y abre el siguiente sin revisar.
+  function aceptarEjercicio(grupo: EjercicioGrupo) {
+    setCriterioScores((prev) => {
+      const next = { ...prev }
+      for (const r of grupo.rows) {
+        if (next[r.key] === undefined && propuestaScores[r.key] !== undefined)
+          next[r.key] = propuestaScores[r.key] as string
+      }
+      return next
+    })
+    setCriterioComments((prev) => {
+      const next = { ...prev }
+      for (const r of grupo.rows) {
+        if (next[r.key] === undefined && propuestaComments[r.key] !== undefined)
+          next[r.key] = propuestaComments[r.key] as string
+      }
+      return next
+    })
+    const nuevos = new Set(revisados)
+    nuevos.add(grupo.id)
+    setRevisados(nuevos)
+    const siguiente = gruposARevisar.find((g) => !nuevos.has(g.id))
+    setOpenGrupos((prev) => ({
+      ...prev,
+      [grupo.id]: false,
+      ...(siguiente ? { [siguiente.id]: true } : {}),
+    }))
+  }
+
+  function volverARevisar(grupo: EjercicioGrupo) {
+    setRevisados((prev) => {
+      const next = new Set(prev)
+      next.delete(grupo.id)
+      return next
+    })
+    setOpenGrupos((prev) => ({ ...prev, [grupo.id]: true }))
+  }
+
+  const veredictoDeGrupo = (g: EjercicioGrupo): Veredicto | null => {
+    const ep = g.resolvedEpisodeId ? episodiosAlumno[g.resolvedEpisodeId] : undefined
+    if (!ep) return null
+    return veredictoDe(ep.appropriation ? ep : null)
+  }
+  const desanimoDeGrupo = (g: EjercicioGrupo): string[] => {
+    const ep = g.resolvedEpisodeId ? episodiosAlumno[g.resolvedEpisodeId] : undefined
+    return ep?.desanimo ?? []
+  }
+
+  // Veredicto y desánimo por ejercicio: una sola consulta por entrega
+  // (`GET /analytics/student/{s}/episodes`, que ya existía). Best-effort: sin
+  // ella las tarjetas no muestran esas marcas.
+  useEffect(() => {
+    let cancelled = false
+    getStudentEpisodes(entrega.student_pseudonym, entrega.comision_id, getToken)
+      .then((payload) => {
+        if (cancelled) return
+        const map: Record<string, StudentEpisode> = {}
+        for (const ep of payload.episodes ?? []) map[ep.episode_id] = ep
+        setEpisodiosAlumno(map)
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [entrega.student_pseudonym, entrega.comision_id, getToken])
 
   // Pre-llena los inputs de criterios desde la calificacion guardada una vez que
   // la rubrica y el detalle guardado estan disponibles. Para una entrega aun no
@@ -1443,25 +1557,34 @@ function GradingFormView({
   async function handleCalificar() {
     const notaNum = Number.parseFloat(nota)
     if (Number.isNaN(notaNum) || notaNum < 0 || notaNum > 10) {
-      setSubmitError("La nota debe ser un numero entre 0 y 10.")
+      setSubmitError("La nota debe ser un número entre 0 y 10.")
       return
     }
     if (!feedback.trim()) {
-      setSubmitError("El feedback general es obligatorio.")
+      setSubmitError("La devolución para el alumno es obligatoria.")
       return
     }
     if (tieneRubrica) {
-      const critError = validateCriterios(rubricaRows, criterioScores, criterioComments)
+      const critError = validateCriterios(rubricaRows, scoresEf, commentsEf)
       if (critError) {
         setSubmitError(critError)
         return
       }
     }
+    setSubmitError(null)
+    // HU-075 (C04): validado, se muestra lo que verá el alumno y recién al
+    // confirmar se publica.
+    setConfirmarOpen(true)
+  }
+
+  async function publicarConfirmado() {
+    const notaNum = Number.parseFloat(nota)
+    setConfirmarOpen(false)
     setSubmitting(true)
     setSubmitError(null)
     try {
       const detalle = tieneRubrica
-        ? serializeCriterios(rubricaRows, criterioScores, criterioComments)
+        ? serializeCriterios(rubricaRows, scoresEf, commentsEf)
         : undefined
       const body: CalificacionBody = {
         nota_final: notaNum,
@@ -1524,15 +1647,15 @@ function GradingFormView({
     if (submitting) return
     const notaNum = Number.parseFloat(nota)
     if (Number.isNaN(notaNum) || notaNum < 0 || notaNum > 10) {
-      setSubmitError("La nota debe ser un numero entre 0 y 10.")
+      setSubmitError("La nota debe ser un número entre 0 y 10.")
       return
     }
     if (!feedback.trim()) {
-      setSubmitError("El feedback general es obligatorio.")
+      setSubmitError("La devolución para el alumno es obligatoria.")
       return
     }
     if (tieneRubrica) {
-      const critError = validateCriterios(rubricaRows, criterioScores, criterioComments)
+      const critError = validateCriterios(rubricaRows, scoresEf, commentsEf)
       if (critError) {
         setSubmitError(critError)
         return
@@ -1542,7 +1665,7 @@ function GradingFormView({
     setSubmitError(null)
     try {
       const detalle = tieneRubrica
-        ? serializeCriterios(rubricaRows, criterioScores, criterioComments)
+        ? serializeCriterios(rubricaRows, scoresEf, commentsEf)
         : undefined
       await recalificarEntrega(
         entrega.id,
@@ -1580,7 +1703,7 @@ function GradingFormView({
   }
 
   return (
-    <div className="space-y-6 max-w-3xl" data-testid="grading-form-view">
+    <div className="space-y-6" data-testid="grading-form-view">
       {/* En modo cola el back lo provee el header de la cola (Salir de la cola). */}
       {!queueMode && (
         <button
@@ -1594,73 +1717,94 @@ function GradingFormView({
       )}
 
       {/* Cabecera de la entrega */}
-      <div className="rounded-xl border border-border bg-surface p-5 shadow-[0_1px_2px_0_rgba(0,0,0,0.04)] animate-fade-in-up">
+      <div className="rounded-2xl border border-border bg-surface p-6 shadow-[0_1px_3px_0_rgba(15,23,42,0.04)] animate-fade-in-up">
         <div className="flex items-start justify-between gap-4 flex-wrap">
-          <div>
-            <p className="text-xs font-mono text-muted mb-1">Entrega #{entrega.id.slice(0, 8)}</p>
+          <div className="min-w-0">
             {tarea && (
-              <h3 className="text-base font-semibold text-ink mb-1">
-                <span className="text-muted mr-1.5 font-mono text-sm">{tarea.codigo}</span>
-                {tarea.titulo}
-              </h3>
+              <p className="text-xs text-muted mb-1">
+                <span className="font-mono">{tarea.codigo}</span> · {tarea.titulo}
+              </p>
             )}
-            <p className="text-xs text-muted" title={entrega.student_pseudonym}>
-              Estudiante: {studentShortLabel(entrega.student_pseudonym, profilesMap)}
-            </p>
+            <h3 className="text-lg font-semibold text-ink" title={entrega.student_pseudonym}>
+              {studentShortLabel(entrega.student_pseudonym, profilesMap)}
+            </h3>
+            {entrega.submitted_at && (
+              <p className="text-xs text-muted mt-0.5">
+                Entregó el{" "}
+                {new Date(entrega.submitted_at).toLocaleString("es-AR", {
+                  day: "2-digit",
+                  month: "2-digit",
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })}
+              </p>
+            )}
           </div>
-          <Badge variant={ESTADO_VARIANT[entrega.estado]}>{ESTADO_LABEL[entrega.estado]}</Badge>
+          <span
+            data-testid="estado-entrega-detalle"
+            className={`rounded-full px-3 py-1 text-xs font-semibold ${estadoEntrega(entrega).clases}`}
+          >
+            {estadoEntrega(entrega).nombre}
+          </span>
         </div>
       </div>
 
-      {/* Progreso de correccion + nota sugerida global (F17). Arriba de todo:
-          el docente ve cuanto avanzo y aplica la nota sugerida sin scrollear.
-          Solo cuando hay rubrica (si no, no hay criterios que puntuar). */}
-      {tieneRubrica && (
-        <div className="rounded-xl border border-border bg-surface p-4 shadow-[0_1px_2px_0_rgba(0,0,0,0.04)] animate-fade-in-up">
-          <div className="flex items-center justify-between gap-3 flex-wrap mb-2.5">
-            <div className="flex items-center gap-2">
-              <FileCheck className="h-4 w-4 text-accent-brand" aria-hidden="true" />
-              <span className="text-sm font-semibold text-ink">Progreso de correccion</span>
+      {/* HU-075 (C04b): los tres pasos, siempre a la vista. */}
+      {entrega.estado === "submitted" && (
+        <nav
+          aria-label="Pasos de la corrección"
+          className="rounded-2xl border border-border bg-surface p-4"
+        >
+          <ol className="grid grid-cols-3 gap-2">
+            {PASOS.map((nombre, i) => {
+              const actual = pasoActual === i
+              const hecho = pasoActual > i
+              return (
+                <li
+                  key={nombre}
+                  aria-current={actual ? "step" : undefined}
+                  className={`flex items-center gap-2 rounded-xl px-3 py-2 text-sm transition-colors ${
+                    actual
+                      ? "bg-accent-brand-soft text-accent-brand-deep font-semibold ring-1 ring-accent-brand/30"
+                      : hecho
+                        ? "text-success"
+                        : "text-muted"
+                  }`}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${
+                      actual
+                        ? "bg-accent-brand text-white"
+                        : hecho
+                          ? "bg-success text-white"
+                          : "bg-surface-alt text-muted"
+                    }`}
+                  >
+                    {hecho ? "✓" : i + 1}
+                  </span>
+                  {nombre}
+                </li>
+              )
+            })}
+          </ol>
+          <div className="mt-3 flex items-center gap-3">
+            <div
+              aria-hidden="true"
+              className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-alt"
+            >
+              <div
+                className="h-full rounded-full bg-accent-brand transition-[width] duration-300"
+                style={{
+                  width: `${totalARevisar > 0 ? Math.round((nRevisados / totalARevisar) * 100) : 0}%`,
+                }}
+              />
             </div>
-            <span className="text-xs text-muted tabular-nums" data-testid="correccion-progreso">
-              <span className="font-mono text-ink">{gruposCorregidos}</span> de{" "}
-              <span className="font-mono text-ink">{totalCalificables}</span> ejercicios corregidos
+            <span className="text-xs text-muted tabular-nums" data-testid="revision-progreso">
+              Revisaste {nRevisados} de {totalARevisar}
             </span>
           </div>
-          {/* El progreso lo anuncia el contador textual de arriba, por eso la
-              barra va aria-hidden. */}
-          <div
-            aria-hidden="true"
-            className="h-1.5 w-full overflow-hidden rounded-full bg-surface-alt"
-          >
-            <div
-              className="h-full rounded-full transition-[width] duration-300"
-              style={{ width: `${pctCorregido}%`, backgroundColor: "var(--color-accent-brand)" }}
-            />
-          </div>
-          {notaSugerida !== null && editable && (
-            <div className="flex items-center justify-end gap-2 mt-3">
-              <span className="text-xs text-muted">
-                Nota sugerida:{" "}
-                <span className="font-mono tabular-nums text-ink">{notaSugerida.toFixed(1)}</span>
-              </span>
-              {todoCorregido ? (
-                <button
-                  type="button"
-                  onClick={() => setNota(String(notaSugerida))}
-                  data-testid="aplicar-nota-sugerida-btn"
-                  className="press-shrink px-2.5 py-1 rounded-md text-xs font-medium border border-border bg-surface text-ink hover:bg-surface-alt transition-colors"
-                >
-                  Aplicar
-                </button>
-              ) : (
-                <span className="text-xs text-muted" data-testid="nota-sugerida-falta-corregir">
-                  · se aplica con todos los ejercicios corregidos
-                </span>
-              )}
-            </div>
-          )}
-        </div>
+        </nav>
       )}
 
       {/* LEGACY: la entrega es anterior a que se guardara el código. Lo que
@@ -1678,13 +1822,24 @@ function GradingFormView({
           className="rounded-lg border border-warning/30 bg-warning-soft p-3 text-xs text-warning"
           data-testid="entrega-legacy-banner"
         >
-          <span className="font-mono uppercase tracking-wider">Legacy</span> — esta entrega es
-          anterior a que la plataforma guardara el código al entregar. No hay archivo entregado que
-          descargar; lo que se vea de código es una reconstrucción best-effort del registro de
-          actividad, y puede faltarle lo último que el alumno escribió.
+          <span className="font-semibold">Entrega antigua:</span> es anterior a que la plataforma
+          guardara el código al entregar. No hay archivo entregado que descargar; el código que se
+          ve está reconstruido del registro de actividad y puede faltarle lo último que el alumno
+          escribió.
         </div>
       )}
 
+      {/* ═══ Paso 1 · La IA corrige ═══ */}
+      <h2 className="flex items-center gap-3 pt-2 text-lg font-semibold tracking-tight text-ink">
+        <span
+          aria-hidden="true"
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-accent-brand-soft text-sm font-semibold text-accent-brand-deep"
+        >
+          1
+        </span>
+        La IA corrige
+        <Sparkles className="h-4 w-4 text-accent-brand" aria-hidden="true" />
+      </h2>
       {/* "Corregir todo con IA" (change corregir-todo-ia): un clic, una vista
           previa con el costo y el estado de cada ejercicio a la vista. */}
       <CorregirTodoIA
@@ -1699,63 +1854,81 @@ function GradingFormView({
         getToken={getToken}
       />
 
-      {/* Sugerencia de Active-IA. Va ARRIBA de las tarjetas porque es un
-          resumen de todas, y MUESTRA: no escribe la nota. */}
-      <ResumenCorreccionIA
-        // Los pesos salen de `tpEjercicios`, que es quien los tiene
-        // (`peso_en_tp`). `ejercicioGrupos` es la vista de la entrega y no
-        // los lleva — ponderar con un 1 por defecto daria un promedio simple
-        // disfrazado de ponderado.
-        ejercicios={ejerciciosParaResumen(tpEjercicios)}
-        correcciones={correccionesIA}
-        onUsarComoBase={(nota10) => {
-          // Rellena y deja el foco en el campo. NO guarda: el docente aprieta
-          // Calificar como siempre, y puede cambiar el numero antes.
-          setNota(String(nota10))
-          // RUBRICA-AUTOCOMPLETE (Mejora 3): ademas de la nota final, se
-          // autocompletan los puntajes por criterio con el desglose de la
-          // correccion vigente de cada ejercicio. Sin esto, el docente
-          // calificaba con la nota sugerida pero los inputs de criterio
-          // quedaban vacios — y eso es lo que se guardaba como puntaje 0 en
-          // la devolucion que ve el alumno (BUG-19).
-          // HU-013: sin pisar lo que el docente ya escribio.
-          if (tieneRubrica) {
-            setCriterioScores((prev) => ({
-              ...prev,
-              ...sugerirPuntajesDesdeCorrecciones(rubricaRows, correccionesIA, prev),
-            }))
-          }
-          if (yaCalificada) setReediting(true)
-          window.requestAnimationFrame(() => {
-            document.getElementById("nota-final")?.focus()
-          })
-        }}
-        // HU-013: completa los criterios de los ejercicios ya corregidos aunque
-        // falten otros. No toca la nota final ni guarda: eso es "Calificar".
-        onCompletarCriterios={
-          tieneRubrica
-            ? () => {
-                const r = completarCriteriosDesdeCorrecciones(
-                  rubricaRows,
-                  correccionesIA,
-                  criterioScores,
-                )
-                setCriterioScores((prev) => ({ ...prev, ...r.sugeridos }))
-                // Solo una entrega ya calificada necesita el modo
-                // re-calificacion para que los casilleros sean editables. En
-                // una sin calificar, el boton sigue siendo "Calificar".
+      {/* Sugerencia de la IA: el cálculo ponderado, plegado. La nota
+          sugerida es UNA sola (HU-075 C04) y vive en el paso 3; esto muestra
+          de dónde sale lo que propuso la IA y no escribe la nota. */}
+      {correccionesIA.some((c) => c.estado === "done") && (
+        <details className="rounded-2xl border border-border bg-surface px-4 py-3">
+          <summary className="cursor-pointer text-xs font-medium text-muted hover:text-ink">
+            Ver cómo calculó la IA
+          </summary>
+          <div className="mt-3">
+            <ResumenCorreccionIA
+              // Los pesos salen de `tpEjercicios`, que es quien los tiene
+              // (`peso_en_tp`). `ejercicioGrupos` es la vista de la entrega y no
+              // los lleva — ponderar con un 1 por defecto daria un promedio simple
+              // disfrazado de ponderado.
+              ejercicios={ejerciciosParaResumen(tpEjercicios)}
+              correcciones={correccionesIA}
+              onUsarComoBase={(nota10) => {
+                // Rellena y deja el foco en el campo. NO guarda: el docente aprieta
+                // Calificar como siempre, y puede cambiar el numero antes.
+                setNota(String(nota10))
+                // RUBRICA-AUTOCOMPLETE (Mejora 3): ademas de la nota final, se
+                // autocompletan los puntajes por criterio con el desglose de la
+                // correccion vigente de cada ejercicio. Sin esto, el docente
+                // calificaba con la nota sugerida pero los inputs de criterio
+                // quedaban vacios — y eso es lo que se guardaba como puntaje 0 en
+                // la devolucion que ve el alumno (BUG-19).
+                // HU-013: sin pisar lo que el docente ya escribio.
+                if (tieneRubrica) {
+                  setCriterioScores((prev) => ({
+                    ...prev,
+                    ...sugerirPuntajesDesdeCorrecciones(rubricaRows, correccionesIA, prev),
+                  }))
+                }
                 if (yaCalificada) setReediting(true)
-                return r
+                window.requestAnimationFrame(() => {
+                  document.getElementById("nota-final")?.focus()
+                })
+              }}
+              // HU-013: completa los criterios de los ejercicios ya corregidos aunque
+              // falten otros. No toca la nota final ni guarda: eso es "Calificar".
+              onCompletarCriterios={
+                tieneRubrica
+                  ? () => {
+                      const r = completarCriteriosDesdeCorrecciones(
+                        rubricaRows,
+                        correccionesIA,
+                        criterioScores,
+                      )
+                      setCriterioScores((prev) => ({ ...prev, ...r.sugeridos }))
+                      // Solo una entrega ya calificada necesita el modo
+                      // re-calificacion para que los casilleros sean editables. En
+                      // una sin calificar, el boton sigue siendo "Calificar".
+                      if (yaCalificada) setReediting(true)
+                      return r
+                    }
+                  : undefined
               }
-            : undefined
-        }
-      />
+            />
+          </div>
+        </details>
+      )}
 
       {/* Ejercicios (F17): una tarjeta colapsable por ejercicio, con el codigo
           del alumno + la rubrica de ESE ejercicio + su subtotal, juntos. */}
       {ejercicioGrupos.length > 0 && (
         <div className="space-y-3">
-          <p className="text-xs font-mono uppercase tracking-wider text-muted">Ejercicios</p>
+          <h2 className="flex items-center gap-3 pt-2 text-lg font-semibold tracking-tight text-ink">
+            <span
+              aria-hidden="true"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-accent-brand-soft text-sm font-semibold text-accent-brand-deep"
+            >
+              2
+            </span>
+            Vos revisás, ejercicio por ejercicio
+          </h2>
           {episodeResolveError && (
             <div
               className="rounded-lg border border-warning/30 bg-warning-soft p-3 text-xs text-warning"
@@ -1767,45 +1940,72 @@ function GradingFormView({
           <div className="space-y-3" data-testid="ejercicios-estados-list">
             {ejercicioGrupos.map((grupo, idx) => {
               const open = isGrupoOpen(grupo.id, idx)
-              const st = subtotalDe(grupo.rows, criterioScores)
+              const st = subtotalDe(grupo.rows, scoresEf)
               const tieneRub = grupo.rows.length > 0
               const panelId = `ej-panel-${grupo.orden}`
+              const revisado = revisados.has(grupo.id)
+              const conPropuesta = tienePropuesta(grupo)
+              const veredicto = veredictoDeGrupo(grupo)
+              const desanimo = desanimoDeGrupo(grupo)
+              const pruebasOk =
+                grupo.pruebas !== null && grupo.pruebas.pasaron >= grupo.pruebas.total
               return (
                 <div
                   key={grupo.id}
                   data-testid={`ej-estado-${grupo.orden}`}
-                  className="rounded-xl border border-border bg-surface shadow-[0_1px_2px_0_rgba(0,0,0,0.04)] overflow-hidden"
+                  className={`rounded-2xl border bg-surface shadow-[0_1px_2px_0_rgba(0,0,0,0.04)] overflow-hidden transition-colors ${
+                    revisado ? "border-success/40" : "border-border"
+                  }`}
                 >
                   <button
                     type="button"
                     onClick={() => toggleGrupo(grupo.id, idx)}
                     aria-expanded={open}
                     aria-controls={panelId}
-                    className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-surface-alt transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-brand"
+                    className="w-full flex items-center gap-3 px-5 py-4 text-left hover:bg-surface-alt transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-brand"
                   >
                     <span
-                      className={`flex-shrink-0 w-6 h-6 rounded-full flex items-center justify-center text-xs font-mono ${
-                        st.corregido
+                      className={`flex-shrink-0 w-7 h-7 rounded-full flex items-center justify-center text-xs font-semibold ${
+                        revisado
                           ? "bg-success text-white"
                           : "bg-surface-alt text-muted border border-border-soft"
                       }`}
                     >
-                      {st.corregido ? "✓" : grupo.orden}
+                      {revisado ? "✓" : grupo.orden}
                     </span>
-                    <span className="flex-1 min-w-0 text-sm font-medium text-ink truncate">
-                      {grupo.titulo}
-                    </span>
-                    <span
-                      data-testid={`ej-estado-etiqueta-${grupo.orden}`}
-                      className="text-[11px] text-muted shrink-0"
-                    >
-                      {grupo.etiquetaEstado}
-                    </span>
-                    {grupo.resolvedEpisodeId && (
-                      <span className="hidden sm:inline text-[11px] font-mono text-muted-soft shrink-0">
-                        ep: {grupo.resolvedEpisodeId.slice(0, 8)}…
+                    <span className="flex-1 min-w-0">
+                      <span className="block text-sm font-semibold text-ink truncate">
+                        {grupo.titulo}
                       </span>
-                    )}
+                      <span className="mt-1 flex flex-wrap items-center gap-1.5">
+                        <span
+                          data-testid={`ej-estado-etiqueta-${grupo.orden}`}
+                          className="text-[11px] text-muted"
+                        >
+                          {grupo.etiquetaEstado}
+                        </span>
+                        {grupo.pruebas && (
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                              pruebasOk
+                                ? "bg-success-soft text-success"
+                                : "bg-danger-soft text-danger"
+                            }`}
+                          >
+                            {grupo.pruebas.pasaron} de {grupo.pruebas.total} pruebas
+                          </span>
+                        )}
+                        {veredicto && <ChipVeredicto v={veredicto} tamano="sm" />}
+                        {desanimo.length > 0 && (
+                          <span
+                            className="rounded-full bg-warning-soft px-2 py-0.5 text-[11px] font-medium text-warning"
+                            title={`«${desanimo[0]}»`}
+                          >
+                            Señal de desánimo
+                          </span>
+                        )}
+                      </span>
+                    </span>
                     {tieneRub && (
                       <span className="text-sm font-mono tabular-nums text-ink shrink-0">
                         {st.filled > 0 ? st.sumP : "—"}
@@ -1821,111 +2021,169 @@ function GradingFormView({
                   </button>
 
                   {open && (
-                    <div id={panelId} className="border-t border-border-soft px-4 py-4 space-y-4">
-                      <EjercicioCodigo
-                        resolvedEpisodeId={grupo.resolvedEpisodeId}
-                        orden={grupo.orden}
-                        active={open}
-                        getToken={getToken}
-                        codigoEntregado={buscarArtefacto(artefactos, grupo)?.codigo ?? null}
-                        artefactoListo={artefactoListo}
-                      />
+                    <div
+                      id={panelId}
+                      // HU-075 C14: en pantallas anchas, dos columnas. A la
+                      // izquierda lo que hizo el alumno (código y cómo
+                      // trabajó); a la derecha la propuesta de la IA, la
+                      // rúbrica y el «Aceptar». En pantallas chicas, apilado.
+                      className="grid gap-5 border-t border-border-soft px-5 py-5 lg:grid-cols-2 lg:gap-6"
+                    >
+                      <div className="min-w-0 space-y-4">
+                        {desanimo.length > 0 && (
+                          <p className="rounded-xl border border-warning/30 bg-warning-soft/60 px-3 py-2 text-xs text-ink">
+                            <span className="font-semibold text-warning">Desánimo: </span>
+                            escribió «{desanimo[0]}». Conviene arrancar la devolución por lo que le
+                            salió bien.
+                          </p>
+                        )}
+                        <EjercicioCodigo
+                          resolvedEpisodeId={grupo.resolvedEpisodeId}
+                          orden={grupo.orden}
+                          active={open}
+                          getToken={getToken}
+                          codigoEntregado={buscarArtefacto(artefactos, grupo)?.codigo ?? null}
+                          artefactoListo={artefactoListo}
+                        />
+                      </div>
 
-                      {/* Correccion asistida de ESTE ejercicio. Va por
+                      <div className="min-w-0 space-y-4 lg:border-l lg:border-border-soft lg:pl-6">
+                        {/* Correccion asistida de ESTE ejercicio. Va por
                           ejercicio y no por entrega porque cada uno se corrige
                           contra su propia rubrica: una sola nota para el TP
                           entero permitiria que una pieza del ejercicio 3
                           cuente como cumplimiento de un criterio del 1. */}
-                      <CorreccionIAPanel
-                        entregaId={entrega.id}
-                        orden={grupo.orden}
-                        getToken={getToken}
-                        onCambio={(c) => {
-                          // Se reemplaza la del mismo ejercicio en vez de
-                          // apilar: si no, la card veria dos correcciones del
-                          // mismo `orden` y el promedio dependeria de cual
-                          // gana el desempate.
-                          setCorreccionesIA((prev) => [...prev.filter((p) => p.id !== c.id), c])
-                        }}
-                      />
+                        <CorreccionIAPanel
+                          enRevision={entrega.estado === "submitted"}
+                          entregaId={entrega.id}
+                          orden={grupo.orden}
+                          getToken={getToken}
+                          onCambio={(c) => {
+                            // Se reemplaza la del mismo ejercicio en vez de
+                            // apilar: si no, la card veria dos correcciones del
+                            // mismo `orden` y el promedio dependeria de cual
+                            // gana el desempate.
+                            setCorreccionesIA((prev) => [...prev.filter((p) => p.id !== c.id), c])
+                          }}
+                        />
 
-                      {tieneRub && (
-                        <div>
-                          <p className="text-[10px] font-mono uppercase tracking-wider text-muted-soft mb-1">
-                            Rubrica
-                          </p>
-                          <div className="divide-y divide-border-soft">
-                            {grupo.rows.map((row) => {
-                              const inputId = `crit-${row.key.replace(/[^a-zA-Z0-9_-]/g, "-")}`
-                              return (
-                                <div
-                                  key={row.key}
-                                  data-testid={`criterio-row-${row.key}`}
-                                  className="py-2.5 first:pt-0"
-                                >
-                                  <div className="flex items-start justify-between gap-3">
-                                    <div className="min-w-0 flex-1">
-                                      <label htmlFor={inputId} className="block text-sm text-ink">
-                                        {row.nombre}
-                                      </label>
-                                      {row.descripcion && (
-                                        <p className="text-xs text-muted mt-0.5 leading-relaxed">
-                                          {row.descripcion}
-                                        </p>
-                                      )}
+                        {tieneRub && (
+                          <div>
+                            <p className="text-[10px] font-mono uppercase tracking-wider text-muted-soft mb-1">
+                              {conPropuesta ? "Rúbrica · propuesta de la IA" : "Rúbrica"}
+                            </p>
+                            <div className="divide-y divide-border-soft">
+                              {grupo.rows.map((row) => {
+                                const inputId = `crit-${row.key.replace(/[^a-zA-Z0-9_-]/g, "-")}`
+                                return (
+                                  <div
+                                    key={row.key}
+                                    data-testid={`criterio-row-${row.key}`}
+                                    className="py-2.5 first:pt-0"
+                                  >
+                                    <div className="flex items-start justify-between gap-3">
+                                      <div className="min-w-0 flex-1">
+                                        <label htmlFor={inputId} className="block text-sm text-ink">
+                                          {row.nombre}
+                                        </label>
+                                        {row.descripcion && (
+                                          <p className="text-xs text-muted mt-0.5 leading-relaxed">
+                                            {row.descripcion}
+                                          </p>
+                                        )}
+                                      </div>
+                                      <div className="flex items-center gap-1.5 shrink-0">
+                                        <input
+                                          id={inputId}
+                                          type="number"
+                                          min="0"
+                                          max={row.puntajeMax}
+                                          step="0.5"
+                                          value={scoresEf[row.key] ?? ""}
+                                          onChange={(e) =>
+                                            setCriterioScores((prev) => ({
+                                              ...prev,
+                                              [row.key]: e.target.value,
+                                            }))
+                                          }
+                                          disabled={!editable}
+                                          data-testid={`criterio-puntaje-${row.key}`}
+                                          className="w-16 border border-border rounded px-2 py-1.5 text-sm text-ink bg-surface focus:outline-none focus:ring-1 focus:ring-ink disabled:bg-surface-alt disabled:text-muted tabular-nums"
+                                          placeholder="0"
+                                        />
+                                        <span className="text-xs text-muted font-mono tabular-nums">
+                                          / {row.puntajeMax}
+                                        </span>
+                                      </div>
                                     </div>
-                                    <div className="flex items-center gap-1.5 shrink-0">
-                                      <input
-                                        id={inputId}
-                                        type="number"
-                                        min="0"
-                                        max={row.puntajeMax}
-                                        step="0.5"
-                                        value={criterioScores[row.key] ?? ""}
-                                        onChange={(e) =>
-                                          setCriterioScores((prev) => ({
-                                            ...prev,
-                                            [row.key]: e.target.value,
-                                          }))
-                                        }
-                                        disabled={!editable}
-                                        data-testid={`criterio-puntaje-${row.key}`}
-                                        className="w-16 border border-border rounded px-2 py-1.5 text-sm text-ink bg-surface focus:outline-none focus:ring-1 focus:ring-ink disabled:bg-surface-alt disabled:text-muted tabular-nums"
-                                        placeholder="0"
-                                      />
-                                      <span className="text-xs text-muted font-mono tabular-nums">
-                                        / {row.puntajeMax}
-                                      </span>
-                                    </div>
+                                    <input
+                                      type="text"
+                                      value={commentsEf[row.key] ?? ""}
+                                      onChange={(e) =>
+                                        setCriterioComments((prev) => ({
+                                          ...prev,
+                                          [row.key]: e.target.value,
+                                        }))
+                                      }
+                                      disabled={!editable}
+                                      data-testid={`criterio-comentario-${row.key}`}
+                                      aria-label={`Comentario de ${row.nombre}`}
+                                      className="mt-2 w-full border border-border rounded px-2.5 py-1.5 text-xs text-ink bg-surface focus:outline-none focus:ring-1 focus:ring-ink disabled:bg-surface-alt disabled:text-muted"
+                                      placeholder="Comentario para el alumno (opcional)"
+                                    />
                                   </div>
-                                  <input
-                                    type="text"
-                                    value={criterioComments[row.key] ?? ""}
-                                    onChange={(e) =>
-                                      setCriterioComments((prev) => ({
-                                        ...prev,
-                                        [row.key]: e.target.value,
-                                      }))
-                                    }
-                                    disabled={!editable}
-                                    data-testid={`criterio-comentario-${row.key}`}
-                                    aria-label={`Comentario de ${row.nombre}`}
-                                    className="mt-2 w-full border border-border rounded px-2.5 py-1.5 text-xs text-ink bg-surface focus:outline-none focus:ring-1 focus:ring-ink disabled:bg-surface-alt disabled:text-muted"
-                                    placeholder="Comentario del criterio (opcional)"
-                                  />
-                                </div>
-                              )
-                            })}
+                                )
+                              })}
+                            </div>
+                            <div className="flex items-center justify-end gap-2 pt-2.5 text-sm">
+                              <span className="text-muted">Subtotal</span>
+                              <span className="font-mono tabular-nums text-ink">
+                                {st.filled > 0 ? st.sumP : "—"}
+                                <span className="text-muted-soft"> / {st.sumMax}</span>
+                              </span>
+                            </div>
                           </div>
-                          <div className="flex items-center justify-end gap-2 pt-2.5 text-sm">
-                            <span className="text-muted">Subtotal</span>
-                            <span className="font-mono tabular-nums text-ink">
-                              {st.filled > 0 ? st.sumP : "—"}
-                              <span className="text-muted-soft"> / {st.sumMax}</span>
-                            </span>
+                        )}
+
+                        {/* HU-075 (C04b): el ejercicio cuenta como revisado solo
+                          cuando el docente lo acepta. Cambiar un puntaje no. */}
+                        {entrega.estado === "submitted" && (
+                          <div className="flex flex-wrap items-center justify-end gap-3 border-t border-border-soft pt-3">
+                            {revisado ? (
+                              <>
+                                <span className="inline-flex items-center gap-1.5 text-sm font-medium text-success">
+                                  <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                                  Revisado
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => volverARevisar(grupo)}
+                                  className="press-shrink text-xs text-muted hover:text-ink hover:underline"
+                                >
+                                  Volver a revisarlo
+                                </button>
+                              </>
+                            ) : (
+                              <>
+                                <span className="text-xs text-muted">
+                                  {conPropuesta
+                                    ? "Si estás de acuerdo con la IA, aceptala; si no, cambiá lo que haga falta y aceptá."
+                                    : "Cuando termines de revisarlo, marcalo."}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => aceptarEjercicio(grupo)}
+                                  data-testid={`aceptar-ej-${grupo.orden}`}
+                                  className="press-shrink inline-flex items-center gap-1.5 rounded-lg bg-accent-brand px-3.5 py-2 text-sm font-medium text-white hover:bg-accent-brand-deep transition-colors"
+                                >
+                                  <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+                                  {conPropuesta ? "Aceptar la propuesta" : "Aceptar: ya lo revisé"}
+                                </button>
+                              </>
+                            )}
                           </div>
-                        </div>
-                      )}
+                        )}
+                      </div>
                     </div>
                   )}
                 </div>
@@ -1935,15 +2193,23 @@ function GradingFormView({
         </div>
       )}
 
-      {/* Formulario de calificacion */}
-      <div className="rounded-xl border border-border bg-surface p-5 shadow-[0_1px_2px_0_rgba(0,0,0,0.04)]">
-        <p className="text-xs font-mono uppercase tracking-wider text-muted mb-4">
+      {/* Formulario de calificacion (paso 3 · Publicás) */}
+      <div className="rounded-2xl border border-border bg-surface p-6 shadow-[0_1px_3px_0_rgba(15,23,42,0.04)]">
+        <h2 className="mb-5 flex items-center gap-3 text-lg font-semibold tracking-tight text-ink">
+          {!reediting && !(yaCalificada && !loadingCalificacion) && (
+            <span
+              aria-hidden="true"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-accent-brand-soft text-sm font-semibold text-accent-brand-deep"
+            >
+              3
+            </span>
+          )}
           {reediting
-            ? "Re-calificar entrega"
+            ? "Volver a calificar"
             : yaCalificada && !loadingCalificacion
-              ? "Calificacion"
-              : "Calificar entrega"}
-        </p>
+              ? "Calificación"
+              : "Publicás la nota"}
+        </h2>
 
         {loadingCalificacion && (
           <div className="flex items-center justify-center py-6">
@@ -1985,6 +2251,33 @@ function GradingFormView({
               <label htmlFor="nota-final" className="block text-sm font-medium text-ink mb-1.5">
                 Nota final <span className="font-normal text-muted">(0 a 10)</span>
               </label>
+              {/* La única nota sugerida de la pantalla (HU-075 C04): sale de
+                  los criterios de la rúbrica, con la propuesta de la IA
+                  incluida. El docente decide; «Aplicar» solo copia el número. */}
+              {notaSugerida !== null && editable && (
+                <div className="flex items-center gap-2 mb-2">
+                  <span className="text-xs text-muted">
+                    Nota sugerida:{" "}
+                    <span className="font-mono tabular-nums text-ink">
+                      {notaSugerida.toFixed(1)}
+                    </span>
+                  </span>
+                  {todoCorregido ? (
+                    <button
+                      type="button"
+                      onClick={() => setNota(String(notaSugerida))}
+                      data-testid="aplicar-nota-sugerida-btn"
+                      className="press-shrink px-2.5 py-1 rounded-md text-xs font-medium border border-border bg-surface text-ink hover:bg-surface-alt transition-colors"
+                    >
+                      Aplicar
+                    </button>
+                  ) : (
+                    <span className="text-xs text-muted" data-testid="nota-sugerida-falta-corregir">
+                      · se aplica con todos los ejercicios puntuados
+                    </span>
+                  )}
+                </div>
+              )}
               <input
                 id="nota-final"
                 type="number"
@@ -2003,7 +2296,7 @@ function GradingFormView({
             {/* Feedback general */}
             <div>
               <label htmlFor="feedback" className="block text-sm font-medium text-ink mb-1.5">
-                Feedback general
+                Devolución para el alumno
               </label>
               <textarea
                 id="feedback"
@@ -2013,7 +2306,7 @@ function GradingFormView({
                 disabled={yaCalificada && !reediting}
                 data-testid="feedback-input"
                 className="w-full border border-border rounded px-3 py-2 text-sm text-ink bg-surface focus:outline-none focus:ring-1 focus:ring-ink disabled:bg-surface-alt disabled:text-muted resize-none"
-                placeholder="Describe los puntos fuertes y de mejora de la entrega..."
+                placeholder="Qué le salió bien y qué tiene que mejorar..."
               />
             </div>
 
@@ -2161,6 +2454,73 @@ function GradingFormView({
                 >
                   Pedir corrección
                 </button>
+              )}
+
+              {/* HU-075 (C04): lo que va a ver el alumno, antes de publicar. */}
+              {confirmarOpen && (
+                <Modal
+                  isOpen={true}
+                  onClose={() => setConfirmarOpen(false)}
+                  title="¿Publicar la nota?"
+                  size="sm"
+                >
+                  <div data-testid="confirmar-publicar-modal" className="space-y-4 text-sm">
+                    <p className="text-body">
+                      Esto es lo que va a ver{" "}
+                      <strong className="text-ink">
+                        {studentShortLabel(entrega.student_pseudonym, profilesMap)}
+                      </strong>
+                      :
+                    </p>
+                    <div className="rounded-xl border border-border bg-canvas p-4 space-y-3">
+                      <p className="flex items-baseline gap-2">
+                        <span className="text-xs uppercase tracking-wider text-muted">Nota:</span>{" "}
+                        <span className="font-mono text-2xl font-semibold text-ink">{nota}</span>{" "}
+                        <span className="text-muted">/ 10</span>
+                      </p>
+                      <div>
+                        <span className="text-xs uppercase tracking-wider text-muted">
+                          Tu devolución
+                        </span>
+                        <p className="mt-1 whitespace-pre-wrap text-ink">{feedback.trim()}</p>
+                      </div>
+                      {tieneRubrica && (
+                        <p className="text-xs text-muted">
+                          Y los puntajes y comentarios de cada criterio de la rúbrica.
+                        </p>
+                      )}
+                    </div>
+                    {entrega.estado === "submitted" &&
+                      totalARevisar > 0 &&
+                      nRevisados < totalARevisar && (
+                        <p className="flex items-start gap-2 rounded-lg bg-warning-soft px-3 py-2 text-xs text-body">
+                          <AlertTriangle
+                            className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning"
+                            aria-hidden="true"
+                          />
+                          Te falta revisar {totalARevisar - nRevisados} de {totalARevisar}{" "}
+                          ejercicios. Podés publicar igual: la nota la decidís vos.
+                        </p>
+                      )}
+                    <div className="flex justify-end gap-2 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => setConfirmarOpen(false)}
+                        className="press-shrink px-4 py-2 rounded-md text-sm font-medium border border-border bg-surface text-ink hover:bg-surface-alt transition-colors"
+                      >
+                        Volver
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void publicarConfirmado()}
+                        data-testid="confirmar-publicar-btn"
+                        className="press-shrink px-4 py-2 rounded-md text-sm font-medium text-white bg-accent-brand hover:bg-accent-brand-deep transition-colors"
+                      >
+                        {queueMode ? "Publicar y seguir" : "Publicar"}
+                      </button>
+                    </div>
+                  </div>
+                </Modal>
               )}
 
               {pedirOpen && (

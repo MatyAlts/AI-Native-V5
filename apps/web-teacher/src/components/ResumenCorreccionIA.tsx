@@ -11,8 +11,8 @@
  *    ver de donde sale el numero que va a usar como base.
  * 2. **Si falta una correccion, no promedia.** Nombra los que faltan en vez
  *    de dar un numero que se lee como la nota del TP y no lo es.
- * 3. **El desglose de Active-IA se muestra SOLO, tal cual vino.** Pasarlo a
- *    la rubrica es aparte: "Completar criterios desde Active-IA" (HU-013) y
+ * 3. **El desglose de la IA se muestra SOLO, tal cual vino.** Pasarlo a
+ *    la rubrica es aparte: "Completar criterios desde la IA" (HU-013) y
  *    "Usar como base" delegan en `sugerirPuntajesDesdeCorrecciones`, que solo
  *    llena casilleros vacios con nombre y maximo iguales.
  */
@@ -58,10 +58,10 @@ export function ResumenCorreccionIA({
     (c) => c.estado === "done" && Array.isArray(c.desglose) && c.desglose.length > 0,
   )
 
-  // Decision de producto (Juani, 2026-09-24): la sugerencia se presenta SIEMPRE
-  // como "Active-IA", aunque bajo el capo corra el corrector propio. Es branding
-  // del producto y revierte el ajuste BUG-11 que la atribuia al motor real.
-  const motorLabel = "Active-IA"
+  // HU-075 (C12, 01/12): la que corrige es «la IA". Produccion corre el motor
+  // propio (`CORRECCION_MOTOR=nativa`); nombrar a Active-IA, que no se usa,
+  // confundia al docente. Reemplaza la decision de branding del 2026-09-24.
+  const motorLabel = "la IA"
 
   // Sin ninguna correccion terminada no hay nada que resumir, y una card
   // vacia que dice "faltan 4" antes de que el docente pida la primera seria
@@ -80,7 +80,7 @@ export function ResumenCorreccionIA({
         </p>
         <span className="ml-auto">
           <HelpButton
-            title="La sugerencia de Active-IA"
+            title="La propuesta de la IA"
             content={helpContent.correccionSugerida}
             size="sm"
           />
@@ -103,7 +103,7 @@ export function ResumenCorreccionIA({
           className="rounded-lg border border-warning/30 bg-warning-soft p-3 text-xs text-warning"
           data-testid="resumen-sin-promedio"
         >
-          No se puede promediar: falta la correccion de <strong>{r.faltantes.join(", ")}</strong>.
+          No se puede promediar: falta la corrección de <strong>{r.faltantes.join(", ")}</strong>.
           Un promedio sobre los que estan se lee como la nota del TP, y no lo es.
         </div>
       ) : (
@@ -115,7 +115,8 @@ export function ResumenCorreccionIA({
           </p>
           <div className="flex flex-wrap items-center gap-3">
             <p className="text-sm text-body">
-              Equivale a <strong data-testid="resumen-propuesta">{r.propuesta10}</strong>/10
+              Promedio de la IA: <strong data-testid="resumen-propuesta">{r.propuesta10}</strong>
+              /10
             </p>
             <button
               type="button"
@@ -153,7 +154,7 @@ export function ResumenCorreccionIA({
                   ? ` 1 ya tenia valor y no se toco (borralo si queres reemplazarlo con lo de ${motorLabel}).`
                   : ` ${resultado.yaConValor} ya tenian valor y no se tocaron (borralos si queres reemplazarlos con lo de ${motorLabel}).`)}
               {resultado.faltantes.length > 0 &&
-                ` Falta la correccion de: ${resultado.faltantes.join(", ")}.`}
+                ` Falta la corrección de: ${resultado.faltantes.join(", ")}.`}
             </p>
           )}
         </div>
@@ -161,42 +162,19 @@ export function ResumenCorreccionIA({
 
       <Desgloses correcciones={correcciones} />
 
-      {/* Los modos de fallo MEDIDOS de este motor. No es un disclaimer
-          generico: cada uno tiene un caso control detras. */}
-      <details className="text-xs text-muted">
-        <summary className="cursor-pointer">Que hace bien y que no este motor</summary>
-        <ul className="mt-2 list-disc list-inside space-y-1">
-          <li>
-            <strong>Cuenta presencia, no vinculo.</strong> Le dio 100/100 a una entrega con "3
-            categorias OK" y "10 productos OK" donde ningun producto quedaba vinculado a ninguna
-            categoria.
-          </li>
-          <li>
-            <strong>Elogia lo hardcodeado.</strong> Puntaje completo a una "busqueda" que era{" "}
-            <code>if puntajes[i] == 990</code>.
-          </li>
-          <li>
-            <strong>Puede recomendar lo que la catedra prohibe.</strong> Sugirio try/except en
-            Programacion 1, donde la consigna lo veda.
-          </li>
-          <li>
-            Gana donde tiene la rubrica cargada y el humano no la leyo. Pierde donde hay que
-            entender si el programa <em>responde la pregunta</em>.
-          </li>
-          <li>
-            <strong>El chequeo de suma no lo cubre todo.</strong> Verifica que los criterios sumen
-            el total, y nada mas. El 2026-08-17 una rubrica declaraba una reduccion del 30% que el
-            motor no aplico: los criterios sumaban exacto y la nota estaba mal igual.{" "}
-            <em>Que el desglose cierre no prueba que la nota sea correcta.</em>
-          </li>
-        </ul>
-      </details>
+      {/* El chequeo de suma vale para cualquier motor: avisa cuando los
+          criterios no suman el total, y nada más. Sin esta línea el docente
+          lee «no hay aviso» como «la nota está bien». */}
+      <p className="text-xs text-muted">
+        El aviso de suma solo verifica que los criterios sumen el total. Que el desglose cierre no
+        prueba que la nota sea correcta: leé el código antes de aceptar.
+      </p>
     </section>
   )
 }
 
 /**
- * El desglose de cada correccion, tal como lo devolvio Active-IA.
+ * El desglose de cada correccion, tal como lo devolvio la IA.
  *
  * Deliberadamente NO se cruza con la rubrica local. `mapSavedToInputs`
  * empareja criterios por string, y dos criterios que se llaman parecido
@@ -216,12 +194,12 @@ function Desgloses({ correcciones }: { correcciones: CorreccionIA[] }) {
           <div key={c.id} className="rounded-lg border border-border-soft p-2">
             <p className="mb-1 text-[10px] font-mono uppercase tracking-wider text-muted-soft">
               {/* Sin el id interno de la rubrica ("nativa:<hash>"), HU-022 F31. */}
-              Ejercicio {c.orden} · rubrica del ejercicio
+              Ejercicio {c.orden} · rúbrica del ejercicio
             </p>
             <ul className="space-y-0.5 text-xs">
               {c.desglose.map((criterio, i) => {
                 // `sin_ejecucion` lo estampa el backend con los criterios que
-                // Active-IA cerro en 0 porque el codigo no compilaba (§3.2 de
+                // La IA cerro en 0 porque el código no compilaba (§3.2 de
                 // su contrato). "No lo hizo" y "no se pudo verificar" son dos
                 // cosas distintas, y solo una es culpa del alumno: mostrarlas
                 // iguales es el mismo modo de falla que le reportamos al motor.
@@ -241,7 +219,7 @@ function Desgloses({ correcciones }: { correcciones: CorreccionIA[] }) {
                     {sinVerificar ? (
                       <span
                         className="shrink-0 font-mono text-[10px] uppercase tracking-wider text-warning"
-                        title="El codigo no compilaba, asi que ninguna corrida respalda este criterio. El cero no dice que el alumno no lo haya hecho."
+                        title="El código no compilaba, así que ninguna corrida respalda este criterio. El cero no dice que el alumno no lo haya hecho."
                         data-testid={`criterio-sin-verificar-${c.orden}-${i}`}
                       >
                         sin verificar
@@ -268,7 +246,7 @@ function Desgloses({ correcciones }: { correcciones: CorreccionIA[] }) {
               >
                 <AlertTriangle size={12} className="mt-0.5 shrink-0" aria-hidden="true" />
                 <span>
-                  Los criterios marcados <strong>no se pudieron verificar</strong> porque el codigo
+                  Los criterios marcados <strong>no se pudieron verificar</strong> porque el código
                   no compilaba. Su cero no dice que el alumno no lo haya hecho — dice que no habia
                   con que comprobarlo.
                 </span>
@@ -297,7 +275,7 @@ function Desgloses({ correcciones }: { correcciones: CorreccionIA[] }) {
                   <strong>
                     {chequeo.sumaMax !== null ? `${chequeo.suma}/${chequeo.sumaMax}` : chequeo.suma}
                   </strong>{" "}
-                  pero la nota dice <strong>{chequeo.total}</strong>. Ya paso: una rubrica declaraba
+                  pero la nota dice <strong>{chequeo.total}</strong>. Ya pasó: una rúbrica declaraba
                   una reduccion del 30% y el motor devolvio la suma limpia. Revisa el desglose antes
                   de usar este numero.
                 </span>
