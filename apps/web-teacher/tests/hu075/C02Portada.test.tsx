@@ -141,7 +141,7 @@ describe("HU-075 C02 · portada «Tus comisiones»", () => {
   it("C02 hay un recuadro «Para atender hoy» con los pedidos de ayuda abiertos", async () => {
     montar()
     const recuadro = await screen.findByRole("region", { name: /Para atender hoy/i })
-    await waitFor(() => expect(recuadro).toHaveTextContent(/pedidos? de ayuda/i))
+    await waitFor(() => expect(recuadro).toHaveTextContent(/errores? sin responder/i))
     expect(recuadro).toHaveTextContent(/\b2\b/)
   })
 
@@ -152,7 +152,7 @@ describe("HU-075 C02 · portada «Tus comisiones»", () => {
     const texto = card.textContent ?? ""
     expect(texto).toMatch(/23\s*alumnos|alumnos\D{0,15}23/i)
     expect(texto).toMatch(/7\s*(entregas?\s*)?sin corregir|sin corregir\D{0,15}7/i)
-    expect(texto).toMatch(/2\s*pedidos? de ayuda|pedidos? de ayuda\D{0,15}2/i)
+    expect(texto).toMatch(/2\s*errores?|errores?\D{0,15}2/i)
     esperarSoloEndpointsExistentes()
   })
 
