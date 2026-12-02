@@ -78,7 +78,6 @@ const RUTAS_REGISTRADAS = [
   "/kappa",
   "/progression",
   "/tareas-practicas",
-  "/materiales",
   "/unidades",
   "/export",
   "/correcciones",

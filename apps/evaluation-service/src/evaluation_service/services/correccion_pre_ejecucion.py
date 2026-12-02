@@ -72,6 +72,12 @@ class ResultadoTests:
     # aplica al enunciado aplica acá.
     casos: list[dict[str, Any]] = field(default_factory=list)
     error_compilacion: str | None = None
+    # `False` cuando el sandbox no ejecutó NINGÚN caso (lenguaje sin runtime:
+    # todos `skipped`). No es lo mismo que "falló todo": sin esto la IA leía
+    # `total: 0` con casos `paso: false` y le bajaba puntos a código correcto
+    # (HU-015, hallazgo F11 de HU-014). Se persiste en `tests_snapshot` para
+    # que el docente vea "Pruebas no ejecutadas" junto a la nota sugerida.
+    ejecutado: bool = True
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -81,6 +87,7 @@ class ResultadoTests:
             "failed": self.failed,
             "casos": self.casos,
             "error_compilacion": self.error_compilacion,
+            "ejecutado": self.ejecutado,
         }
 
 
@@ -199,6 +206,41 @@ async def _esperar_resultado(
     )
 
 
+# Tope del texto de error de un caso público que viaja a la corrección.
+_ERROR_CASO_MAX = 300
+
+
+def _mapear_caso(c: dict[str, Any]) -> dict[str, Any]:
+    """Un caso del sandbox en la forma que viaja a la corrección.
+
+    `estado` y `error` existen desde HU-079. En la corrida 07 el primer caso
+    de PSeInt volvió `status="error"` por tiempo agotado y acá solo se
+    guardaba `paso: false` con salida vacía: la IA leyó «falló», inventó un
+    motivo y bajó la nota de un TP correcto. Con `estado` el motor distingue
+    un `fail` (la salida no coincide) de un `error` (no terminó o se rompió),
+    y con `error` sabe por qué.
+
+    El texto del error va SOLO en los públicos: el de un oculto puede traer
+    el valor esperado o el nombre de lo que se evalúa (mismo criterio que
+    `executor.to_client_payload`, que ya lo manda en `None`).
+    """
+    estado = str(c.get("status") or "").lower()
+    publico = c.get("is_public", True) is not False
+    caso: dict[str, Any] = {
+        "id": c.get("id"),
+        "nombre": c.get("name"),
+        "paso": estado == "pass",
+        "estado": estado,
+        # La salida REAL del alumno sí va: es su código, no el enunciado.
+        # Lo que no va es la esperada de un caso oculto.
+        "salida_obtenida": str(c.get("got") or "")[:2000],
+        "es_publico": publico,
+    }
+    if estado == "error" and publico:
+        caso["error"] = str(c.get("error") or "")[:_ERROR_CASO_MAX] or None
+    return caso
+
+
 def _mapear(result: dict[str, Any]) -> ResultadoTests:
     """Traduce el resultado del sandbox a lo que viaja en la corrección.
 
@@ -253,24 +295,22 @@ def _mapear(result: dict[str, Any]) -> ResultadoTests:
             error_code="SANDBOX_ERROR",
         )
 
-    casos = [
-        {
-            "id": c.get("id"),
-            "nombre": c.get("name"),
-            "paso": str(c.get("status") or "").lower() == "pass",
-            # La salida REAL del alumno sí va: es su código, no el enunciado.
-            # Lo que no va es la esperada de un caso oculto.
-            "salida_obtenida": str(c.get("got") or "")[:2000],
-            "es_publico": c.get("is_public", True) is not False,
-        }
-        for c in result.get("cases") or []
-        if isinstance(c, dict)
-    ]
+    crudos = [c for c in result.get("cases") or [] if isinstance(c, dict)]
+    # Un caso `skipped` NO corrió: no es evidencia de que el código pase ni de
+    # que falle. Hasta HU-015 se traducía a `paso: false` con salida vacía, y
+    # el motor lo leía como un fallo del alumno. Se descarta del detalle.
+    ejecutados = [c for c in crudos if str(c.get("status") or "").lower() != "skipped"]
+    if crudos and not ejecutados:
+        # Había casos y no se ejecutó ninguno: la nota va a salir de leer el
+        # código. Se dice explícito en vez de mandar ceros que parecen fallos.
+        return ResultadoTests(compila=True, ejecutado=False)
 
-    # Los conteos salen del sandbox, no se recalculan desde `casos`: él sabe de
-    # casos que no emitió detalle (un `skipped` sin runtime, por ejemplo), y dos
+    casos = [_mapear_caso(c) for c in ejecutados]
+
+    # Los conteos salen del sandbox, no se recalculan desde `casos`: dos
     # números que pueden contradecirse le dan al motor la chance de creerle al
-    # equivocado.
+    # equivocado. El `total` del sandbox ya excluye los `skipped`
+    # (`RunResult.total`), así que coincide con los casos de arriba.
     total = int(result.get("total") or 0)
     passed = int(result.get("passed") or 0)
     failed = int(result.get("failed") or max(total - passed, 0))

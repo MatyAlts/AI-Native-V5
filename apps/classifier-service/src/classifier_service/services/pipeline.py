@@ -1,9 +1,14 @@
 """Pipeline: episodio cerrado → features → árbol → clasificación persistida.
 
-El worker de classifier-service escucha eventos `episodio_cerrado`, carga
-todos los eventos del episodio desde el ctr-service, calcula las 3
-coherencias, aplica el árbol N4, y persiste la clasificación como fila
-append-only en `classifications`. Normalmente entra con `is_current=true`
+No hay un worker que escuche `episodio_cerrado`: la clasificación la dispara
+`POST /api/v1/classify_episode/{id}` (`routes/classify_ep.py`), que llama la
+web del alumno al cerrar el ejercicio y los scripts de reclasificación
+(`reclassify_all.py`). El handler trae todos los eventos del episodio desde el
+ctr-service y, si la traza ya tiene guardado el `episodio_cerrado` (HU-050: si
+no, responde 202 sin persistir, porque la cola del CTR guarda los eventos de
+forma asíncrona), este módulo calcula las 3 coherencias, aplica el árbol N4 y
+persiste la clasificación como fila append-only en `classifications`, con
+`features['eventos_vistos']` = cantidad de eventos que vio. Normalmente entra con `is_current=true`
 (marcando la anterior, si existía, como `is_current=false`) — EXCEPTO si
 una anulación humana gobierna ese episodio (B3+B5,
 `services/review.py::submit_review`), en cuyo caso la fila de máquina se
@@ -43,9 +48,13 @@ logger = logging.getLogger(__name__)
 
 
 def compute_classifier_config_hash(
-    reference_profile: dict[str, Any], tree_version: str = "v4.1.0"
+    reference_profile: dict[str, Any], tree_version: str = "v4.3.0"
 ) -> str:
     """Hash determinista del config del classifier.
+
+    El default de `tree_version` es v4.3.0 (HU-010, 2026-11-22: quien Probó y
+    pasó todo no cuenta como "poco trabajo" en el subgrupo). Se mueve junto con
+    `routes/health.py::_TREE_VERSION`.
 
     Este hash acompaña cada clasificación (classifier_config_hash) y es lo
     que permite reproducir EXACTAMENTE el mismo resultado en el futuro.
@@ -118,6 +127,10 @@ def classify_episode_from_events(
     ccd = compute_ccd(classifier_events)
     cii = compute_cii(classifier_events)
     result = classify(ct=ct, ccd=ccd, cii=cii, reference_profile=profile)
+    # HU-009 C12: cuantas consultas al tutor entraron al calculo de CII. Lo lee
+    # la pantalla de cierre para no dar el consejo de CII con dos mensajes.
+    # Solo se agrega el conteo: las metricas CII no cambian (invariante).
+    result.features["cii"] = {"iterations": cii["iterations"]}
     # REEMPLAZO OFICIAL (2026-06-11, tree_version v3.0.0): la etiqueta oficial
     # `appropriation` pasa a derivarse del SUBGRUPO (roll-up al eje), corrigiendo la
     # inversion del arbol viejo (autonomos sin tutor caian en delegacion_pasiva). Las
@@ -144,10 +157,13 @@ async def persist_classification(
     """Persiste append-only (ADR-010).
 
     Idempotencia: si ya existe UNA FILA CUALQUIERA (vigente o no) con este
-    `(episode_id, classifier_config_hash)`, la devuelve tal cual (no-op, sin
-    insertar ni tocar su `is_current`). Si no existe ninguna con ese hash
-    (reclasificación real con config nueva), degrada las vigentes que
-    correspondan e inserta la nueva.
+    `(episode_id, classifier_config_hash)` — y, cuando `result.features`
+    trae `eventos_vistos` (HU-050), con ese mismo `eventos_vistos` —, la
+    devuelve tal cual (no-op, sin insertar ni tocar su `is_current`). Si no
+    existe (config nueva, o la misma config viendo más eventos del CTR),
+    degrada las vigentes que correspondan e inserta la nueva. Decidir SI hay
+    que recalcular (más eventos que la vigente, filas previas a la HU) es
+    del handler (`routes/classify_ep.py`), no de esta función.
 
     Esto cierra la deuda QA "POST /classify_episode/{id} no es idempotente":
     el `UniqueConstraint(episode_id, classifier_config_hash)` haría fallar
@@ -185,12 +201,19 @@ async def persist_classification(
     # no-vigente — sin ampliar el chequeo, la siguiente corrida automática
     # con el mismo hash intentaría un INSERT que choca con el
     # UniqueConstraint(episode_id, classifier_config_hash).
-    existing_same_hash = await session.execute(
-        select(Classification).where(
-            Classification.episode_id == episode_id,
-            Classification.classifier_config_hash == classifier_config_hash,
-        )
+    #
+    # HU-050: con `eventos_vistos` en el resultado, la identidad de la fila
+    # es `(hash, eventos_vistos)` — la misma que el índice único de la
+    # migración 20261126_0008. Una fila del mismo hash que vio MENOS eventos
+    # no es "la misma clasificación": se degrada abajo y se inserta la nueva.
+    vistos = (result.features or {}).get("eventos_vistos")
+    misma = select(Classification).where(
+        Classification.episode_id == episode_id,
+        Classification.classifier_config_hash == classifier_config_hash,
     )
+    if vistos is not None:
+        misma = misma.where(Classification.features["eventos_vistos"].astext == str(vistos))
+    existing_same_hash = await session.execute(misma.order_by(Classification.id.desc()).limit(1))
     current_row = existing_same_hash.scalar_one_or_none()
     if current_row is not None:
         logger.debug(
@@ -202,19 +225,20 @@ async def persist_classification(
         )
         return current_row
 
-    # Reclasificación con hash nuevo: degradar las vigentes — EXCEPTO una de
-    # procedencia humana. `~features.has_key("revision_humana")` es la
-    # exclusión que gate 1.4 pide ("la anulación humana gobierna hasta que
-    # otro humano la cambie"); la comparación de hash es la defensa original
-    # (caso de carrera puntual) y ahora también es redundante-pero-inocua
-    # con el SELECT de arriba (que ya garantiza que ninguna fila vigente
-    # comparte este hash exacto).
+    # Reclasificación (hash nuevo, o HU-050: mismo hash con más eventos
+    # vistos): degradar las vigentes — EXCEPTO una de procedencia humana.
+    # `~features.has_key("revision_humana")` es la exclusión que gate 1.4 pide
+    # ("la anulación humana gobierna hasta que otro humano la cambie").
+    # Antes había además `classifier_config_hash != classifier_config_hash`
+    # como defensa de carrera; la HU-050 la sacó porque el recálculo con más
+    # eventos tiene que degradar justamente la vigente del MISMO hash. La
+    # carrera la sigue cubriendo el índice único (dos POST que vieron la misma
+    # traza chocan en el INSERT y el handler recupera la ganadora).
     await session.execute(
         update(Classification)
         .where(
             Classification.episode_id == episode_id,
             Classification.is_current.is_(True),
-            Classification.classifier_config_hash != classifier_config_hash,
             ~Classification.features.has_key("revision_humana"),
         )
         .values(is_current=False)

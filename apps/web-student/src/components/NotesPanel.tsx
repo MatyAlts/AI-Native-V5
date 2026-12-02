@@ -6,6 +6,9 @@
  * `anotacion_creada` (el backend valida 1..5000 chars y responde 422 si
  * no se cumple).
  *
+ * Desde HU-060 el tutor recibe las notas de este episodio como contexto
+ * (tutor-service, `services/contexto_notas.py`); el panel lo avisa.
+ *
  * El panel mantiene una historia local read-only de las notas guardadas
  * en esta sesión — no las re-fetchea del backend; si el alumno refresca,
  * la recuperación de estado del episodio (G4) las trae desde CTR.
@@ -76,6 +79,9 @@ export function NotesPanel({ episodeId, initialNotes, defaultOpen = true }: Note
 
       {open && (
         <div className="flex flex-col gap-2 p-3">
+          {/* HU-060 C04: desde que el tutor recibe las notas como contexto, el
+              alumno tiene que saberlo antes de escribir. */}
+          <p className="text-xs text-muted">El tutor puede leer estas notas para ayudarte.</p>
           <textarea
             value={draft}
             onChange={(e) => {

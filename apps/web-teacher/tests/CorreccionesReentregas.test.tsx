@@ -1,7 +1,14 @@
 /**
  * Re-entregas marcadas en la lista de pendientes (change
- * reentregas-marcadas-en-pendientes): badge con la nota anterior, toggle
- * "Solo re-entregas" que filtra en el servidor, y "Correccion pedida: ej. X".
+ * reentregas-marcadas-en-pendientes): badge con la nota anterior y que
+ * ejercicios rehizo ("Rehizo ej. X").
+ *
+ * Change `correcciones-lista-secciones`: el toggle "Solo re-entregas" se quito
+ * de la UI (la marca ya esta en cada fila y la lista se divide por seccion); su
+ * test se reemplazo por el de la cola del lote acotada por la busqueda. El texto
+ * "Correccion pedida: ..." paso a "Rehizo ...", y las aserciones negativas se
+ * mudaron al texto nuevo: afirmar que falta un texto que ya no existe es verde
+ * para siempre.
  */
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -118,12 +125,16 @@ describe("badge Re-entrega", () => {
 
   it("una entrega graded con nota no lleva el badge", async () => {
     stubFetch([entrega("e3", "graded", { es_reentrega: false, nota_final: 8 })])
-    await abrir()
-    expect(screen.getByTestId("entrega-row").textContent).not.toContain("Re-entrega")
+    renderWithRouter(<CorreccionesView comisionId={COMISION_ID} getToken={getToken} />)
+    // Corregido arranca cerrada: se abre desde el resumen.
+    fireEvent.click(await screen.findByTestId("resumen-corregidos"))
+    const fila = await screen.findByTestId("entrega-row")
+    expect(fila.textContent).toContain("8")
+    expect(fila.textContent).not.toContain("Re-entrega")
   })
 })
 
-describe("Correccion pedida en la tarjeta", () => {
+describe("Ejercicios rehechos en la fila", () => {
   it("re-entrega con marca en 2 y 4", async () => {
     stubFetch([
       entrega("e1", "submitted", {
@@ -133,7 +144,7 @@ describe("Correccion pedida en la tarjeta", () => {
       }),
     ])
     await abrir()
-    expect(screen.getByTestId("entrega-row").textContent).toContain("Corrección pedida: ej. 2 y 4")
+    expect(screen.getByTestId("entrega-row").textContent).toContain("Rehízo ej. 2 y 4")
   })
 
   it("re-entrega sin marca: solo el badge, sin detalle inventado", async () => {
@@ -141,40 +152,34 @@ describe("Correccion pedida en la tarjeta", () => {
     await abrir()
     const t = screen.getByTestId("entrega-row").textContent ?? ""
     expect(t).toContain("Re-entrega · antes 6")
-    expect(t).not.toContain("Corrección pedida")
+    expect(t).not.toContain("Rehízo")
   })
 
   it("una entrega nueva con marca vieja no muestra el detalle", async () => {
     stubFetch([entrega("e1", "submitted", { marcas: { 2: true } })])
     await abrir()
-    expect(screen.getByTestId("entrega-row").textContent).not.toContain("Corrección pedida")
+    expect(screen.getByTestId("entrega-row").textContent).not.toContain("Rehízo")
   })
 })
 
-describe("toggle Solo re-entregas", () => {
-  it("sin el toggle no manda reentrega; con el toggle lo manda y la cola se acota", async () => {
+describe("cola del lote", () => {
+  it("cuenta las pendientes y se acota con la busqueda; no hay toggle de re-entregas", async () => {
     const urls = stubFetch([
       entrega("e1", "submitted", { es_reentrega: true, nota_final: 6 }),
       entrega("e2", "submitted"),
       entrega("e3", "submitted"),
     ])
     await abrir()
+    expect(screen.getByTestId("lote-n").textContent).toBe("3")
+    expect(screen.queryByRole("button", { name: /Solo re-entregas|Sólo re-entregas/ })).toBeNull()
     expect(
       urls.filter((u) => u.includes("/api/v1/entregas?")).every((u) => !u.includes("reentrega")),
     ).toBe(true)
-    expect(screen.getByTestId("corregir-en-lote-btn").textContent).toContain("3")
 
-    const toggle = screen.getByRole("button", { name: /Solo re-entregas|Sólo re-entregas/ })
-    expect(toggle.getAttribute("aria-pressed")).toBe("false")
-    fireEvent.click(toggle)
-
+    fireEvent.change(screen.getByTestId("entregas-student-search"), {
+      target: { value: "00000000001" },
+    })
     await waitFor(() => expect(screen.getAllByTestId("entrega-row")).toHaveLength(1))
-    expect(urls.some((u) => u.includes("reentrega=true"))).toBe(true)
-    expect(
-      screen
-        .getByRole("button", { name: /Solo re-entregas|Sólo re-entregas/ })
-        .getAttribute("aria-pressed"),
-    ).toBe("true")
-    expect(screen.getByTestId("corregir-en-lote-btn").textContent).toContain("1")
+    expect(screen.getByTestId("lote-n").textContent).toBe("1")
   })
 })

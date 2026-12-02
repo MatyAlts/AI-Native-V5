@@ -7,7 +7,7 @@ from decimal import Decimal
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class EjercicioEstadoSchema(BaseModel):
@@ -31,6 +31,12 @@ class EjercicioEstadoSchema(BaseModel):
     # El docente pidió corregir este ejercicio ("Pedir corrección"). Sin la clave
     # (filas anteriores al change) deserializa en False: ver `ordenes_a_corregir`.
     reabierto_por_docente: bool = False
+    # HU-063: cuántas pruebas públicas pasaron en el último Probar antes de
+    # cerrar. Cerrar con pruebas en rojo completa el ejercicio igual, y esto es
+    # lo que le deja ver al docente que no estaba resuelto. Sin la clave
+    # (estados viejos, o cerrar sin haber probado) deserializa en None.
+    pruebas_pasadas: int | None = None
+    pruebas_total: int | None = None
 
 
 class EntregaCreate(BaseModel):
@@ -64,7 +70,7 @@ class ArtefactoItem(BaseModel):
     ejercicio_id: UUID | None = None
     episode_id: UUID | None = None
     codigo: str
-    language: Literal["python", "java"] = "python"
+    language: Literal["python", "java", "pseint"] = "python"
 
 
 class EntregaSubmitBody(BaseModel):
@@ -199,6 +205,20 @@ class MarkEjercicioBody(BaseModel):
     completado: bool = True
     episode_id: UUID | None = None
     ejercicio_id: UUID | None = None
+    # HU-063: conteo de pruebas públicas del último Probar. Opcional: los
+    # clientes viejos y el cierre sin haber probado no lo mandan.
+    pruebas_pasadas: int | None = Field(default=None, ge=0)
+    pruebas_total: int | None = Field(default=None, ge=0)
+
+    @model_validator(mode="after")
+    def _pasadas_no_superan_total(self) -> MarkEjercicioBody:
+        if (
+            self.pruebas_pasadas is not None
+            and self.pruebas_total is not None
+            and self.pruebas_pasadas > self.pruebas_total
+        ):
+            raise ValueError("pruebas_pasadas no puede superar a pruebas_total")
+        return self
 
 
 class ReturnEntregaBody(BaseModel):
@@ -297,3 +317,18 @@ class EntregaListResponse(BaseModel):
 
     data: list[EntregaOut]
     meta: EntregaListMeta
+
+
+class EntregaConteosOut(BaseModel):
+    """Totales por estado para `GET /api/v1/entregas/conteos`.
+
+    Cada numero es igual al total de `GET /api/v1/entregas?estado=<X>` con los
+    mismos filtros, recorriendo todas sus paginas. `reentregas` es la parte de
+    `submitted` que ya tenia una calificacion vigente.
+    """
+
+    draft: int = 0
+    submitted: int = 0
+    graded: int = 0
+    returned: int = 0
+    reentregas: int = 0

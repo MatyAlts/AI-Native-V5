@@ -7,7 +7,7 @@
  * - initialEpisodeId (drill-down): autocarga al montar
  * - Error de API: render del bloque de error
  */
-import { screen, waitFor } from "@testing-library/react"
+import { fireEvent, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest"
 import { EpisodeNLevelView } from "../src/views/EpisodeNLevelView"
@@ -23,8 +23,15 @@ const mockResponse = {
   total_events_per_level: { N1: 2, N2: 3, N3: 1, N4: 4, meta: 2 },
 }
 
+// HU-075 C01: ya no hay modo investigador. Lo que estas pruebas miraban en
+// ese modo (versión del etiquetador, N1-N4, dimensiones del juez, buscador por
+// UUID) vive detrás de «Ver el detalle técnico».
+async function detalleTecnico(): Promise<HTMLElement> {
+  fireEvent.click(await screen.findByRole("button", { name: /Ver el detalle técnico/ }))
+  return screen.findByTestId("detalle-tecnico")
+}
+
 beforeEach(() => {
-  localStorage.setItem("analytics-view-mode", "investigador")
   setupFetchMock({ "/n-level-distribution": () => mockResponse })
 })
 
@@ -50,12 +57,13 @@ describe("EpisodeNLevelView", () => {
     const button = screen.getByRole("button", { name: /Analizar/i })
     await user.click(button)
 
+    const d = await detalleTecnico()
     await waitFor(() => {
-      expect(screen.getByText(/labeler v1\.0\.0/i)).toBeInTheDocument()
+      expect(within(d).getByText(/labeler v1\.0\.0/i)).toBeInTheDocument()
     })
     // Tarjetas de los 5 niveles renderizadas
-    expect(screen.getByText(/N1.*Comprensi/i)).toBeInTheDocument()
-    expect(screen.getByText(/N4.*Interacci/i)).toBeInTheDocument()
+    expect(within(d).getByText(/N1.*Comprensi/i)).toBeInTheDocument()
+    expect(within(d).getByText(/N4.*Interacci/i)).toBeInTheDocument()
   })
 
   test("initialEpisodeId autocarga al montar (drill-down)", async () => {
@@ -65,8 +73,9 @@ describe("EpisodeNLevelView", () => {
         initialEpisodeId="11111111-2222-3333-4444-555555555555"
       />,
     )
+    const d = await detalleTecnico()
     await waitFor(() => {
-      expect(screen.getByText(/labeler v1\.0\.0/i)).toBeInTheDocument()
+      expect(within(d).getByText(/labeler v1\.0\.0/i)).toBeInTheDocument()
     })
     // El input está pre-poblado
     const input = screen.getByLabelText(/UUID del episodio/i) as HTMLInputElement
@@ -138,12 +147,13 @@ describe("EpisodeNLevelView", () => {
         initialEpisodeId="11111111-2222-3333-4444-555555555555"
       />,
     )
+    const d = await detalleTecnico()
     await waitFor(() => {
-      expect(screen.getByText(/no evaluable/i)).toBeInTheDocument()
+      expect(within(d).getByText(/no evaluable/i)).toBeInTheDocument()
     })
     // La fila de Verificacion (la que vino no_evaluable) no debe quedar
     // etiquetada "ausente" — ese es el colapso que D3 elimina.
-    const filaVerificacion = screen.getByText("Verificacion").closest("div")
+    const filaVerificacion = within(d).getByText("Verificación").closest("div")
     expect(filaVerificacion).not.toHaveTextContent(/^ausente$/i)
   })
 
@@ -159,7 +169,6 @@ describe("EpisodeNLevelView", () => {
     // (el default de este archivo) se muestra el detalle crudo del juez, que
     // no usa `APPROPRIATION_DISPLAY`. Hay que forzar el modo docente para
     // ejercitar la linea que rompia.
-    localStorage.setItem("analytics-view-mode", "docente")
     const mockClassificationSinClasificar = {
       ...mockClassificationConDimNoEvaluable,
       appropriation: "sin_clasificar",
@@ -174,10 +183,10 @@ describe("EpisodeNLevelView", () => {
         initialEpisodeId="11111111-2222-3333-4444-555555555555"
       />,
     )
+    // HU-075 C05b: `sin_clasificar` se muestra como «Sin poder evaluar».
     await waitFor(() => {
-      expect(screen.getByText(/sin clasificar/i)).toBeInTheDocument()
+      expect(screen.getByText(/Sin poder evaluar/i)).toBeInTheDocument()
     })
-    localStorage.setItem("analytics-view-mode", "investigador")
   })
 
   // ── Corrección post-QA (2026-09-25): el test de abajo ANTES fabricaba
@@ -220,16 +229,17 @@ describe("EpisodeNLevelView", () => {
         initialEpisodeId="11111111-2222-3333-4444-555555555555"
       />,
     )
+    const d = await detalleTecnico()
     await waitFor(() => {
-      expect(screen.getByText("Verificacion")).toBeInTheDocument()
+      expect(within(d).getByText("Verificación")).toBeInTheDocument()
     })
-    const filaVerificacion = screen.getByText("Verificacion").closest("div")
+    const filaVerificacion = within(d).getByText("Verificación").closest("div")
     expect(filaVerificacion).toHaveTextContent(/ausente/i)
-    const filaVerbalizacion = screen.getByText("Verbalizacion").closest("div")
+    const filaVerbalizacion = within(d).getByText("Verbalización").closest("div")
     expect(filaVerbalizacion).toHaveTextContent(/presente/i)
     // La dimension que en el registro original era `oraculo: false` tiene que
     // mostrarse como "interlocutor" — NO en blanco (ese era el bug de QA).
-    const filaAutonomia = screen.getByText("Autonomia").closest("div")
+    const filaAutonomia = within(d).getByText("Autonomía").closest("div")
     expect(filaAutonomia).toHaveTextContent(/interlocutor/i)
     expect(screen.queryByText(/no evaluable/i)).not.toBeInTheDocument()
   })
@@ -269,10 +279,11 @@ describe("EpisodeNLevelView", () => {
         />,
       )
     }).not.toThrow()
+    const d = await detalleTecnico()
     await waitFor(() => {
-      expect(screen.getByText("Verificacion")).toBeInTheDocument()
+      expect(within(d).getByText("Verificación")).toBeInTheDocument()
     })
-    const filaVerbalizacion = screen.getByText("Verbalizacion").closest("div")
+    const filaVerbalizacion = within(d).getByText("Verbalización").closest("div")
     expect(filaVerbalizacion).toHaveTextContent(/presente/i)
   })
 })

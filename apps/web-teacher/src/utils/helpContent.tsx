@@ -8,9 +8,10 @@ export const helpContent: HelpContentMap = {
     <div className="space-y-4 text-sidebar-text-muted">
       <p className="text-lg font-medium text-[var(--text-inverse)]">Tus comisiones</p>
       <p>
-        Lista las cohortes asignadas a vos en este periodo. Una card por comision con 4 KPIs densos
-        (alumnos, episodios cerrados esta semana, alertas, eventos adversos esta semana). Click en
-        "Abrir cohorte" para ver progresion individual.
+        Arriba, "Para atender hoy": los errores de la plataforma sin responder y las entregas sin
+        corregir de todas tus comisiones, cada uno con su link. Abajo, una card por comision con 4
+        KPIs (alumnos, entregas sin corregir, episodios cerrados esta semana, alertas). "Ver
+        cohorte" abre como avanza la clase; "Corregir" abre Correcciones.
       </p>
       <ul className="list-disc list-inside space-y-2 ml-4">
         <li>
@@ -30,15 +31,16 @@ export const helpContent: HelpContentMap = {
           detallada por estudiante esta disponible desde el drill-down.
         </li>
         <li>
-          <strong>adversos sem.:</strong> eventos adversos detectados en los ultimos 7 dias (filtro
-          por ts del endpoint cohort adversarial-events).
+          <strong>sin corregir:</strong> entregas enviadas que esperan tu nota (las mismas que
+          cuenta Correcciones).
         </li>
         <li>
-          <strong>Abrir cohorte:</strong> navega a la vista Progresion preseleccionando esta
-          comision. Desde ahi se entra al drill-down individual.
+          <strong>Ver cohorte:</strong> navega a "Como avanza la clase" preseleccionando esta
+          comision. Desde ahi se entra al detalle de cada alumno.
         </li>
         <li>
-          <strong>Ver adversos:</strong> drill-down directo a la vista de intentos adversos.
+          <strong>Uso del tutor:</strong> lo que antes se llamaba intentos adversos vive ahora en el
+          menu, dentro de "Mis alumnos".
         </li>
       </ul>
       <div className="bg-sidebar-bg-edge p-4 rounded-lg mt-4">
@@ -146,50 +148,6 @@ export const helpContent: HelpContentMap = {
           Para el protocolo de tesis, dos docentes deben etiquetar de forma independiente el mismo
           batch de 50 episodios y luego comparar los resultados via kappa. Ver
           docs/pilot/kappa-workflow.md para el procedimiento completo.
-        </p>
-      </div>
-    </div>
-  ),
-
-  materiales: (
-    <div className="space-y-4 text-sidebar-text-muted">
-      <p className="text-lg font-medium text-[var(--text-inverse)]">Materiales del Curso</p>
-      <p>
-        Gestión del corpus del RAG (Retrieval-Augmented Generation). Los materiales subidos son
-        indexados automáticamente y el tutor socratico los usa para responder consultas de
-        estudiantes.
-      </p>
-      <ul className="list-disc list-inside space-y-2 ml-4">
-        <li>
-          <strong>Subir material:</strong> Selecciona un archivo PDF, Markdown (.md), texto (.txt) o
-          ZIP de codigo. Tamano maximo: 50 MB por archivo.
-        </li>
-        <li>
-          <strong>Pipeline de indexacion:</strong> Cada archivo pasa por: Subido → Extrayendo texto
-          → Particionando → Embeddings → Indexado. Los estados intermedios pulsan en la tabla.
-        </li>
-        <li>
-          <strong>Indexado:</strong> El material esta disponible para el RAG. El numero de chunks se
-          muestra en la columna "Chunks".
-        </li>
-        <li>
-          <strong>Error:</strong> Algo fallo en el pipeline (ej. PDF corrupto, ZIP sin codigo
-          valido). El mensaje de error aparece debajo del nombre del archivo.
-        </li>
-        <li>
-          <strong>Eliminar:</strong> Soft delete. El RAG deja de usar ese material en consultas
-          futuras; los episodios pasados no se modifican.
-        </li>
-        <li>
-          <strong>Refrescar:</strong> Actualiza la lista manualmente. Los materiales en
-          procesamiento se refrescan automáticamente cada 2 segundos.
-        </li>
-      </ul>
-      <div className="bg-sidebar-bg-edge p-4 rounded-lg mt-4">
-        <p className="text-warning font-medium">Consejo:</p>
-        <p className="text-sm mt-1">
-          Subir el material antes de que los estudiantes empiecen a usarlo. El tutor solo puede
-          citar material ya indexado (estado "Indexado").
         </p>
       </div>
     </div>
@@ -380,6 +338,16 @@ export const helpContent: HelpContentMap = {
         <li>
           <strong>Tarjetas por nivel:</strong> tiempo absoluto, porcentaje, y conteo de eventos.
         </li>
+        <li>
+          <strong>Veredicto (vista docente):</strong> un solo bloque arriba con la apropiacion del
+          episodio. Si el juez no pudo decidir y nadie lo reviso, dice "Sin veredicto · pendiente de
+          revision" y no muestra la etiqueta del clasificador por comportamiento como un hecho.
+        </li>
+        <li>
+          <strong>Señales del comportamiento:</strong> el perfil por reglas (ritmo, consultas,
+          ejecuciones) va aparte. Ayuda a acompañar al alumno, pero no es el veredicto: si no
+          coincide con la apropiacion, manda el veredicto.
+        </li>
       </ul>
       <div className="bg-sidebar-bg-edge p-4 rounded-lg mt-4">
         <p className="text-accent-brand font-medium">Como leer la distribucion:</p>
@@ -427,6 +395,11 @@ export const helpContent: HelpContentMap = {
         <li>
           <strong>Sparkline:</strong> trayectoria ordinal del estudiante en cada template ordenada
           por classified_at.
+        </li>
+        <li>
+          <strong>Trabajos del alumno (vista docente):</strong> cada sesion se nombra por su
+          ejercicio; desde la segunda del mismo ejercicio dice "intento 2", "intento 3". Una sesion
+          que el juez no pudo decidir y nadie reviso dice "sin veredicto" en vez de una etiqueta.
         </li>
       </ul>
       <div className="bg-sidebar-bg-edge p-4 rounded-lg mt-4">
@@ -519,8 +492,16 @@ export const helpContent: HelpContentMap = {
           tests, rubrica, pedagogia). Los campos pedagogicos avanzados se editan como JSON tipado.
         </li>
         <li>
-          <strong>Filtros:</strong> por unidad tematica (secuenciales, condicionales, repetitivas,
-          mixtos), dificultad (basica, intermedia, avanzada) y origen (IA o manual).
+          <strong>Diagrama de flujo (PSeInt):</strong> en un ejercicio PSeInt, &quot;Insertar
+          diagrama&quot; agrega al enunciado un bloque ```diagrama con el codigo inicial (o una
+          plantilla). El alumno lo ve dibujado, no como codigo. La vista previa de la consigna
+          muestra el diagrama como lo vera el alumno, o la linea del error si el bloque no es PSeInt
+          valido.
+        </li>
+        <li>
+          <strong>Filtros:</strong> por unidad tematica (diagramas de flujo, secuenciales,
+          condicionales, repetitivas, mixtos), dificultad (basica, intermedia, avanzada) y origen
+          (IA o manual).
         </li>
         <li>
           <strong>Editar:</strong> el ejercicio se actualiza globalmente. Cuidado: si el ejercicio
@@ -544,6 +525,58 @@ export const helpContent: HelpContentMap = {
     </div>
   ),
 
+  campus: (
+    <div className="space-y-4 text-sidebar-text-muted">
+      <p className="text-lg font-medium text-[var(--text-inverse)]">Campus del curso</p>
+      <p>
+        Aca armas lo que tus alumnos ven al entrar al campus de esta comision: la bienvenida del
+        curso y, por cada unidad, su introduccion, la fecha en que se abre y el resumen de la
+        tarjeta.
+      </p>
+      <ul className="list-disc list-inside space-y-2 ml-4">
+        <li>
+          <strong>Bienvenida:</strong> escribi el HTML en el editor y mira como queda en la vista
+          previa. Se guarda con "Guardar bienvenida".
+        </li>
+        <li>
+          <strong>Introduccion de la unidad:</strong> HTML libre, puede traer CSS y JavaScript (por
+          ejemplo un resumen interactivo). "Usar estructura sugerida" carga las 7 secciones base
+          para que solo completes el contenido.
+        </li>
+        <li>
+          <strong>Fecha de apertura:</strong> desde ese dia la unidad queda abierta para los
+          alumnos. Sin fecha, la unidad esta abierta siempre.
+        </li>
+        <li>
+          <strong>Resumen de la tarjeta:</strong> el texto corto que aparece en la tarjeta de la
+          unidad.
+        </li>
+        <li>
+          <strong>Plantillas:</strong> "Guardar como plantilla" guarda una copia de este campus
+          (bienvenida, unidades con su introduccion y los TPs vigentes de cada una) para la materia.
+          Otro docente de la misma materia la elige en "Plantilla para aplicar" y con "Aplicar
+          plantilla" la carga en su comision en un clic.
+        </li>
+      </ul>
+      <div className="bg-sidebar-bg-edge p-4 rounded-lg mt-4">
+        <p className="text-accent-brand font-medium">Que hace aplicar una plantilla:</p>
+        <p className="text-sm mt-1">
+          No pisa nada: una unidad con el mismo nombre que una que ya tenes se deja como esta, y la
+          bienvenida solo se carga si la comision no tenia una. Las fechas no viajan: las unidades
+          llegan abiertas y los TPs en borrador, sin fechas. Ningun alumno los ve hasta que los
+          publicas. Despues retoca fechas y textos.
+        </p>
+      </div>
+      <div className="bg-sidebar-bg-edge p-4 rounded-lg mt-4">
+        <p className="text-accent-brand font-medium">Recuadro aislado:</p>
+        <p className="text-sm mt-1">
+          El HTML se muestra siempre dentro de un recuadro aislado: los scripts corren, pero no
+          pueden leer la sesion, salir de la pagina ni mandar datos a otro sitio. La vista previa
+          usa el mismo recuadro que ve el alumno.
+        </p>
+      </div>
+    </div>
+  ),
   unidades: (
     <div className="space-y-4 text-sidebar-text-muted">
       <p className="text-lg font-medium text-[var(--text-inverse)]">Unidades de Trazabilidad</p>
@@ -640,16 +673,18 @@ export const helpContent: HelpContentMap = {
 
   pedidosAyuda: (
     <div className="space-y-4 text-sidebar-text-muted">
-      <p className="text-lg font-medium text-[var(--text-inverse)]">Pedidos de ayuda</p>
+      <p className="text-lg font-medium text-[var(--text-inverse)]">Errores de la plataforma</p>
       <p>
-        Lista lo que los alumnos de la comision te pidieron con el boton "Pedir ayuda a tu docente".
-        Cada pedido llega con el dato que normalmente falta: el trabajo, el ejercicio, el episodio y
-        la hora.
+        Lista los errores de la plataforma que te reportaron los alumnos de la comision con el boton
+        "Errores de la plataforma". Cada reporte llega con el dato que normalmente falta: el
+        trabajo, el ejercicio, el episodio y la hora. Las dudas sobre el ejercicio no llegan aca: se
+        las preguntan al tutor.
       </p>
       <ul className="list-disc list-inside space-y-2 ml-4">
         <li>
-          <strong>Categoria:</strong> el alumno elige entre "No puedo avanzar", "Error de la
-          plataforma", "Duda sobre la consigna" y "Otro".
+          <strong>Categoria:</strong> los reportes nuevos son siempre "Error de la plataforma". Los
+          pedidos viejos se siguen viendo con su motivo ("No puedo avanzar", "Duda sobre la
+          consigna" u "Otro").
         </li>
         <li>
           <strong>Ver episodio:</strong> abre la linea de tiempo del episodio. Aparece solo si el
@@ -657,9 +692,9 @@ export const helpContent: HelpContentMap = {
           un dato para diagnosticar.
         </li>
         <li>
-          <strong>Marcar resuelto:</strong> el alumno ve el pedido como "Resuelto". No hay respuesta
-          escrita en esta version: contestale como siempre (en clase o por Moodle) y despues
-          marcalo.
+          <strong>Marcar resuelto:</strong> el alumno ve el reporte como "Resuelto". No hay
+          respuesta escrita en esta version: contestale como siempre (en clase o por Moodle) y
+          despues marcalo.
         </li>
         <li>
           <strong>Sin aviso automatico:</strong> no llega mail ni notificacion. Entra a esta
@@ -669,8 +704,8 @@ export const helpContent: HelpContentMap = {
       <div className="bg-sidebar-bg-edge p-4 rounded-lg mt-2">
         <p className="text-warning font-medium">Importante:</p>
         <p className="text-sm mt-1">
-          Este pedido es ayuda humana fuera del tutor: no queda en la cadena del episodio, pero
-          queda registrado con el episodio y la hora.
+          Este reporte va fuera del tutor: no queda en la cadena del episodio, pero queda registrado
+          con el episodio y la hora.
         </p>
       </div>
     </div>
@@ -680,28 +715,46 @@ export const helpContent: HelpContentMap = {
     <div className="space-y-4 text-sidebar-text-muted">
       <p className="text-lg font-medium text-[var(--text-inverse)]">Correcciones</p>
       <p>
-        Lista las entregas de trabajos practicos de los estudiantes de la comision. Cada fila
-        muestra el estudiante (pseudonimo), la TP, el estado actual y la fecha de entrega.
+        Las entregas de la comision, agrupadas en cuatro secciones segun lo que tenes que hacer con
+        cada una. Los numeros de arriba son los totales reales de la comision (no lo que se ve en
+        pantalla) y cada uno lleva a su seccion.
       </p>
       <ul className="list-disc list-inside space-y-2 ml-4">
         <li>
-          <strong>Enviada:</strong> el estudiante entrego todos los ejercicios y espera correccion.
-          Usa el boton "Corregir" para abrir el formulario de calificacion.
+          <strong>Pendiente a corregir:</strong> el estudiante entrego y espera tu nota. Estan
+          ordenadas de la mas vieja a la mas nueva. Usa "Corregir" para abrir el formulario de
+          calificacion, o "Corregir en lote" para encadenarlas sin volver a la lista. En el lote,
+          "Corregir con IA cada entrega" deja la IA corrigiendo una entrega por delante.
         </li>
         <li>
-          <strong>Calificada:</strong> ya tiene la nota publicada (el estudiante la ve apenas la
+          <strong>Re-entrega:</strong> una entrega que el estudiante volvio a mandar tras una
+          devolucion aparece en Pendiente a corregir con "Re-entrega · antes N" (la nota anterior)
+          y, si pediste ejercicios puntuales, cuales rehizo.
+        </li>
+        <li>
+          <strong>Correcciones devueltas para mejoras:</strong> le pediste al estudiante que rehaga
+          algun ejercicio. No tenes que hacer nada hasta que lo vuelva a entregar; ahi pasa a
+          Pendiente a corregir.
+        </li>
+        <li>
+          <strong>Corregido:</strong> ya tiene la nota publicada (el estudiante la ve apenas la
           guardas con "Publicar nota"). Si queres que corrija algo, usa "Pedir correccion": es
-          opcional y elegis que ejercicios tiene que rehacer.
+          opcional y elegis que ejercicios tiene que rehacer. Si la nota esta aprobada (6 o mas), te
+          avisa antes, porque devolver le vuelve a dejar el trabajo pendiente al alumno; podes
+          devolverlo igual.
         </li>
         <li>
-          <strong>Devuelta:</strong> el estudiante tiene que corregir los ejercicios que pediste;
-          los demas quedan como los entrego.
+          <strong>Trabajos en proceso:</strong> el estudiante abrio el TP pero todavia no lo
+          entrego. Sirve para ver quien esta trabajando y cuantos ejercicios lleva.
         </li>
         <li>
-          <strong>Re-entrega:</strong> la tarjeta de una entrega que el estudiante volvio a mandar
-          tras una devolucion dice "Re-entrega · antes N" (la nota anterior) y, si pediste corregir
-          ejercicios puntuales, cuales. "Solo re-entregas" deja en la lista unicamente esas, y
-          "Corregir en lote" arranca solo con ellas.
+          <strong>Filtro por TP:</strong> el selector "Trabajo practico" deja en las cuatro
+          secciones, en sus totales y en "Corregir en lote" solo las entregas del TP que elijas. Al
+          cambiar de comision vuelve a "Todos los TPs".
+        </li>
+        <li>
+          <strong>Busqueda por alumno:</strong> recorre las secciones abiertas, hasta 200 trabajos
+          por seccion.
         </li>
         <li>
           <strong>Drill-down de episodios:</strong> en la vista de correccion, cada ejercicio
@@ -714,13 +767,27 @@ export const helpContent: HelpContentMap = {
 
   correccionSugerida: (
     <div className="space-y-4 text-sidebar-text-muted">
-      <p className="text-lg font-medium text-[var(--text-inverse)]">La sugerencia de Active-IA</p>
+      <p className="text-lg font-medium text-[var(--text-inverse)]">La propuesta de la IA</p>
       <p>
         Es una <strong>sugerencia</strong>. La plataforma no guarda esa nota ni la escribe en la
         calificacion: "Usar como base" rellena el campo y te deja el foco ahi para que la cambies.
         La nota la decidis vos, siempre.
       </p>
       <ul className="list-disc list-inside space-y-2 ml-4">
+        <li>
+          <strong>"Corregir todo con IA" corrige todos los ejercicios de una vez.</strong> Antes de
+          gastar te muestra cuales se corrigen, cuales ya estaban corregidos con el mismo codigo (no
+          se vuelven a pagar), cuales no se pueden corregir y por que, y cuantas correcciones te
+          quedan hoy. Nada se corrige hasta que confirmas. Salen de a 3 a la vez, y el estado de
+          cada ejercicio se actualiza solo, sin desplegarlo.
+        </li>
+        <li>
+          <strong>En "Corregir en lote" la IA va una entrega por delante.</strong> Con "Corregir con
+          IA cada entrega" prendido, corrige la entrega que estas viendo y, cuando termina de
+          mandarla, la siguiente mientras revisas. No lanza la cola entera: se quedaria sin cuota y
+          la mayoria fallaria esperando turno. Si se termina la cuota, se apaga sola y seguis a
+          mano.
+        </li>
         <li>
           <strong>El promedio muestra el calculo.</strong> Cada ejercicio pondera por su
           `peso_en_tp`. Si falta la correccion de alguno, NO se promedia: un promedio sobre 3 de 4
@@ -736,81 +803,98 @@ export const helpContent: HelpContentMap = {
           ~61). Suma los criterios antes de dar el numero por bueno.
         </li>
         <li>
-          <strong>Los criterios de Active-IA van solos</strong>, no cruzados con tu rubrica.
-          Emparejarlos por nombre pondria el puntaje de uno en otro que se llama parecido, y eso no
-          se ve.
+          <strong>"Completar criterios desde la IA" no espera a que esten todas.</strong> Carga los
+          puntos de los ejercicios que ya tienen correccion y te dice cuantos completo y de cual
+          falta. Solo llena casilleros vacios: no pisa lo que escribiste, no toca la nota final y no
+          guarda nada hasta que apretes "Calificar". Al re-calificar, los puntajes ya guardados
+          cuentan como escritos: el aviso dice cuantos ya tenian valor, y si queres reemplazarlos
+          con lo de la IA, borralos y volve a apretar el boton. "Usar como base" sigue la misma
+          regla.
+        </li>
+        <li>
+          <strong>Un criterio se completa solo si coincide.</strong> Tiene que tener el mismo nombre
+          que en tu rubrica (no importan mayusculas ni espacios) y el mismo puntaje maximo. Un
+          criterio "sin verificar" porque el codigo no compilaba queda vacio: su cero no dice que el
+          alumno no lo hizo.
+        </li>
+        <li>
+          <strong>El desglose de la IA se muestra tal cual vino</strong>, aparte de tu rubrica. Solo
+          pasa a tus casilleros un criterio que coincide en nombre y maximo: uno que se llama
+          parecido no se completa, porque pondria el puntaje de un criterio en otro y eso no se ve.
         </li>
       </ul>
-      <p>
-        Donde gana: hace cumplir reglas explicitas de la consigna que a ojo se pasan por alto. Donde
-        pierde: entender si el programa <em>responde la pregunta</em> — cuenta que las piezas
-        existan, no que funcionen juntas.
-      </p>
-    </div>
-  ),
-
-  activeIa: (
-    <div className="space-y-4 text-sidebar-text-muted">
-      <p className="text-lg font-medium text-[var(--text-inverse)]">Correccion asistida</p>
-      <p>
-        Active-IA corrige el codigo de un ejercicio contra su rubrica y devuelve una nota sobre 100.
-        La nota la decide siempre el docente: la plataforma nunca la guarda sola.
-      </p>
-      <ul className="list-disc list-inside space-y-2 ml-4">
-        <li>
-          <strong>La cuenta es tuya, no de la catedra:</strong> del lado de Active-IA las comisiones
-          y las rubricas salen de la cuenta con la que entras. Con la cuenta de otro docente los ids
-          no existen.
-        </li>
-        <li>
-          <strong>Sincronizado:</strong> la rubrica que tiene Active-IA es la misma que la de aca.
-        </li>
-        <li>
-          <strong>Desactualizado:</strong> editaste la rubrica del ejercicio despues de sincronizar.
-          Active-IA sigue con la vieja. Volve a sincronizar ANTES de corregir: una rubrica
-          equivocada no da una nota floja, corrige otra cosa.
-        </li>
-        <li>
-          <strong>Sin rubrica:</strong> el ejercicio no tiene rubrica cargada. No es un problema de
-          sincronizacion, no hay nada contra que corregir.
-        </li>
-        <li>
-          <strong>Modo simulado:</strong> si aparece el aviso amarillo, Active-IA todavia no recibe
-          rubricas y lo que ves no se envio. No dispares correcciones reales.
-        </li>
-      </ul>
-      <p>
-        Que hace bien y que no: hace cumplir reglas explicitas de la consigna que a ojo se pasan por
-        alto. Pierde donde hay que entender si el programa responde la pregunta — cuenta que las
-        piezas existan, no que funcionen juntas. Suma los criterios y comparalos con el total antes
-        de dar la nota por buena.
-      </p>
     </div>
   ),
 
   interraterCoding: (
     <div className="space-y-4 text-sidebar-text-muted">
-      <p className="text-lg font-medium text-[var(--text-inverse)]">Codificacion a ciegas</p>
+      <p className="text-lg font-medium text-[var(--text-inverse)]">
+        Codificacion a ciegas del estudio
+      </p>
       <p>
-        Etiquetas episodios reales de la comision SIN ver la etiqueta del clasificador. Es la
-        codificacion inter-jueces: varios docentes codifican el mismo set, y despues se mide el
-        acuerdo (kappa) entre ellos y contra la maquina.
+        Codificas la muestra fija del estudio con el formulario del codebook vigente, sin ver
+        ninguna etiqueta ni marca del sistema. Solo entra quien fue asignado al estudio.
       </p>
       <ul className="list-disc list-inside space-y-2 ml-4">
         <li>
-          <strong>Ver proceso:</strong> abre la traza cruda del episodio (prompts, ediciones de
-          codigo, ejecuciones). Es la unica evidencia que ves para codificar; la etiqueta de la
-          maquina queda oculta a proposito.
+          <strong>Items en tu orden:</strong> cada codificador recorre los mismos items en un orden
+          propio. El item se nombra por su posicion; nunca ves el identificador del episodio.
         </li>
         <li>
-          <strong>Perfiles (3 ejes):</strong> Delegacion pasiva, Apropiacion superficial,
-          Apropiacion reflexiva. Elegi el que mejor describe el proceso del alumno.
+          <strong>Traza ciega:</strong> la consigna arriba y despues lo que hizo el alumno, con
+          localizadores (turno k, codigo k, ejecucion k, prueba k, nota k, lectura k) y tiempo
+          relativo. Usalos para escribir tus citas.
         </li>
         <li>
-          <strong>Re-etiquetar:</strong> podes cambiar tu codificacion cuando quieras; se guarda por
-          upsert. El avance muestra cuantos codificaste sobre el total.
+          <strong>Formulario:</strong> las dimensiones, los valores y la regla salen del codebook
+          congelado. El regimen lo calcula el sistema con la regla al guardar; si crees que no
+          corresponde, proponelo aparte con una nota.
+        </li>
+        <li>
+          <strong>Cerrar:</strong> cuando todos los items estan completos, cerras tu codificacion.
+          Despues no se puede modificar.
         </li>
       </ul>
+      <div className="bg-sidebar-bg-edge p-4 rounded-lg mt-4">
+        <p className="text-accent-brand font-medium">Nota:</p>
+        <p className="text-sm mt-1">
+          Si no estas asignado al estudio, esta seccion no muestra datos. Los resultados de la
+          codificacion del piloto siguen en el acuerdo del piloto (interrater-admin).
+        </p>
+      </div>
+    </div>
+  ),
+
+  estudioEntrenamiento: (
+    <div className="space-y-4 text-sidebar-text-muted">
+      <p className="text-lg font-medium text-[var(--text-inverse)]">
+        Entrenamiento y recalibracion
+      </p>
+      <p>
+        Lees el codebook vigente del estudio y calibras tu criterio con casos ya consensuados por el
+        equipo. No es obligatorio para codificar.
+      </p>
+      <ul className="list-disc list-inside space-y-2 ml-4">
+        <li>
+          <strong>Codebook:</strong> el texto de la version vigente. Si dice borrador, todavia puede
+          cambiar; la codificacion se habilita recien con una version congelada.
+        </li>
+        <li>
+          <strong>Ejemplos:</strong> episodios resueltos, con su traza ciega, la respuesta esperada
+          y la explicacion.
+        </li>
+        <li>
+          <strong>Practica:</strong> respondes a ciegas y recien despues ves la respuesta esperada y
+          la explicacion. Cada intento queda registrado aparte de la codificacion.
+        </li>
+      </ul>
+      <div className="bg-sidebar-bg-edge p-4 rounded-lg mt-4">
+        <p className="text-accent-brand font-medium">Consejo:</p>
+        <p className="text-sm mt-1">
+          Compara el regimen que calcula la regla con el esperado: si difieren, revisa que valor de
+          dimension te separo del consenso.
+        </p>
+      </div>
     </div>
   ),
 
@@ -868,19 +952,35 @@ export const helpContent: HelpContentMap = {
           por debajo de 0,70.
         </li>
         <li>
+          <strong>El juez no respaldó su lectura con evidencia:</strong> el juez marcó una dimensión
+          sin citar lo que escribió el estudiante. Sin esa cita su lectura no se toma: mirá el
+          episodio y decidí la etiqueta.
+        </li>
+        <li>
+          <strong>El juez citó algo que no está en la traza:</strong> el juez respondió, pero citó
+          texto que el estudiante no escribió o un mensaje que no existe. No hay veredicto que se
+          pueda comprobar: mirá el episodio y decidí la etiqueta.
+        </li>
+        <li>
+          <strong>No había un modelo de IA real conectado:</strong> el clasificador corrió sin un
+          modelo real detrás, así que no hay veredicto. No es una decisión pedagógica: estos
+          episodios hay que volver a clasificarlos con el servicio activo, y no se ofrece decidir.
+        </li>
+        <li>
           <strong>Decidir:</strong> abre el formulario en la misma fila. Elegís el veredicto y
           escribís el motivo (obligatorio). Tu decisión reemplaza la etiqueta oficial del sistema y
           queda como la que se cita en la tesis — no queda al lado, como un comentario.
         </li>
         <li>
-          <strong>UUID del episodio:</strong> en fuente monoespaciada porque es un identificador
-          verificable bit a bit. Para ver la traza completa (eventos, transcripción), abrí la vista
-          de niveles N1-N4 del episodio.
+          <strong>Cada fila:</strong> el alumno, el ejercicio (y su TP), la fecha en que se
+          clasificó y el motivo en palabras, sin el código interno del juez. Debajo queda el UUID
+          del episodio, en fuente monoespaciada, como identificador verificable. Para ver la traza
+          completa (eventos, transcripción), abrí "Ver traza".
         </li>
       </ul>
       <div className="bg-sidebar-bg-edge p-4 rounded-lg mt-2">
         <p className="text-accent-brand font-medium">
-          Un quinto grupo, "Estados que esta pantalla no conoce":
+          Un grupo aparte, "Estados que esta pantalla no conoce":
         </p>
         <p className="text-sm mt-1">
           Aparece solo si el clasificador emite un motivo que esta pantalla todavía no tiene
@@ -894,42 +994,6 @@ export const helpContent: HelpContentMap = {
           Si el sistema reclasificó el episodio mientras decidías, tu decisión sigue siendo válida y
           podés reintentar. Si otro docente ya decidió, leé su decisión antes de insistir — no se
           pisan automáticamente.
-        </p>
-      </div>
-    </div>
-  ),
-
-  usoIa: (
-    <div className="space-y-4 text-sidebar-text-muted">
-      <p className="text-lg font-medium text-[var(--text-inverse)]">Uso de IA</p>
-      <p>
-        Panel de solo lectura del consumo de las claves de IA (BYOK) visibles para vos. Para cada
-        clave muestra el uso agregado del periodo elegido: tokens de entrada y salida, costo
-        estimado en USD y cantidad de requests al proveedor.
-      </p>
-      <ul className="list-disc list-inside space-y-2 ml-4">
-        <li>
-          <strong>Periodo:</strong> selector de mes (YYYYMM). Por default el mes en curso. Al
-          cambiarlo se recalcula el uso de cada clave para ese mes.
-        </li>
-        <li>
-          <strong>Tokens entrada/salida:</strong> agregados del mes por clave (y sumados arriba en
-          la franja de totales).
-        </li>
-        <li>
-          <strong>Costo estimado:</strong> costo en USD acumulado del mes. Si la clave tiene
-          presupuesto mensual configurado, se muestra como referencia.
-        </li>
-        <li>
-          <strong>Fingerprint:</strong> ultimos 4 caracteres de la clave — nunca se expone el valor
-          real.
-        </li>
-      </ul>
-      <div className="bg-sidebar-bg-edge p-4 rounded-lg mt-4">
-        <p className="text-accent-brand font-medium">Solo lectura</p>
-        <p className="text-sm mt-1">
-          Crear, rotar o revocar claves es tarea del admin desde web-admin. Aca solo consultas el
-          consumo. Si no ves ninguna clave, pedile al admin de tu facultad que configure una.
         </p>
       </div>
     </div>

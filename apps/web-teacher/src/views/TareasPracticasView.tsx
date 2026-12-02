@@ -47,8 +47,8 @@ import {
   type TareaPracticaUpdate,
   type TareaPracticaVersionRef,
   type TpEjercicio,
-  listEjercicios,
   listMyComisiones,
+  listarTodosLosEjercicios,
   tareasPracticasApi,
   tareasPracticasTemplatesApi,
   tpEjerciciosApi,
@@ -1053,7 +1053,7 @@ function TareaFormModal({
           <span className="text-muted">
             componer la TP con ejercicios del banco. Después de guardar, abrí el modal
             &quot;Composición&quot; desde la card para asociar ejercicios. Los ejercicios viven en{" "}
-            <code>/ejercicios</code> y son reusables entre TPs (ADR-047).
+            <code>/ejercicios</code> y se pueden reusar en otras TPs.
           </span>
         </div>
 
@@ -1073,8 +1073,7 @@ function TareaFormModal({
           />
           <p className="mt-1 text-xs text-muted leading-snug">
             Sólo si esta TP <em>no</em> va a usar ejercicios del banco. Si la componés con
-            ejercicios, el alumno verá el enunciado de cada ejercicio y este campo queda ignorado en
-            runtime (fallback histórico pre-ADR-047).
+            ejercicios, el alumno verá el enunciado de cada ejercicio y este campo no se muestra.
           </p>
         </div>
 
@@ -1349,7 +1348,7 @@ function ComposicionModal({
     try {
       const [p, b] = await Promise.all([
         tpEjerciciosApi.list(tarea.id, getToken),
-        listEjercicios({ limit: 200 }, getToken).then((r) => r.data),
+        listarTodosLosEjercicios({}, getToken),
       ])
       setPairs(p)
       setBiblioteca(b)
@@ -1384,8 +1383,8 @@ function ComposicionModal({
   const usedIds = new Set(pairs.map((p) => p.ejercicio_id))
   const disponibles = biblioteca.filter((ej) => !usedIds.has(ej.id))
 
-  // Filtro + orden client-side sobre lo ya cargado (listEjercicios limit=200, sin
-  // paginacion server-side). Materia: incluye globales (materia_id === null) para
+  // Filtro + orden client-side sobre el banco entero (listarTodosLosEjercicios
+  // sigue el cursor hasta el final). Materia: incluye globales (materia_id === null) para
   // no ocultar el banco compartido. Orden por titulo (legible), no por UUID.
   const query = search.trim().toLowerCase()
   const visibles = disponibles

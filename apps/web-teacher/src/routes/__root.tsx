@@ -23,35 +23,36 @@ import {
 import {
   Outlet,
   createRootRouteWithContext,
+  redirect,
   useNavigate,
   useRouterState,
 } from "@tanstack/react-router"
 import {
   BarChart3,
   BookOpen,
-  Bot,
   CheckSquare,
   ClipboardList,
   Compass,
-  Cpu,
   Download,
   FlaskConical,
-  FolderOpen,
-  Gavel,
   GraduationCap,
   Group,
   Home,
+  Inbox,
   Layers,
+  LayoutTemplate,
   LifeBuoy,
+  MessagesSquare,
+  Microscope,
   PieChart,
-  ShieldAlert,
   TrendingUp,
   Users,
 } from "lucide-react"
 import { type ReactNode, useCallback, useEffect } from "react"
+import { BotonVerComoAlumno } from "../components/BotonVerComoAlumno"
 import { ComisionSelectorRouted } from "../components/ComisionSelectorRouted"
+import { type GrupoMenu, MenuDocente } from "../components/MenuDocente"
 import { TenantSelector } from "../components/TenantSelector"
-import { ViewModeToggle } from "../components/ViewModeToggle"
 import { docenteOnboarding } from "../onboarding/docenteOnboarding"
 import { type EstadoDocente, useEstadoDocente } from "../onboarding/estadoDocente"
 import { docenteTour } from "../tour/docenteTour"
@@ -70,14 +71,50 @@ function comisionGuardada(): string | null {
 export interface RouterContext {
   /** Función de auth, placeholder hasta integración Keycloak (F8). */
   getToken: () => Promise<string | null>
+  /**
+   * Lo resuelve `main.tsx` con `resolverAcceso` (design D13 del change
+   * cibse-codificacion-ciega). `restringido` es un miembro de un estudio de
+   * codificacion SIN comisiones: ve solo las dos secciones del estudio.
+   * Ausente equivale a `completo` (dev sin Clerk, tests que no lo declaran).
+   */
+  modoAcceso?: "completo" | "restringido"
 }
+
+/** Rutas que existen en modo restringido. Cualquier otra redirige a Codificacion. */
+export const RUTAS_MODO_RESTRINGIDO = ["/interrater", "/entrenamiento-recalibracion"] as const
+
+/**
+ * Menu del modo restringido. Mismos ids y etiquetas que en `NAV_GROUPS`: es el
+ * mismo panel con menos puertas, no otra aplicacion.
+ */
+export const NAV_RESTRINGIDO: NavGroup[] = [
+  {
+    label: "Estudio de codificación",
+    items: [
+      {
+        id: "/entrenamiento-recalibracion",
+        label: "Entrenamiento-Recalibración",
+        icon: GraduationCap,
+      },
+      { id: "/interrater", label: "Codificación (inter-jueces)", icon: Users },
+    ],
+  },
+]
 
 // Exportado SOLO para que un test pueda verificarlo. Ver
 // `navegacionAlcanzable.test.ts`: hasta el 2026-08-28 la ruta /activeia
 // existia completa y no estaba en ninguno de los 16 items, asi que solo se
 // llegaba escribiendo la URL a mano. Un menu es de las pocas cosas que se
 // verifican mirando, y por eso nadie lo miro.
-export const NAV_GROUPS: NavGroup[] = [
+//
+// HU-075 (C11, ajustes de la demo): sin «Active-IA», «Uso de IA» ni
+// «Materiales». La corrección con IA corre con el motor propio
+// (`CORRECCION_MOTOR=nativa`) y no necesita conectar ninguna cuenta.
+//
+// HU-075 (C01): un solo menú, sin interruptor Docente/Investigador. Lo del día
+// a día arriba; lo de investigación en un grupo plegado al final, con las
+// mismas rutas de siempre (N03: ninguna vista desaparece).
+export const NAV_GROUPS: GrupoMenu[] = [
   {
     label: "Inicio",
     items: [{ id: "/", label: "Mis comisiones", icon: Home }],
@@ -86,54 +123,54 @@ export const NAV_GROUPS: NavGroup[] = [
     label: "Trabajo del docente",
     items: [
       { id: "/unidades", label: "Unidades", icon: Group },
+      // HU-033: bienvenida e introduccion de cada unidad del campus del alumno.
+      { id: "/campus", label: "Campus del curso", icon: LayoutTemplate },
       { id: "/ejercicios", label: "Banco de ejercicios", icon: BookOpen },
       { id: "/tareas-practicas", label: "Trabajos Prácticos", icon: ClipboardList },
-      { id: "/materiales", label: "Materiales", icon: FolderOpen },
       { id: "/correcciones", label: "Correcciones", icon: CheckSquare },
-      // Ayuda HUMANA: lo que los alumnos le piden al docente desde el ejercicio.
-      { id: "/pedidos-ayuda", label: "Pedidos de ayuda", icon: LifeBuoy },
-      { id: "/revision-cola", label: "Cola de revisión", icon: Gavel },
-      // Va DEBAJO de Correcciones porque es su continuacion: acá el docente
-      // conecta su cuenta de Active-IA y sincroniza las rubricas, que es lo
-      // que habilita el boton "Corregir con IA" de esa pantalla.
-      //
-      // La ruta existia y estaba completa desde que se armo el epic, pero no
-      // figuraba en ninguno de los 16 items del menu: solo se llegaba
-      // escribiendo la URL. Por eso nadie la habia usado nunca — y por eso la
-      // doc decia que jamas se habia sincronizado una rubrica. No estaba
-      // rota: no tenia puerta.
-      //
-      // El `comisionId` no hace falta declararlo acá: el sidebar lo arrastra
-      // entre rutas (ver `carry` mas abajo), que es lo que evita que esta
-      // ruta —que lo exige en el `beforeLoad`— rebote al home.
-      { id: "/activeia", label: "Active-IA", icon: Bot },
+      // HU-076: los errores de la plataforma que reportan los alumnos (la ruta
+      // y el endpoint siguen siendo /pedidos-ayuda).
+      { id: "/pedidos-ayuda", label: "Errores de la plataforma", icon: LifeBuoy },
     ],
   },
   {
-    label: "Análisis",
+    label: "Mis alumnos",
     items: [
-      { id: "/progression", label: "Progresión", icon: BarChart3 },
-      { id: "/student-longitudinal", label: "Evolución por estudiante", icon: TrendingUp },
-      { id: "/cohort-quartiles", label: "Cuartiles CII", icon: PieChart },
+      { id: "/progression", label: "Cómo avanza la clase", icon: BarChart3 },
+      { id: "/student-longitudinal", label: "Cómo va cada alumno", icon: TrendingUp },
+      { id: "/cohort-adversarial", label: "Uso del tutor", icon: MessagesSquare },
+      { id: "/revision-cola", label: "Para revisar", icon: Inbox },
+    ],
+  },
+  {
+    label: "Investigación",
+    plegable: true,
+    icon: Microscope,
+    items: [
+      { id: "/cohort-quartiles", label: "Cuartiles", icon: PieChart },
       { id: "/episode-n-level", label: "Niveles N1-N4", icon: Layers },
-      { id: "/cohort-adversarial", label: "Intentos adversos", icon: ShieldAlert },
       {
         id: "/entrenamiento-recalibracion",
         label: "Entrenamiento-Recalibración",
         icon: GraduationCap,
       },
       { id: "/interrater", label: "Codificación (inter-jueces)", icon: Users },
-      { id: "/instrumentos-cohorte", label: "Instrumentos research", icon: FlaskConical },
-    ],
-  },
-  {
-    label: "Operacional",
-    items: [
-      { id: "/export", label: "Exportar", icon: Download },
-      { id: "/uso-ia", label: "Uso de IA", icon: Cpu },
+      { id: "/instrumentos-cohorte", label: "Instrumentos de investigación", icon: FlaskConical },
+      { id: "/export", label: "Exportar datos", icon: Download },
     ],
   },
 ]
+
+/**
+ * Pantallas que no tienen item propio en el menu y se leen como parte de otro.
+ * El episodio («Como trabajo en este ejercicio» y su paso a paso) es trabajo
+ * docente: se llega desde el alumno, asi que resalta «Como va cada alumno» y no
+ * abre «Investigacion» aunque `/episode-n-level` tambien figure ahi (HU-075).
+ */
+const RUTA_DEL_ITEM: Record<string, string> = {
+  "/episode-n-level": "/student-longitudinal",
+  "/episode-timeline": "/student-longitudinal",
+}
 
 /** Dispara el tour en el primer ingreso. Vive adentro del provider para poder usar el hook. */
 function TourAutoStart() {
@@ -202,7 +239,61 @@ function TourRelanzar() {
   )
 }
 
+/**
+ * Layout del modo restringido (design D13). NO monta `TourProvider`,
+ * `OnboardingDocente`, `TourAutoStart`, `ComisionSelectorRouted`,
+ * `TenantSelector` ni el menu docente: todos piden comisiones o empujan al
+ * codificador hacia pantallas docentes que no le corresponden.
+ */
+function LayoutRestringido() {
+  const navigate = useNavigate()
+  const handleNavigate = useCallback((id: string) => navigate({ to: id as never }), [navigate])
+  return (
+    <div className="min-h-screen flex flex-col bg-canvas text-ink">
+      <header
+        data-testid="teacher-global-header"
+        className="border-b border-border bg-white px-6 h-12 flex items-center justify-between gap-4 shrink-0"
+      >
+        <div className="flex items-center gap-3 min-w-0">
+          <span
+            aria-hidden="true"
+            className="inline-block w-1.5 h-4 rounded-sm"
+            style={{ backgroundColor: "var(--color-accent-brand)" }}
+          />
+          <h1 className="text-sm font-semibold tracking-tight text-ink">
+            Plataforma N4 <span className="text-muted mx-1">·</span> Estudio de codificación
+          </h1>
+        </div>
+        {HAS_CLERK && (
+          <div className="flex items-center gap-3 shrink-0">
+            <UserButton afterSignOutUrl="/teacher/" />
+          </div>
+        )}
+      </header>
+      <div className="flex-1 flex min-h-0">
+        <Sidebar
+          navGroups={NAV_RESTRINGIDO}
+          headerLabel="Estudio"
+          collapsedHeaderLabel="E"
+          storageKey="web-teacher-sidebar-collapsed"
+          activeItemId={window.location.pathname}
+          onNavigate={handleNavigate}
+        />
+        <main className="flex-1 overflow-x-hidden overflow-y-auto bg-canvas">
+          <Outlet />
+        </main>
+      </div>
+    </div>
+  )
+}
+
 function RootLayout() {
+  const { modoAcceso } = Route.useRouteContext()
+  if (modoAcceso === "restringido") return <LayoutRestringido />
+  return <LayoutCompleto />
+}
+
+function LayoutCompleto() {
   const navigate = useNavigate()
   const search = useRouterState({
     select: (s) => s.location.search as Record<string, unknown>,
@@ -212,7 +303,19 @@ function RootLayout() {
   const rutaActual = useRouterState({
     select: (s) => s.matches[s.matches.length - 1]?.fullPath ?? "/",
   })
+  // Ruta actual sin basepath: decide el item activo del menu y despliega su grupo.
+  const pathname = useRouterState({ select: (s) => s.location.pathname })
+  const itemActivo = RUTA_DEL_ITEM[pathname] ?? pathname
   const searchComisionId = typeof search.comisionId === "string" ? search.comisionId : null
+  // HU-075 (C01): ya no hay interruptor Docente/Investigador. Un valor viejo
+  // guardado dejaba al docente atrapado en un modo que no puede cambiar.
+  useEffect(() => {
+    try {
+      window.localStorage.removeItem("analytics-view-mode")
+    } catch {
+      /* sin localStorage no hay nada guardado */
+    }
+  }, [])
   const comisionActivaId = searchComisionId ?? comisionGuardada()
   const handleNavigate = useCallback(
     (id: string) => {
@@ -263,9 +366,9 @@ function RootLayout() {
               </h1>
             </div>
             <div className="flex items-center gap-3 shrink-0">
-              <TourRelanzar />
+              <BotonVerComoAlumno />
               <span className="w-px h-5 bg-border" aria-hidden="true" />
-              <ViewModeToggle />
+              <TourRelanzar />
               <span className="w-px h-5 bg-border" aria-hidden="true" />
               <TenantSelector />
               <span className="w-px h-5 bg-border" aria-hidden="true" />
@@ -280,12 +383,12 @@ function RootLayout() {
           </header>
 
           <div className="flex-1 flex min-h-0">
-            <Sidebar
-              navGroups={NAV_GROUPS}
-              headerLabel="Docente · N4"
+            <MenuDocente
+              grupos={NAV_GROUPS}
+              headerLabel="Panel docente"
               collapsedHeaderLabel="N4"
               storageKey="web-teacher-sidebar-collapsed"
-              activeItemId={window.location.pathname}
+              activeItemId={itemActivo}
               onNavigate={handleNavigate}
             />
             <main className="flex-1 overflow-x-hidden overflow-y-auto bg-canvas">
@@ -301,6 +404,13 @@ function RootLayout() {
 }
 
 export const Route = createRootRouteWithContext<RouterContext>()({
+  // El root corre su `beforeLoad` antes que el de cualquier hija: un codificador
+  // que abre /progression vuelve a Codificacion antes de que esa ruta pida nada.
+  beforeLoad: ({ context, location }) => {
+    if (context.modoAcceso !== "restringido") return
+    const permitida = (RUTAS_MODO_RESTRINGIDO as readonly string[]).includes(location.pathname)
+    if (!permitida) throw redirect({ to: "/interrater" })
+  },
   component: RootLayout,
   notFoundComponent: () => (
     <div className="flex-1 flex items-center justify-center p-8 min-h-screen">

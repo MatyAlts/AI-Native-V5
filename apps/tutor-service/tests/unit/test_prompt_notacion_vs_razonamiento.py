@@ -40,7 +40,13 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from tutor_service.config import Settings
+
+# HU-074 (01/12/2026): el prompt activo pasó a v1.13.0, una reescritura
+# compacta con otras frases y sin estas secciones. Este archivo queda como
+# prueba del contenido de v1.12.2, fija y sin aflojar ninguna aserción. Las
+# guardas equivalentes para el prompt activo están en
+# test_hu074_guardas_metodo.py.
+VERSION_AUDITADA = "v1.12.2"
 
 
 def _prompt_activo() -> str:
@@ -51,7 +57,7 @@ def _prompt_activo() -> str:
     aserciones se caen — que es justo lo que queremos.
     """
     raiz = Path(__file__).resolve().parents[4]
-    version = Settings().default_prompt_version
+    version = VERSION_AUDITADA
     ruta = raiz / "ai-native-prompts/prompts/tutor" / version / "system.md"
     if not ruta.exists():
         pytest.fail(f"el prompt activo ({version}) no existe en {ruta}")

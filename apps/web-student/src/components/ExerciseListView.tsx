@@ -38,6 +38,8 @@ import { puedeEditarLaEntrega } from "../lib/entregaGuard"
 import { devolucionParcialVigente, estaBloqueado, ordenesACorregir } from "../lib/estaBloqueado"
 import { botonesDeDescarga, rotuloDescarga } from "../utils/descargas"
 import { buildEpisodioSourceFile } from "../utils/episodioDownload"
+import { mensajeAlEntregar, mensajeAlReabrir } from "../utils/mensajesPlazo"
+import { porcentajesDePeso } from "../utils/pesoEjercicio"
 import { archivoDeDescarga } from "../utils/trabajoCorregido"
 import { PedirAyudaBoton } from "./PedirAyudaModal"
 
@@ -222,7 +224,7 @@ export function ExerciseListView({
       )
       setEntrega(actualizada)
     } catch (e) {
-      setSubmitError(`No se pudo reabrir el ejercicio ${ejercicio.orden}: ${String(e)}`)
+      setSubmitError(mensajeAlReabrir(e))
     } finally {
       setReabriendo(null)
     }
@@ -374,7 +376,7 @@ export function ExerciseListView({
       setEntrega(updated)
       clearArtefactoDrafts(entrega.id, ordenes)
     } catch (e) {
-      setSubmitError(String(e))
+      setSubmitError(mensajeAlEntregar(e))
     } finally {
       setSubmitting(false)
     }
@@ -390,6 +392,8 @@ export function ExerciseListView({
       peso: Number.parseFloat(p.peso_en_tp),
       language: p.ejercicio.language,
     }))
+  // HU-018 C03: el peso que se muestra es la parte de cada ejercicio en el total.
+  const porcentajes = porcentajesDePeso(ejercicios.map((e) => e.peso))
   const ejercicioEstados = entrega?.ejercicio_estados ?? []
   const completados = ejercicioEstados.filter((e) => e.completado).length
   const totalEjercicios = ejercicios.length
@@ -406,6 +410,12 @@ export function ExerciseListView({
   const isLocked = (orden: number): boolean => estaBloqueado(orden, ejercicioEstados)
   const devolucionParcial = devolucionParcialVigente(entrega?.estado ?? "", ejercicioEstados)
   const aCorregir = ordenesACorregir(ejercicioEstados)
+  // HU-020 (F20): con la TP vencida, reabrir un ejercicio en `draft` lo dejaba
+  // pendiente y despues no se podia abrir el episodio: el alumno quedaba
+  // trabado. El backend lo rechaza con 409; aca no se ofrece la puerta. Una
+  // re-entrega pedida por el docente (`returned`) si puede reabrir.
+  const plazoVencido = tarea.fecha_fin != null && new Date(tarea.fecha_fin).getTime() < Date.now()
+  const reabrirBloqueadoPorPlazo = plazoVencido && entrega?.estado !== "returned"
 
   const isCompleted = (orden: number): boolean => {
     return ejercicioEstados.find((e) => e.orden === orden)?.completado ?? false
@@ -548,9 +558,13 @@ export function ExerciseListView({
             // le hizo imposible. El backend siempre supo des-marcar; no habia
             // ninguna puerta que llevara ahi.
             // En una devolucion parcial no se reabre lo que el docente no
-            // pidio (el backend responde 409).
+            // pidio (el backend responde 409). Tampoco con la TP vencida,
+            // salvo en una re-entrega (`reabrirBloqueadoPorPlazo`, HU-020).
             const canReopen =
-              completed && editable && (!devolucionParcial || aCorregir.has(ejercicio.orden))
+              completed &&
+              editable &&
+              !reabrirBloqueadoPorPlazo &&
+              (!devolucionParcial || aCorregir.has(ejercicio.orden))
             const reabiertoPorDocente = devolucionParcial && aCorregir.has(ejercicio.orden)
             const isFirst = idx === 0
             const botones = botonesDeDescarga({
@@ -572,7 +586,10 @@ export function ExerciseListView({
                       : "border-border bg-surface"
                 }`}
               >
-                <div className="flex items-center gap-3">
+                {/* HU-022 (F30): `flex-wrap` + un ancho base para el titulo. Con los
+                    tres botones de una re-entrega el titulo quedaba en "E…":
+                    ahora los botones bajan de linea antes de comerse el titulo. */}
+                <div className="flex flex-wrap items-center gap-3">
                   {/* Indicador visual */}
                   <div
                     aria-hidden="true"
@@ -587,9 +604,9 @@ export function ExerciseListView({
                     {completed ? "✓" : ejercicio.orden}
                   </div>
 
-                  <div className="flex-1 min-w-0">
+                  <div className="flex-1 basis-48 min-w-0">
                     <p
-                      className={`text-sm font-medium truncate ${
+                      className={`text-sm font-medium break-words ${
                         locked ? "text-muted" : completed ? "text-success" : "text-ink"
                       }`}
                     >
@@ -604,7 +621,7 @@ export function ExerciseListView({
                       )}
                     </p>
                     <p className="text-xs text-muted mt-0.5">
-                      Peso: {Math.round(ejercicio.peso * 100)}%
+                      Peso: {porcentajes[idx]}%
                       {locked && !isFirst && (
                         <span className="ml-2 text-muted-soft">
                           · Completar ejercicio anterior primero
@@ -634,7 +651,11 @@ export function ExerciseListView({
                         e.currentTarget.style.backgroundColor = "var(--color-accent-brand)"
                       }}
                     >
-                      {idx === 0 && completados === 0 ? "Empezar" : "Continuar"}
+                      {/* HU-022 (F30): "Abrir" siempre. `episode_id` se escribe en la
+                          entrega recien al CERRAR el episodio, asi que la
+                          pantalla no sabe si el ejercicio se abrio y quedo sin
+                          cerrar: "Empezar"/"Continuar" podian mentir. */}
+                      Abrir
                     </button>
                   )}
                   {completed && (

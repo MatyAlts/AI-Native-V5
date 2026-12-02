@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup — Correcciones por secciones</title>
+<link rel="stylesheet" href="../../../../design-system/tokens.css">
+<script src="../../../../design-system/brand.js"></script>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: var(--font-sans); font-size: var(--text-body); line-height: 1.55; color: var(--color-body); background: var(--color-canvas); }
+  .shell { display: flex; min-height: 100vh; }
+  aside { width: 232px; flex-shrink: 0; background: var(--color-sidebar-bg); border-right: 1px solid var(--color-border); padding: 16px 12px; }
+  aside .brand { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--color-ink); font-size: 13px; margin-bottom: 20px; }
+  aside .brand img { width: 20px; }
+  aside .grp { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--color-sidebar-text-muted); margin: 14px 8px 6px; }
+  aside a { display: block; padding: 6px 8px; border-radius: var(--radius-md); color: var(--color-sidebar-text); text-decoration: none; font-size: 13px; }
+  aside a.on { background: var(--color-accent-brand-soft); color: var(--color-accent-brand-deep); font-weight: 500; }
+  main { flex: 1; min-width: 0; padding: 24px 32px 48px; max-width: 1180px; }
+  .ph { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 4px; }
+  h1 { font-size: var(--text-display); font-weight: 600; letter-spacing: -0.011em; color: var(--color-ink); margin: 0; line-height: 1.15; }
+  .help { width: 28px; height: 28px; border-radius: 999px; border: 1px solid var(--color-border); background: var(--color-surface); color: var(--color-muted); font-weight: 600; }
+  .sub { color: var(--color-muted); margin: 4px 0 20px; }
+  .sub strong { color: var(--color-ink); font-weight: 500; }
+
+  /* Resumen: 4 accesos con el mismo color de su sección */
+  .resumen { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 16px; }
+  .res { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--radius-lg); border: 1px solid var(--color-border); background: var(--color-surface); text-decoration: none; color: var(--color-ink); box-shadow: var(--shadow-card); }
+  .res:hover { background: var(--color-surface-alt); }
+  .res:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+  .res .n { font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1; }
+  .res .l { font-size: 12px; color: var(--color-muted); line-height: 1.25; }
+  .ico { flex-shrink: 0; width: 28px; height: 28px; border-radius: 999px; display: grid; place-items: center; }
+  .ico svg { width: 15px; height: 15px; }
+
+  .toolbar { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
+  .tpsel { display: flex; flex-direction: column; gap: 4px; }
+  .tpsel-l { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--color-muted); }
+  /* fondo explícito: sin él, el desplegable se ve negro en Chrome/Windows */
+  .tpsel select { font: inherit; height: 36px; min-width: 280px; padding: 4px 10px; border: 1px solid var(--color-border); border-radius: var(--radius-md); background-color: var(--color-surface); color: var(--color-ink); }
+  .tpsel select:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+  .tpsel select.activo { border-color: var(--color-accent-brand); background-color: var(--color-accent-brand-soft); color: var(--color-accent-brand-deep); font-weight: 500; }
+  .filtro-on { margin: -6px 0 16px; font-size: 12.5px; color: var(--color-muted); }
+  .filtro-on button { font: inherit; background: none; border: 0; padding: 0; color: var(--color-accent-brand); cursor: pointer; text-decoration: underline; }
+  .vacio { margin: 0; padding: 14px 16px; font-size: 12.5px; color: var(--color-muted); border-top: 1px solid var(--color-border-soft); }
+  [hidden] { display: none !important; }
+  .search { position: relative; width: 280px; max-width: 100%; }
+  .search input { width: 100%; font: inherit; height: 36px; padding: 4px 12px 4px 34px; border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); }
+  .search svg { position: absolute; left: 10px; top: 10px; width: 16px; height: 16px; color: var(--color-muted-soft); }
+
+  /* Sección */
+  details.sec { border: 1px solid var(--color-border); border-radius: var(--radius-xl); background: var(--color-surface); box-shadow: var(--shadow-card); margin-bottom: 14px; overflow: hidden; scroll-margin-top: 16px; }
+  details.sec > summary { list-style: none; cursor: pointer; display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px; }
+  details.sec > summary::-webkit-details-marker { display: none; }
+  details.sec > summary:focus-visible { outline: none; box-shadow: inset var(--focus-ring); }
+  .sec-tit { flex: 1; min-width: 0; }
+  .sec-tit h2 { margin: 0; font-size: 15px; font-weight: 600; color: var(--color-ink); display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .cnt { font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; padding: 1px 9px; border-radius: 999px; }
+  .ayuda { margin: 3px 0 0; font-size: 12.5px; color: var(--color-muted); max-width: 70ch; }
+  .chev { width: 18px; height: 18px; color: var(--color-muted); transition: transform var(--motion-fast) var(--ease-soft); margin-top: 6px; flex-shrink: 0; }
+  details[open] > summary .chev { transform: rotate(180deg); }
+  .sec-accion { flex-shrink: 0; }
+
+  /* colores por sección */
+  .s-pend .ico, .s-pend .cnt { background: var(--color-accent-brand-soft); color: var(--color-accent-brand-deep); }
+  .s-pend > summary { background: color-mix(in oklch, var(--color-accent-brand-soft) 35%, var(--color-surface)); }
+  .s-dev .ico, .s-dev .cnt { background: var(--color-warning-soft); color: var(--color-warning); }
+  .s-dev > summary { background: color-mix(in oklch, var(--color-warning-soft) 55%, var(--color-surface)); }
+  .s-ok .ico, .s-ok .cnt { background: var(--color-success-soft); color: var(--color-success); }
+  .s-ok > summary { background: color-mix(in oklch, var(--color-success-soft) 55%, var(--color-surface)); }
+  .s-proc .ico, .s-proc .cnt { background: var(--color-surface-alt); color: var(--color-neutral); border: 1px solid var(--color-border-soft); }
+  .s-proc > summary { background: var(--color-surface); }
+  .res.s-pend { border-color: color-mix(in oklch, var(--color-accent-brand) 35%, var(--color-border)); }
+
+  /* Filas */
+  ul.filas { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--color-border-soft); }
+  ul.filas li { border-bottom: 1px solid var(--color-border-soft); }
+  ul.filas li:last-child { border-bottom: 0; }
+  .fila { display: grid; grid-template-columns: minmax(150px, 1.1fr) minmax(180px, 1.6fr) minmax(150px, 1.2fr) auto; gap: 14px; align-items: center; padding: 10px 16px; text-decoration: none; color: inherit; }
+  .fila:hover { background: var(--color-surface-alt); }
+  .fila:focus-visible { outline: none; box-shadow: inset var(--focus-ring); }
+  .alumno { font-weight: 500; color: var(--color-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tp { min-width: 0; }
+  .tp .cod { font-family: var(--font-mono); font-size: 11px; color: var(--color-muted); }
+  .tp .tit { color: var(--color-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .det { font-size: 12.5px; color: var(--color-muted); }
+  .det .fuerte { color: var(--color-body); }
+  .tag { display: inline-block; font-size: 11px; font-weight: 500; padding: 1px 8px; border-radius: 999px; margin-right: 4px; }
+  .tag.re { background: var(--color-warning-soft); color: var(--color-warning); }
+  .tag.viejo { background: var(--color-danger-soft); color: var(--color-danger); }
+  .nota { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--color-ink); }
+  .nota small { font-size: 12px; color: var(--color-muted); font-weight: 400; }
+  .ir { display: inline-flex; align-items: center; gap: 4px; font-size: 12.5px; font-weight: 500; padding: 6px 10px; border-radius: var(--radius-md); white-space: nowrap; }
+  .ir.prim { background: var(--color-accent-brand); color: #fff; }
+  .ir.sec2 { color: var(--color-muted); border: 1px solid var(--color-border); background: var(--color-surface); }
+  .btn { font: inherit; font-size: 13px; font-weight: 500; border-radius: var(--radius-lg); padding: 7px 12px; border: 1px solid transparent; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+  .btn-primary { background: var(--color-accent-brand); color: #fff; }
+  .btn-primary:hover { background: var(--color-accent-brand-deep); }
+  .mas { padding: 10px 16px; border-top: 1px solid var(--color-border-soft); font-size: 12.5px; }
+  .mas button { font: inherit; background: none; border: 0; color: var(--color-accent-brand); cursor: pointer; padding: 0; }
+  .barra { width: 64px; height: 6px; border-radius: 99px; background: var(--color-border-soft); overflow: hidden; display: inline-block; vertical-align: middle; margin-right: 6px; }
+  .barra i { display: block; height: 100%; background: var(--color-neutral); }
+  .nota-mock { margin-top: 28px; padding: 12px 14px; border: 1px dashed var(--color-border-strong); border-radius: var(--radius-lg); font-size: 12px; color: var(--color-muted); }
+
+  @media (max-width: 760px) {
+    aside { display: none; }
+    main { padding: 16px 14px 40px; }
+    .resumen { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .toolbar { justify-content: stretch; } .search, .tpsel { width: 100%; } .tpsel select { min-width: 0; width: 100%; }
+    details.sec > summary { flex-wrap: wrap; }
+    .chev { order: 2; }
+    .sec-accion { order: 3; width: 100%; padding-left: 40px; }
+    .fila { grid-template-columns: 1fr auto; gap: 4px 10px; }
+    .fila .alumno { grid-column: 1; }
+    .fila .tp { grid-column: 1 / -1; grid-row: 2; }
+    .fila .det { grid-column: 1 / -1; grid-row: 3; }
+    .fila .accion { grid-column: 2; grid-row: 1; }
+  }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-inbox" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-pencil" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 2 10 5-10 5L2 7Z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></symbol>
+</svg>
+
+<div class="shell">
+  <aside aria-label="Navegación">
+    <div class="brand"><img src="../../../../design-system/assets/logo.svg" alt=""><span data-brand-name>Plataforma</span></div>
+    <div class="grp">Docencia</div>
+    <a href="#">Inicio</a>
+    <a href="#">Campus</a>
+    <a href="#">Trabajos prácticos</a>
+    <a href="#" class="on">Correcciones</a>
+    <a href="#">Pedidos de ayuda</a>
+    <div class="grp">Análisis</div>
+    <a href="#">Progresión</a>
+    <a href="#">Uso de IA</a>
+  </aside>
+
+  <main>
+    <div class="ph">
+      <h1>Correcciones</h1>
+      <button class="help" aria-label="Ayuda">?</button>
+    </div>
+    <p class="sub">Comisión <strong>Programación I · C2</strong> · 41 trabajos</p>
+
+    <!-- Resumen: cuatro accesos que llevan a cada sección. Los números son totales reales de la comisión. -->
+    <nav class="resumen" aria-label="Resumen por sección">
+      <a class="res s-pend" href="#pendientes"><span class="ico"><svg><use href="#i-inbox"/></svg></span><span><span class="n">7</span><br><span class="l">Pendiente a corregir</span></span></a>
+      <a class="res s-dev" href="#devueltas"><span class="ico"><svg><use href="#i-undo"/></svg></span><span><span class="n">3</span><br><span class="l">Devueltas para mejoras</span></span></a>
+      <a class="res s-ok" href="#corregidos"><span class="ico"><svg><use href="#i-check"/></svg></span><span><span class="n">22</span><br><span class="l">Corregido</span></span></a>
+      <a class="res s-proc" href="#proceso"><span class="ico"><svg><use href="#i-pencil"/></svg></span><span><span class="n">9</span><br><span class="l">Trabajos en proceso</span></span></a>
+    </nav>
+
+    <div class="toolbar">
+      <label class="tpsel">
+        <span class="tpsel-l">Trabajo práctico</span>
+        <select id="tp" aria-label="Filtrar por trabajo práctico">
+          <option value="">Todos los TPs</option>
+          <option value="TP-02">TP-02 · Condicionales</option>
+          <option value="TP-03">TP-03 · Estructuras repetitivas</option>
+          <option value="TP-04">TP-04 · Funciones y parámetros</option>
+        </select>
+      </label>
+      <label class="search"><svg><use href="#i-search"/></svg><input type="text" placeholder="Buscar por alumno..." aria-label="Buscar por alumno"></label>
+    </div>
+    <p class="filtro-on" id="filtro-on" hidden>Mostrando sólo <strong id="filtro-tp"></strong>: las cuatro secciones y sus números cuentan nada más ese TP. <button type="button" id="quitar">Ver todos los TPs</button></p>
+
+    <!-- 1. PENDIENTE A CORREGIR -->
+    <details class="sec s-pend" id="pendientes" open>
+      <summary>
+        <span class="ico"><svg><use href="#i-inbox"/></svg></span>
+        <div class="sec-tit">
+          <h2>Pendiente a corregir <span class="cnt">7</span></h2>
+          <p class="ayuda">El alumno ya entregó y espera tu nota. Las re-entregas aparecen marcadas y te dicen qué ejercicio rehizo. Están ordenadas de la más vieja a la más nueva.</p>
+        </div>
+        <span class="sec-accion"><button class="btn btn-primary" type="button"><svg width="15" height="15"><use href="#i-layers"/></svg>Corregir en lote · <span id="lote-n">7</span></button></span>
+        <svg class="chev"><use href="#i-chev"/></svg>
+      </summary>
+      <ul class="filas">
+        <li><a class="fila" href="#">
+          <span class="alumno">Ana Pérez</span>
+          <span class="tp"><span class="cod">TP-03</span><br><span class="tit">Estructuras repetitivas</span></span>
+          <span class="det"><span class="fuerte">Entregó 26/11 18:40</span> · hace 5 días</span>
+          <span class="accion"><span class="ir prim">Corregir <svg width="13" height="13"><use href="#i-arrow"/></svg></span></span>
+        </a></li>
+        <li><a class="fila" href="#">
+          <span class="alumno">Bruno Gómez</span>
+          <span class="tp"><span class="cod">TP-03</span><br><span class="tit">Estructuras repetitivas</span></span>
+          <span class="det"><span class="tag re">Re-entrega · antes 5</span>Rehizo ej. 2 y 4</span>
+          <span class="accion"><span class="ir prim">Corregir <svg width="13" height="13"><use href="#i-arrow"/></svg></span></span>
+        </a></li>
+        <li><a class="fila" href="#">
+          <span class="alumno">Carla Ruiz</span>
+          <span class="tp"><span class="cod">TP-04</span><br><span class="tit">Funciones y parámetros</span></span>
+          <span class="det"><span class="fuerte">Entregó 29/11 10:12</span> · hace 2 días</span>
+          <span class="accion"><span class="ir prim">Corregir <svg width="13" height="13"><use href="#i-arrow"/></svg></span></span>
+        </a></li>
+        <li><a class="fila" href="#">
+          <span class="alumno">Diego Fernández</span>
+          <span class="tp"><span class="cod">TP-04</span><br><span class="tit">Funciones y parámetros</span></span>
+          <span class="det"><span class="fuerte">Entregó 30/11 22:05</span> · ayer</span>
+          <span class="accion"><span class="ir prim">Corregir <svg width="13" height="13"><use href="#i-arrow"/></svg></span></span>
+        </a></li>
+      </ul>
+      <div class="mas"><button type="button">Ver las 3 restantes</button></div>
+    </details>
+
+    <!-- 2. DEVUELTAS PARA MEJORAS -->
+    <details class="sec s-dev" id="devueltas" open>
+      <summary>
+        <span class="ico"><svg><use href="#i-undo"/></svg></span>
+        <div class="sec-tit">
+          <h2>Correcciones devueltas para mejoras <span class="cnt">3</span></h2>
+          <p class="ayuda">Le pediste al alumno que rehaga algún ejercicio. No tenés que hacer nada: cuando lo vuelva a entregar, pasa a <em>Pendiente a corregir</em> y vas a tener que corregirlo de nuevo.</p>
+        </div>
+        <svg class="chev"><use href="#i-chev"/></svg>
+      </summary>
+      <ul class="filas">
+        <li><a class="fila" href="#">
+          <span class="alumno">Elena Sosa</span>
+          <span class="tp"><span class="cod">TP-03</span><br><span class="tit">Estructuras repetitivas</span></span>
+          <span class="det"><span class="fuerte">Pediste rehacer ej. 3</span> · devuelta 27/11 · nota 4</span>
+          <span class="accion"><span class="ir sec2">Ver</span></span>
+        </a></li>
+        <li><a class="fila" href="#">
+          <span class="alumno">Federico Luna</span>
+          <span class="tp"><span class="cod">TP-02</span><br><span class="tit">Condicionales</span></span>
+          <span class="det"><span class="fuerte">Pediste rehacer ej. 1 y 5</span> · devuelta 20/11 · nota 3</span>
+          <span class="accion"><span class="ir sec2">Ver</span></span>
+        </a></li>
+        <li><a class="fila" href="#">
+          <span class="alumno">Gabriela Torres</span>
+          <span class="tp"><span class="cod">TP-03</span><br><span class="tit">Estructuras repetitivas</span></span>
+          <span class="det"><span class="fuerte">Pediste rehacer ej. 4</span> · devuelta 28/11 · nota 5</span>
+          <span class="accion"><span class="ir sec2">Ver</span></span>
+        </a></li>
+      </ul>
+    </details>
+
+    <!-- 3. CORREGIDO (cerrada por defecto: es la más larga y no pide acción) -->
+    <details class="sec s-ok" id="corregidos">
+      <summary>
+        <span class="ico"><svg><use href="#i-check"/></svg></span>
+        <div class="sec-tit">
+          <h2>Corregido <span class="cnt">22</span></h2>
+          <p class="ayuda">El alumno ya ve la nota. No tenés nada pendiente acá.</p>
+        </div>
+        <svg class="chev"><use href="#i-chev"/></svg>
+      </summary>
+      <ul class="filas">
+        <li><a class="fila" href="#">
+          <span class="alumno">Hernán Díaz</span>
+          <span class="tp"><span class="cod">TP-03</span><br><span class="tit">Estructuras repetitivas</span></span>
+          <span class="det"><span class="nota">8,5 <small>/10</small></span> · corregida 29/11</span>
+          <span class="accion"><span class="ir sec2">Ver</span></span>
+        </a></li>
+      </ul>
+    </details>
+
+    <!-- 4. TRABAJOS EN PROCESO (cerrada por defecto: informativa) -->
+    <details class="sec s-proc" id="proceso">
+      <summary>
+        <span class="ico"><svg><use href="#i-pencil"/></svg></span>
+        <div class="sec-tit">
+          <h2>Trabajos en proceso <span class="cnt">9</span></h2>
+          <p class="ayuda">El alumno abrió el TP pero todavía no lo entregó. Es para que veas quién está trabajando: no hay nada que corregir.</p>
+        </div>
+        <svg class="chev"><use href="#i-chev"/></svg>
+      </summary>
+      <ul class="filas">
+        <li><a class="fila" href="#">
+          <span class="alumno">Ignacio Paz</span>
+          <span class="tp"><span class="cod">TP-04</span><br><span class="tit">Funciones y parámetros</span></span>
+          <span class="det"><span class="barra"><i style="width:60%"></i></span>3 de 5 ejercicios hechos</span>
+          <span class="accion"><span class="ir sec2">Ver</span></span>
+        </a></li>
+      </ul>
+    </details>
+
+    <p class="nota-mock">Mockup — datos de ejemplo. En la app, las secciones cerradas se abren con un clic y los cuatro números de arriba llevan a cada una. Probá el filtro de TP: los números y las filas cambian.</p>
+  </main>
+</div>
+<script>
+  // Sólo para el mockup: simula el filtro por TP con totales de ejemplo.
+  const TOTALES = {
+    "":      { pendientes: 7, devueltas: 3, corregidos: 22, proceso: 9 },
+    "TP-02": { pendientes: 0, devueltas: 1, corregidos: 4,  proceso: 0 },
+    "TP-03": { pendientes: 3, devueltas: 2, corregidos: 12, proceso: 4 },
+    "TP-04": { pendientes: 4, devueltas: 0, corregidos: 6,  proceso: 5 },
+  }
+  const VACIO = "No hay trabajos de este TP en esta sección."
+  const sel = document.getElementById("tp")
+  function aplicar(tp) {
+    sel.value = tp
+    sel.classList.toggle("activo", tp !== "")
+    document.getElementById("filtro-on").hidden = tp === ""
+    document.getElementById("filtro-tp").textContent = sel.options[sel.selectedIndex].text
+    for (const [sec, n] of Object.entries(TOTALES[tp])) {
+      document.querySelector(`.res[href="#${sec}"] .n`).textContent = n
+      const det = document.getElementById(sec)
+      det.querySelector(".cnt").textContent = n
+      let visibles = 0
+      for (const li of det.querySelectorAll("ul.filas li")) {
+        const ok = tp === "" || li.querySelector(".cod").textContent === tp
+        li.hidden = !ok
+        if (ok) visibles++
+      }
+      det.querySelector(".vacio")?.remove()
+      det.querySelector("ul.filas").hidden = visibles === 0
+      if (sec === "pendientes") {
+        document.getElementById("lote-n").textContent = n
+        det.querySelector(".sec-accion").hidden = n === 0
+      }
+      if (visibles === 0) {
+        const p = document.createElement("p")
+        p.className = "vacio"
+        p.textContent = VACIO
+        det.querySelector("ul.filas").after(p)
+      }
+      const mas = det.querySelector(".mas")
+      if (mas) {
+        const resto = n - visibles
+        mas.hidden = resto <= 0
+        mas.querySelector("button").textContent = resto === 1 ? "Ver la restante" : `Ver las ${resto} restantes`
+      }
+    }
+  }
+  sel.addEventListener("change", () => aplicar(sel.value))
+  document.getElementById("quitar").addEventListener("click", () => aplicar(""))
+  aplicar(new URLSearchParams(location.search).get("tp") ?? "")
+</script>
+</body>
+</html>

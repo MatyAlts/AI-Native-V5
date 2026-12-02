@@ -11,7 +11,7 @@ import time
 from typing import Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, HTTPException, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from platform_ops import (
     ALERTS_VERSION,
     MIN_STUDENTS_FOR_QUARTILES,
@@ -96,6 +96,23 @@ async def assert_comision_member(user_id: UUID, comision_id: UUID, tenant_id: UU
             status_code=status.HTTP_403_FORBIDDEN,
             detail="No tenes acceso al analisis de esta comision.",
         )
+
+
+async def _tiene_acceso_a_comision(user_id: UUID, comision_id: UUID, tenant_id: UUID) -> bool:
+    """HU-072: True si el caller pasa `assert_comision_member` (membresía de staff).
+
+    Para datos que solo ve el docente de la comisión (las citas de desánimo)
+    dentro de respuestas que hoy no exigen ese control: en vez de 403, el
+    llamador decide no llenarlos. Con Clerk todo usuario trae `docente`, así
+    que el rol no alcanza: decide la membresía en `usuarios_comision`.
+    """
+    try:
+        await assert_comision_member(user_id, comision_id, tenant_id)
+    except HTTPException as e:
+        if e.status_code == status.HTTP_403_FORBIDDEN:
+            return False
+        raise
+    return True
 
 
 async def require_comision_access(
@@ -744,6 +761,11 @@ class TrajectoryPoint(BaseModel):
     episode_id: str
     classified_at: str
     appropriation: str
+    # `features.subgrupo.key` (aditivo, informativo).
+    subgrupo_key: str | None = None
+    # Calculado por `platform_ops.pasiva_por_sobreuso` (HU-007): la UI lo usa
+    # tal cual, sin recalcular desde appropriation + subgrupo. Ausente = False.
+    pasiva_por_sobreuso: bool = False
 
 
 class StudentTrajectoryOut(BaseModel):
@@ -775,11 +797,15 @@ class CohortProgressionOut(BaseModel):
 # ── Cache TTL en proceso para progression ─────────────────────────────
 # `build_trajectories` + `summarize_cohort` es CPU-bound y serializa todas las
 # requests (informe Fase 5: throughput clavado en ~8 req/s). Memoizamos el
-# resultado por (tenant, comision) con TTL corto. In-process a propósito:
+# resultado por (tenant, comision) con TTL de 10 min. In-process a propósito:
 # analytics-service es instancia única en el piloto y NO usa Redis — meterlo
 # acá solo para esto sería sumar dependencia + modo de falla. Si se escala a
 # múltiples réplicas, migrar a un cache compartido (Redis).
-_PROGRESSION_CACHE_TTL_SEC = 60.0
+# 10 min (antes 60 s): con 60 s casi toda visita real a la portada caía con
+# el cache vencido (medido en prod el 02/12/2026: 3,1-5,4 s en frío contra
+# 1,5 s con cache). Costo aceptado: una revisión humana o una clasificación
+# nueva tarda hasta 10 min en verse acá. Nada invalida este cache antes.
+_PROGRESSION_CACHE_TTL_SEC = 600.0
 _progression_cache: dict[tuple[str, str, str], tuple[float, CohortProgressionOut]] = {}
 
 
@@ -905,6 +931,8 @@ async def get_cohort_progression(
                         episode_id=str(p.episode_id),
                         classified_at=p.classified_at.isoformat().replace("+00:00", "Z"),
                         appropriation=p.appropriation,
+                        subgrupo_key=p.subgrupo_key,
+                        pasiva_por_sobreuso=p.pasiva_por_sobreuso,
                     )
                     for p in t.points
                 ],
@@ -936,6 +964,10 @@ class NLevelDistributionOut(BaseModel):
     # presente (no depende del filtro `language`). Único episodio → a lo sumo
     # 1 elemento; `[]` cuando no hay datos (modo dev, o filtro sin match).
     languages_present: list[str] = Field(default_factory=list)
+    # HU-072: citas del alumno que expresan desánimo o ganas de abandonar
+    # (`platform_ops.senales_de_desanimo` sobre los `prompt_enviado`). Señal
+    # para acompañar, no parte del veredicto. `[]` si no hay.
+    desanimo: list[str] = Field(default_factory=list)
 
 
 @router.get(
@@ -990,7 +1022,7 @@ async def get_n_level_distribution(
     # Modo real: lectura del CTR con RLS por tenant.
     # Late import del modelo Event (evita ciclos en testing).
     from ctr_service.models import Event
-    from platform_ops import DEFAULT_LANGUAGE, set_tenant_rls
+    from platform_ops import DEFAULT_LANGUAGE, senales_de_desanimo, set_tenant_rls
     from sqlalchemy import select
     from sqlalchemy.ext.asyncio import async_sessionmaker
 
@@ -1040,6 +1072,33 @@ async def get_n_level_distribution(
         return NLevelDistributionOut(episode_id=str(episode_id), languages_present=[], **empty)
 
     distribution = n_level_distribution(events)
+    # HU-072: sobre los mismos eventos ya leídos. Las citas son de un alumno:
+    # solo salen si el caller es staff de la comisión del episodio (este
+    # endpoint no exige ese control para el resto de la respuesta).
+    desanimo = senales_de_desanimo(
+        [
+            ev["payload"]["content"]
+            for ev in events
+            if ev["event_type"] == "prompt_enviado"
+            and isinstance((ev["payload"] or {}).get("content"), str)
+        ]
+    )
+    if desanimo:
+        from ctr_service.models import Episode
+
+        async with ctr_maker() as ctr_s:
+            await set_tenant_rls(ctr_s, tenant_id)
+            comision_id = (
+                await ctr_s.execute(
+                    select(Episode.comision_id)
+                    .where(Episode.id == episode_id)
+                    .where(Episode.tenant_id == tenant_id)
+                )
+            ).scalar_one_or_none()
+        if comision_id is None or not await _tiene_acceso_a_comision(
+            user_id, comision_id, tenant_id
+        ):
+            desanimo = []
     logger.info(
         "n_level_distribution_computed tenant_id=%s user_id=%s episode_id=%s "
         "n_events=%d labeler_version=%s",
@@ -1050,7 +1109,10 @@ async def get_n_level_distribution(
         distribution["labeler_version"],
     )
     return NLevelDistributionOut(
-        episode_id=str(episode_id), languages_present=[resolved_language], **distribution
+        episode_id=str(episode_id),
+        languages_present=[resolved_language],
+        desanimo=desanimo,
+        **distribution,
     )
 
 
@@ -1297,7 +1359,19 @@ class StudentEpisodeOut(BaseModel):
     closed_at: str | None
     events_count: int
     appropriation: str | None
+    # Ver `TrajectoryPoint.subgrupo_key` y `TrajectoryPoint.pasiva_por_sobreuso`.
+    subgrupo_key: str | None = None
+    pasiva_por_sobreuso: bool = False
     classified_at: str | None
+    # HU-068: ejercicio del episodio (`Episode.meta`, ADR-049) para nombrarlo
+    # por ejercicio, y `sin_veredicto` ya calculado por
+    # `platform_ops.sin_veredicto` (el front no recalcula).
+    ejercicio_id: str | None = None
+    sin_veredicto: bool = False
+    # HU-072: citas de desánimo (`platform_ops.senales_de_desanimo`) sobre los
+    # mensajes del alumno en el episodio. Solo las llena la vista del docente;
+    # `/student/me/episodes` las deja en `[]`.
+    desanimo: list[str] = Field(default_factory=list)
 
 
 class StudentEpisodesOut(BaseModel):
@@ -1400,6 +1474,11 @@ async def get_student_episodes(
     from platform_ops import RealLongitudinalDataSource, set_tenant_rls
     from sqlalchemy.ext.asyncio import async_sessionmaker
 
+    # HU-072: las citas de desánimo solo para el staff de la comisión. El
+    # guard del endpoint deja pasar al alumno que pide su propio progreso sin
+    # mirar la comisión; las citas no.
+    con_desanimo = await _tiene_acceso_a_comision(user_id, comision_id, tenant_id)
+
     ctr_engine = get_ctr_engine()
     cls_engine = get_classifier_engine()
     acad_engine = get_academic_engine()
@@ -1416,6 +1495,7 @@ async def get_student_episodes(
             student_pseudonym=student_pseudonym,
             comision_id=comision_id,
             academic_session=acad_s,
+            con_desanimo=con_desanimo,
         )
 
     logger.info(
@@ -1433,6 +1513,92 @@ async def get_student_episodes(
         n_episodes=len(episodes),
         episodes=[StudentEpisodeOut(**e) for e in episodes],
     )
+
+
+# ── Resumen de episodios de la cohorte (HU-068, cola de revisión) ────
+
+
+class EpisodeResumenOut(BaseModel):
+    episode_id: str
+    student_pseudonym: str
+    tarea_titulo: str | None
+    ejercicio_titulo: str | None
+    opened_at: str | None
+
+
+class EpisodesResumenOut(BaseModel):
+    items: list[EpisodeResumenOut]
+
+
+# Tope de ids por pedido: la cola de revisión de una comisión trae decenas.
+_MAX_EPISODES_RESUMEN = 500
+
+
+@router.get(
+    "/cohort/{comision_id}/episodes/resumen",
+    response_model=EpisodesResumenOut,
+)
+async def get_cohort_episodes_resumen(
+    comision_id: UUID,
+    episode_ids: str = Query(default="", description="UUIDs separados por coma"),
+    tenant_id: UUID = Depends(get_tenant_id),
+    user_id: UUID = Depends(get_user_id),
+    _comision_access: None = Depends(require_comision_access),
+) -> EpisodesResumenOut:
+    """Quién, qué y cuándo de cada episodio pedido (HU-068).
+
+    Lo usa la cola de revisión del docente para mostrar alumno, ejercicio y
+    tarea en vez de un UUID. Mismo control de acceso que el resto de la
+    cohorte (`require_comision_access`) y solo devuelve episodios de
+    `comision_id`: un id de otra comisión se ignora (N01).
+    """
+    ids: list[UUID] = []
+    for parte in (p.strip() for p in episode_ids.split(",")):
+        if not parte:
+            continue
+        try:
+            ids.append(UUID(parte))
+        except ValueError:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=f"episode_id invalido: {parte}",
+            ) from None
+    if len(ids) > _MAX_EPISODES_RESUMEN:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=f"Como mucho {_MAX_EPISODES_RESUMEN} episodios por pedido.",
+        )
+
+    from analytics_service.services.export import _real_data_source_enabled
+
+    if not ids or not _real_data_source_enabled():
+        return EpisodesResumenOut(items=[])
+
+    from platform_ops import RealLongitudinalDataSource, set_tenant_rls
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    ctr_engine = get_ctr_engine()
+    cls_engine = get_classifier_engine()
+    acad_engine = get_academic_engine()
+    async with (
+        async_sessionmaker(ctr_engine, expire_on_commit=False)() as ctr_s,
+        async_sessionmaker(cls_engine, expire_on_commit=False)() as cls_s,
+        async_sessionmaker(acad_engine, expire_on_commit=False)() as acad_s,
+    ):
+        await set_tenant_rls(ctr_s, tenant_id)
+        await set_tenant_rls(acad_s, tenant_id)
+        ds = RealLongitudinalDataSource(ctr_s, cls_s, tenant_id)
+        filas = await ds.resumen_de_episodios(ids, comision_id, acad_s)
+
+    logger.info(
+        "cohort_episodes_resumen tenant_id=%s user_id=%s comision_id=%s n_pedidos=%d n=%d",
+        tenant_id,
+        user_id,
+        comision_id,
+        len(ids),
+        len(filas),
+    )
+    return EpisodesResumenOut(items=[EpisodeResumenOut(**f) for f in filas])
 
 
 # ── Cuartiles agregados de cohorte (ADR-022, privacidad-safe) ─────────
@@ -1554,6 +1720,47 @@ class StudentAlertsOut(BaseModel):
     # multi-language-research-integrity sección 4.6: declaración SIEMPRE
     # presente (no depende del filtro `language`).
     languages_present: list[str] = Field(default_factory=list)
+
+
+@router.get(
+    "/student/me/alerts",
+    response_model=StudentAlertsOut,
+)
+async def get_my_student_alerts(
+    comision_id: UUID,
+    language: str | None = None,
+    tenant_id: UUID = Depends(get_tenant_id),
+    user_id: UUID = Depends(get_user_id),
+) -> StudentAlertsOut:
+    """Alertas longitudinales del PROPIO alumno autenticado (HU-018, F15).
+
+    Mismo patron que `/student/me/cii-evolution-longitudinal` y
+    `/student/me/episodes`. "Mi progreso" pedia `/student/{id}/alerts` con su
+    propio UUID y recibia 403: con Clerk el alumno trae `estudiante,docente`,
+    cae en la rama de staff de `require_student_progress_access` y no esta en
+    `usuarios_comision`.
+
+    Abrir el guard para el propio pseudonimo se probo y se descarto en la
+    verificacion del PR #148: dejaba pedir `/student/{yo}/alerts` con cualquier
+    `comision_id` a TODA cuenta, con los `cohort_stats` de esa comision. Aca el
+    pseudonimo sale del token y no se acepta por path.
+
+    Limite conocido (HU-017): `comision_id` no se valida contra las
+    inscripciones del alumno, igual que en los otros `/me`.
+
+    DEBE quedar registrado ANTES de `/student/{student_pseudonym}/alerts` o
+    FastAPI captura "me" como path param y tira 422.
+    """
+    # `_access=None` saltea la dependencia a proposito: la unica identidad
+    # posible es la del token, no hay escalacion que impedir.
+    return await get_student_alerts(
+        student_pseudonym=user_id,
+        comision_id=comision_id,
+        language=language,
+        tenant_id=tenant_id,
+        user_id=user_id,
+        _access=None,
+    )
 
 
 @router.get(
@@ -1709,6 +1916,40 @@ class CohortAlertsSummaryOut(BaseModel):
     labeler_version: str
 
 
+# ── Cache TTL en proceso para alerts-summary ──────────────────────────
+# Mismo problema y misma solución que `_progression_cache` (ver arriba): el
+# cómputo de slopes por alumno es CPU-bound y serializa el event loop de la
+# única instancia de analytics-service. La portada del panel docente pide este
+# endpoint UNA VEZ POR COMISIÓN, todas a la vez: medido en prod el 02/12/2026,
+# cada llamada tarda 0,1-0,75 s sola y 1,1-1,9 s dentro de la portada, porque
+# esperan en fila. Las alertas son un agregado longitudinal (slope sobre todo
+# el historial de la cohorte): 10 min de atraso no cambian ninguna decisión.
+# Empezó en 60 s y se subió a 10 min por el mismo motivo que `/progression`:
+# con 60 s la carga real de la portada caía casi siempre con el cache vencido.
+# Clave (tenant, comision, periodo); el guard de acceso corre antes (Depends),
+# así que un hit no saltea autorización. Sólo se cachea el modo real.
+_ALERTS_SUMMARY_CACHE_TTL_SEC = 600.0
+_alerts_summary_cache: dict[tuple[str, str, str], tuple[float, CohortAlertsSummaryOut]] = {}
+
+
+def _alerts_summary_cache_get(key: tuple[str, str, str]) -> CohortAlertsSummaryOut | None:
+    entry = _alerts_summary_cache.get(key)
+    if entry is None:
+        return None
+    cached_at, value = entry
+    if time.monotonic() - cached_at > _ALERTS_SUMMARY_CACHE_TTL_SEC:
+        _alerts_summary_cache.pop(key, None)
+        return None
+    return value
+
+
+def _alerts_summary_cache_set(
+    key: tuple[str, str, str], value: CohortAlertsSummaryOut
+) -> CohortAlertsSummaryOut:
+    _alerts_summary_cache[key] = (time.monotonic(), value)
+    return value
+
+
 @router.get(
     "/cohort/{comision_id}/alerts-summary",
     response_model=CohortAlertsSummaryOut,
@@ -1748,6 +1989,11 @@ async def get_cohort_alerts_summary(
             alerts_summary=None,
             labeler_version=ALERTS_VERSION,
         )
+
+    cache_key = (str(tenant_id), str(comision_id), str(periodo_id or ""))
+    cached = _alerts_summary_cache_get(cache_key)
+    if cached is not None:
+        return cached
 
     from platform_ops import (
         compute_cii_evolution_longitudinal,
@@ -1809,13 +2055,16 @@ async def get_cohort_alerts_summary(
             n_evaluated,
             MIN_STUDENTS_FOR_QUARTILES,
         )
-        return CohortAlertsSummaryOut(
-            comision_id=str(comision_id),
-            n_students_evaluated=n_evaluated,
-            min_students_threshold=MIN_STUDENTS_FOR_QUARTILES,
-            insufficient_data=True,
-            alerts_summary=None,
-            labeler_version=ALERTS_VERSION,
+        return _alerts_summary_cache_set(
+            cache_key,
+            CohortAlertsSummaryOut(
+                comision_id=str(comision_id),
+                n_students_evaluated=n_evaluated,
+                min_students_threshold=MIN_STUDENTS_FOR_QUARTILES,
+                insufficient_data=True,
+                alerts_summary=None,
+                labeler_version=ALERTS_VERSION,
+            ),
         )
 
     # Agregar conteos por código de alerta (cuenta estudiantes distintos).
@@ -1857,13 +2106,16 @@ async def get_cohort_alerts_summary(
         count_slope_neg,
     )
 
-    return CohortAlertsSummaryOut(
-        comision_id=str(comision_id),
-        n_students_evaluated=n_evaluated,
-        min_students_threshold=MIN_STUDENTS_FOR_QUARTILES,
-        insufficient_data=False,
-        alerts_summary=summary,
-        labeler_version=ALERTS_VERSION,
+    return _alerts_summary_cache_set(
+        cache_key,
+        CohortAlertsSummaryOut(
+            comision_id=str(comision_id),
+            n_students_evaluated=n_evaluated,
+            min_students_threshold=MIN_STUDENTS_FOR_QUARTILES,
+            insufficient_data=False,
+            alerts_summary=summary,
+            labeler_version=ALERTS_VERSION,
+        ),
     )
 
 

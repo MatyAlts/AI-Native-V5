@@ -1,7 +1,9 @@
 /**
- * Vista "Pedidos de ayuda" (change alumno-pide-ayuda-al-docente).
+ * Vista "Errores de la plataforma" (change alumno-pide-ayuda-al-docente, HU-076).
  *
- * Lo que los alumnos de la comision le pidieron al docente desde el ejercicio,
+ * Desde HU-076 el alumno solo reporta errores de la plataforma (las dudas van
+ * al tutor). Los pedidos viejos con otro motivo se siguen listando con su
+ * categoria. Lo que los alumnos le mandaron al docente desde el ejercicio,
  * con el dato adjunto: alumno, TP, ejercicio, categoria, mensaje, hora y el
  * episodio (si hay). MVP: sin respuesta escrita; el docente contesta como
  * siempre (en clase, por Moodle) y marca el pedido como resuelto, que es lo que
@@ -92,13 +94,13 @@ export function PedidosAyudaView({ comisionId, getToken }: Props) {
 
   return (
     <PageContainer
-      title="Pedidos de ayuda"
-      description="Lo que tus alumnos te pidieron desde el ejercicio, con el trabajo, el ejercicio y el episodio adjuntos. Marcalo como resuelto cuando lo atiendas."
-      eyebrow="Inicio · Pedidos de ayuda"
+      title="Errores de la plataforma"
+      description="Los errores de la plataforma que te reportaron tus alumnos desde el ejercicio, con el trabajo, el ejercicio y el episodio adjuntos. Marcalo como resuelto cuando lo atiendas."
+      eyebrow="Inicio · Errores de la plataforma"
       helpContent={helpContent.pedidosAyuda}
     >
       <div className="flex items-center justify-between gap-3 mb-4">
-        <div role="tablist" aria-label="Estado del pedido" className="flex gap-1">
+        <div role="tablist" aria-label="Estado del reporte" className="flex gap-1">
           <TabButton activo={tab === "pendiente"} onClick={() => setTab("pendiente")}>
             Pendientes{pendientes !== undefined ? ` (${pendientes})` : ""}
           </TabButton>
@@ -122,8 +124,8 @@ export function PedidosAyudaView({ comisionId, getToken }: Props) {
           className="mb-4 rounded-lg border border-danger/40 bg-danger-soft p-3 text-sm text-danger"
         >
           {resolver.error
-            ? `No se pudo marcar el pedido como resuelto: ${String(resolver.error)}`
-            : `No pudimos cargar los pedidos: ${String(pedidosQuery.error)}`}
+            ? `No se pudo marcar el reporte como resuelto: ${String(resolver.error)}`
+            : `No pudimos cargar los reportes: ${String(pedidosQuery.error)}`}
         </div>
       )}
 
@@ -134,8 +136,8 @@ export function PedidosAyudaView({ comisionId, getToken }: Props) {
           <LifeBuoy className="mx-auto mb-2 h-6 w-6 text-muted" aria-hidden="true" />
           <p className="text-sm text-muted">
             {tab === "pendiente"
-              ? "No hay pedidos pendientes en esta comisión."
-              : "Todavía no resolviste ningún pedido."}
+              ? "No hay errores sin responder en esta comisión."
+              : "Todavía no resolviste ningún reporte."}
           </p>
         </div>
       )}
