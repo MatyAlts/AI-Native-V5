@@ -83,6 +83,7 @@ import { type CorridaConEntradas, ENTRADA_PYTHON } from "../lib/entradaPython"
 import { armarMensajeDeInput } from "../lib/inputDialogo"
 import { parseJavaError } from "../lib/javaError"
 import { registerJavaSnippets } from "../lib/javaSnippets"
+import { EXPLICAR_ASSERT_PYTHON } from "../lib/mensajeAssertPython"
 import {
   MAX_PASOS_PYTHON,
   TRAZADOR_PYTHON,
@@ -1452,6 +1453,7 @@ def __tutor_run_tests(student_code, cases_json):
 
         ns = {"__name__": "__main__", "input": _feed}
         error = None
+        _explicar_assert = False
         passed = False
         actual = ""
         comparacion = ""
@@ -1484,6 +1486,9 @@ def __tutor_run_tests(student_code, cases_json):
             comparacion = buf_comparacion.getvalue()
             _msg = str(_e)
             error = "La comprobacion no se cumplio" + (": " + _msg if _msg else "")
+            # HU-081: un assert sin mensaje propio se explica despues del
+            # finally, con el trace de este caso ya apagado.
+            _explicar_assert = not _msg and ctype == "pytest_assert"
         except BaseException as _e:
             actual = buf.getvalue()
             comparacion = buf_comparacion.getvalue()
@@ -1491,6 +1496,23 @@ def __tutor_run_tests(student_code, cases_json):
         finally:
             _tutor_wd_sys.settrace(None)
             _tutor_watchdog["deadline"] = None
+        if _explicar_assert:
+            # HU-081: "se esperaba X y dio Y". Re-evalua la prueba sobre ns
+            # (vuelve a llamar al codigo del alumno), asi que corre con su
+            # propio plazo del watchdog; el stdout lo silencia el explicador.
+            # Si se corta o lanza, queda el texto de siempre.
+            _explicacion = None
+            _tutor_watchdog["deadline"] = _tutor_time.monotonic() + _TUTOR_TIMEOUT_SECONDS
+            _tutor_wd_sys.settrace(_tutor_trace)
+            try:
+                _explicacion = __tutor_explicar_assert(assert_code, ns)
+            except BaseException:
+                _explicacion = None
+            finally:
+                _tutor_wd_sys.settrace(None)
+                _tutor_watchdog["deadline"] = None
+            if _explicacion:
+                error = "La comprobacion no se cumplio: " + str(_explicacion)
         results.append({
             "id": case.get("id"),
             "name": case.get("name"),
@@ -1511,6 +1533,10 @@ def __tutor_run_tests(student_code, cases_json):
       // HU-083: Ejecutar de Python. Corre con los datos ya escritos y avisa
       // cuando falta uno, en vez de abrir `window.prompt`.
       await py.runPythonAsync(ENTRADA_PYTHON)
+
+      // HU-081: explicador de los assert sin mensaje que usa el harness de
+      // Probar ("se esperaba X y dio Y").
+      await py.runPythonAsync(EXPLICAR_ASSERT_PYTHON)
 
       pyodideRef.current = py
       setLoading(false)

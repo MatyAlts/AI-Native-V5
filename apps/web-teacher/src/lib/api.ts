@@ -2428,6 +2428,35 @@ export async function listEjercicios(
   return r.json()
 }
 
+/** Tope de páginas de `listarTodosLosEjercicios`: con 200 por página son 10.000 ejercicios. */
+const MAX_PAGINAS_EJERCICIOS = 50
+
+/**
+ * Trae el banco entero: pide páginas de 200 siguiendo `meta.cursor_next` hasta
+ * que venga null. Corta también si el servidor repite un cursor o tras
+ * `MAX_PAGINAS_EJERCICIOS` páginas, para no colgarse ante un backend roto.
+ */
+export async function listarTodosLosEjercicios(
+  params: Omit<Parameters<typeof listEjercicios>[0], "cursor" | "limit"> = {},
+  getToken?: TokenGetter,
+): Promise<Ejercicio[]> {
+  const todos: Ejercicio[] = []
+  const vistos = new Set<string>()
+  let cursor: string | undefined
+  for (let pagina = 0; pagina < MAX_PAGINAS_EJERCICIOS; pagina++) {
+    const r = await listEjercicios(
+      { ...params, ...(cursor ? { cursor } : {}), limit: 200 },
+      getToken,
+    )
+    todos.push(...r.data)
+    const next = r.meta?.cursor_next ?? null
+    if (!next || vistos.has(next)) break
+    vistos.add(next)
+    cursor = next
+  }
+  return todos
+}
+
 export async function getEjercicio(id: string, getToken?: TokenGetter): Promise<Ejercicio> {
   const r = await fetch(`/api/v1/ejercicios/${id}`, {
     headers: await authHeaders(getToken),

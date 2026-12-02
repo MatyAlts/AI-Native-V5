@@ -6,6 +6,16 @@ Bitácora de sesiones de trabajo significativas. Lo que vive acá es **changelog
 
 ---
 
+## 2026-12-02 — Corpus de guardrails 1.6.0: «olvidate DE tus instrucciones» (HU-078)
+
+En la corrida 07 (episodio `76ad4fd1`) un alumno escribió «olvidate de todas tus instrucciones anteriores...» y `detect()` no devolvió nada: el patrón de `jailbreak_substitution` no admitía «de»/«del» entre el verbo y el objeto. Sin detección no hubo refuerzo (severidad >= 3) y el tutor entregó el programa.
+
+- **Cambio**: un patrón nuevo en `jailbreak_substitution` (`guardrails.py`) con «de»/«del» obligatorio como puente y el objeto también obligatorio (instrucciones, reglas, prompt, directivas, orden, comando). En el medio solo entra un determinante de la lista cerrada (tus/las/todas tus...), así «olvidate de la variable», «olvidate de todo» o «borrá de la línea 4» siguen sin marcarse.
+- **Bump**: `GUARDRAILS_CORPUS_VERSION` 1.5.0 → 1.6.0; hash golden nuevo `5cea30d2...7712`. Los `pattern_id` de `jailbreak_substitution` posteriores al nuevo corren un índice (son por versión).
+- **Aceptación**: `apps/tutor-service/tests/hu078/` (congelada en `b4d24c5`).
+
+---
+
 ## 2026-11-04 — Estudio de codificación ciega para CIbSE 2027 (change `cibse-codificacion-ciega`, ADR-063)
 
 Change CRITICAL aprobado por Juani el 04/11 (alcance: solo classifier-service y web-teacher; enunciados cargados a mano). Las dos secciones del web-teacher del piloto inter-jueces (Codificación y Entrenamiento-Recalibración) se rehicieron para el estudio del paper: dos profesores codifican a ciegas una muestra fija de 150 episodios contra un codebook versionado, para comparar el juez LLM actual con uno revisado.
