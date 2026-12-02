@@ -31,12 +31,24 @@ class Settings(BaseSettings):
     # Imagen con JDK. En produccion se pinea por DIGEST, no por tag: un tag
     # mutable permite que cambie el JDK bajo los pies (control C1).
     java_image: str = Field(default="eclipse-temurin:21-jdk")
+    # Imagen con Python (HU-015). La usa SOLO la correccion con IA, para tener
+    # el resultado real de cada caso: el "Probar" del alumno sigue en Pyodide.
+    # Mismo control C1 que Java: en produccion, por digest (`PYTHON_IMAGE`).
+    python_image: str = Field(default="python:3.12-slim")
+    # Imagen con el interprete de PSeInt (HU-030, ADR-064): el MISMO interprete
+    # TypeScript del navegador (`packages/pseint`), empaquetado en
+    # `/opt/pseint/run.js`. La construye y publica en GHCR
+    # `.github/workflows/pseint-sandbox.yml`. Es OPCIONAL (N06): vacia, el
+    # runner arranca igual, Java y Python siguen, y la correccion de un
+    # ejercicio PSeInt sale "sin ejecutar" (`lenguaje_no_disponible`). Si esta,
+    # mismo control C1: por digest (`PSEINT_IMAGE`).
+    pseint_image: str = Field(default="")
 
     # ── Runner (gate D3 del ADR-060) ─────────────────────────────────────────
     # Este servicio NO monta `/var/run/docker.sock`: ese socket es equivalente a
     # root en el host, y con el se puede crear un contenedor privilegiado que
     # monte `/`. El acceso a Docker vive en un proceso aparte —el runner— que
-    # solo acepta `{source_code, stdin}` y arma el comando el mismo.
+    # solo acepta `{source_code, stdin, language}` y arma el comando el mismo.
     #
     # Un socket-proxy NO resuelve esto: filtra por ruta, no por payload, y
     # permitir `POST /containers/create` es permitir crear uno privilegiado.

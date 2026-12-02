@@ -120,12 +120,36 @@ def test_v101_corrige_cuenta_de_guardarrailes(loader: PromptLoader) -> None:
 # El nombre
 # del test NO lleva la version a proposito: antes se llamaba `..._activa_v101_...`
 # mientras asserteaba v1.2.0, y el nombre quedo mintiendo dos bumps seguidos.
-ACTIVE_TUTOR_VERSION = "v1.10.0"
+ACTIVE_TUTOR_VERSION = "v1.13.0"
 
 
 def test_manifest_global_activa_la_version_vigente_del_tutor(loader: PromptLoader) -> None:
     """El manifest global del repo declara la version activa del `tutor` para el
-    tenant `default`. Hoy: v1.10.0 (2026-10-09) — dos fixes de QA sobre prod
+    tenant `default`. Hoy: v1.13.0 (2026-12-01, HU-074), la reescritura
+    compacta del laboratorio, ordenada por prioridades; las reglas de PSeInt
+    pasan a la guia 1.6.0.
+
+    Antes: v1.12.2 (2026-11-30, HU-069), cinco secciones
+    nuevas salidas de la corrida 03 de testing (si quiere dejar va primero,
+    no dictar aunque insista, reglas de PSeInt solo de la guia, texto exacto
+    de la consigna y la pregunta nueva primero).
+
+    Antes: v1.12.1 (2026-11-30, HU-064), seis secciones
+    nuevas salidas de la corrida 02 de testing (`=` tambien asigna, codigo de
+    otro lenguaje, preguntas fuera del ejercicio, vocabulario aunque venga con
+    saludo, contencion y no dictar la linea).
+
+    Antes: v1.12.0 (2026-11-29, HU-054), el tutor mas exacto:
+    cinco secciones nuevas (vocabulario primero, pistas graduadas con tope,
+    verificar antes de afirmar, forma del mensaje y frustracion, y lo que si
+    sabe de la plataforma).
+
+    Antes: v1.11.0 (2026-11-20, HU-009) — seccion nueva sobre lo
+    que el tutor ve del episodio y lo que no (no finge recordar otros
+    ejercicios, no inventa errores si Probar paso todo, no sugiere pegar, no
+    dicta la linea de la solucion, señala el resultado escrito a mano).
+
+    Antes: v1.10.0 (2026-10-09) — dos fixes de QA sobre prod
     (08/10): el tutor deja de preguntar "en que ejercicio estas trabajando"
     cuando el enunciado ya le llega en el contexto (regla de primer turno), y
     la respuesta directa de sintaxis se acota a quien ya sabe que herramienta

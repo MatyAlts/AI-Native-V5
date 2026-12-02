@@ -12,13 +12,18 @@ prefijo) — no hace falta tocar el `ROUTE_MAP`.
 from __future__ import annotations
 
 import logging
+from datetime import datetime
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 
 from classifier_service.auth import User, require_gateway_auth, require_role
+from classifier_service.auth.acceso import OVERSIGHT_ROLES, assert_docente_de_comision
+from classifier_service.config import settings
 from classifier_service.db import tenant_session
+from classifier_service.models import Classification
 from classifier_service.services.review import (
     ReviewConflictError,
     ReviewTargetNotFoundError,
@@ -89,6 +94,8 @@ class ReviewQueueItemOut(BaseModel):
     appropriation: str
     needs_review_reason: str | None
     estado_juez: str | None
+    # HU-068: la cola muestra la fecha de cada episodio.
+    classified_at: datetime | None = None
 
 
 class ReviewQueueOut(BaseModel):
@@ -101,9 +108,43 @@ async def get_review_queue(
     comision_id: UUID | None = Query(default=None),
     user: User = Depends(require_role(*REVIEW_ROLES)),
 ) -> ReviewQueueOut:
-    """Episodios con `needs_review=true` vigente y sin revisión posterior."""
+    """Episodios con `needs_review=true` vigente y sin revisión posterior.
+
+    HU-017: solo los de comisiones donde el usuario es docente asignado
+    (oversight ve todo). Pedir una comisión ajena devuelve la cola vacía.
+    """
+    filtrar = not user.roles & OVERSIGHT_ROLES and settings.enforce_comision_access
+    if filtrar and not settings.academic_db_url:
+        # Falla cerrado aunque la cola esté vacía: sin base académica no se
+        # puede saber qué comisiones son del usuario.
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="No se puede verificar el acceso: falta ACADEMIC_DB_URL en el classifier-service.",
+        )
     async with tenant_session(user.tenant_id) as session:
         items = await list_review_queue(session, comision_id=comision_id)
+        # HU-068: la fecha de cada fila. Se lee aparte, por id de la
+        # clasificación, porque `services/review.py` está congelado por la
+        # aceptación de HU-007 (N03) y su `ReviewQueueItem` no la trae.
+        fechas: dict[int, datetime] = {}
+        if items:
+            filas = await session.execute(
+                select(Classification.id, Classification.classified_at).where(
+                    Classification.id.in_([i.classification_id for i in items])
+                )
+            )
+            fechas = {fila.id: fila.classified_at for fila in filas.all()}
+    if filtrar:
+        visibles: dict[UUID, bool] = {}
+        for c in {i.comision_id for i in items}:
+            try:
+                await assert_docente_de_comision(user, c)
+                visibles[c] = True
+            except HTTPException as exc:
+                if exc.status_code != status.HTTP_403_FORBIDDEN:
+                    raise
+                visibles[c] = False
+        items = [i for i in items if visibles[i.comision_id]]
     return ReviewQueueOut(
         n=len(items),
         items=[
@@ -114,6 +155,7 @@ async def get_review_queue(
                 appropriation=i.appropriation,
                 needs_review_reason=i.needs_review_reason,
                 estado_juez=i.estado_juez,
+                classified_at=fechas.get(i.classification_id),
             )
             for i in items
         ],
@@ -156,6 +198,23 @@ async def post_review(
         )
 
     async with tenant_session(user.tenant_id) as session:
+        # HU-017: la comisión sale de la clasificación vigente, y la membresía
+        # se chequea ANTES de tocar nada. Con Clerk toda cuenta trae `docente`:
+        # sin esto un alumno reemplazaba la etiqueta oficial de cualquiera.
+        vigente = (
+            await session.execute(
+                select(Classification).where(
+                    Classification.episode_id == episode_id,
+                    Classification.is_current.is_(True),
+                )
+            )
+        ).scalar_one_or_none()
+        if vigente is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Sin clasificación vigente para el episodio {episode_id}",
+            )
+        await assert_docente_de_comision(user, vigente.comision_id)
         try:
             result = await submit_review(
                 session,

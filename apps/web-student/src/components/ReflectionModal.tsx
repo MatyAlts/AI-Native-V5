@@ -52,12 +52,20 @@ interface ReflectionModalProps {
  *
  * El 409 de este endpoint significa "el episodio todavia no figura cerrado", y
  * eso se resuelve solo cuando el `partition_worker` drena el evento de cierre.
- * Tres intentos cubren ~5s de retraso del worker, que es holgado para el caso
- * normal; si tarda mas que eso hay algo roto de verdad y el alumno tiene que
+ *
+ * HU-065: al principio eran tres esperas (~5 s) y no alcanzaba. En la corrida
+ * 02 de testing (30/11/2026) los alumnos vieron el error de "todavia estamos
+ * cerrando" entre 1 y 3 veces antes de poder enviar: en produccion el worker
+ * tarda bastante mas que 5 s. Ahora arranca rapido (el caso normal sigue
+ * resolviendose en el primer o segundo reintento) y despues espera de a 5 s
+ * hasta cubrir ~45 s en total. El techo existe a proposito: si a los 45 s el
+ * cierre sigue sin figurar, hay algo roto de verdad y el alumno tiene que
  * enterarse, no quedarse mirando un boton que gira.
  *
- * Exportada para que el test no tenga que esperar 5 segundos de reloj real. */
-export const ESPERAS_409_MS = [600, 1500, 3000] as const
+ * Exportada para que el test no tenga que esperar de reloj real. */
+export const ESPERAS_409_MS = [
+  600, 1500, 3000, 5000, 5000, 5000, 5000, 5000, 5000, 5000, 5000,
+] as const
 
 export function ReflectionModal({ isOpen, episodeId, onClose }: ReflectionModalProps) {
   const [queAprendiste, setQueAprendiste] = useState("")
@@ -93,6 +101,10 @@ export function ReflectionModal({ isOpen, episodeId, onClose }: ReflectionModalP
   /** Mostrado mientras se reintenta por un 409: el alumno tiene que saber que
       la demora es del sistema terminando de cerrar, no de su conexion. */
   const [esperandoCierre, setEsperandoCierre] = useState(false)
+  /** HU-065: aviso de "vas a perder lo que escribiste". Se muestra DENTRO del
+      modal (no `window.confirm` ni un segundo Modal, que romperia el foco)
+      cuando el alumno intenta cerrar con algo escrito. */
+  const [avisoSalida, setAvisoSalida] = useState(false)
 
   useEffect(() => {
     if (isOpen) {
@@ -103,6 +115,7 @@ export function ReflectionModal({ isOpen, episodeId, onClose }: ReflectionModalP
       setQueDistinto("")
       setError(null)
       setSubmitting(false)
+      setAvisoSalida(false)
     } else {
       openedAtRef.current = null
       idempotencyKeyRef.current = null
@@ -178,8 +191,20 @@ export function ReflectionModal({ isOpen, episodeId, onClose }: ReflectionModalP
     }
   }
 
+  /** Cierre sin enviar: la X y Escape del `Modal`, el click en el fondo y el
+   * boton "No quiero reflexionar ahora" pasan todos por aca.
+   *
+   * HU-065: con algo escrito no cierra de una — cerrar descarta el texto sin
+   * vuelta atras, y en la corrida 02 hubo alumnos que lo perdieron con la X.
+   * Muestra el aviso y espera que el alumno elija. Sin nada escrito (o solo
+   * espacios) cierra directo, como siempre. */
   function handleSkip() {
     if (enviandoRef.current) return
+    const hayTexto = [queAprendiste, dificultad, queDistinto].some((t) => t.trim() !== "")
+    if (hayTexto) {
+      setAvisoSalida(true)
+      return
+    }
     onClose(false)
   }
 
@@ -222,7 +247,7 @@ export function ReflectionModal({ isOpen, episodeId, onClose }: ReflectionModalP
         />
 
         {/* Mientras se reintenta por un 409. Sin esto el alumno ve el boton
-            girando hasta cinco segundos sin saber por que, y el silencio se
+            girando hasta casi un minuto sin saber por que, y el silencio se
             lee como "se colgo". */}
         {esperandoCierre && !error && (
           // `<output>` y no un `div` con role: trae `role="status"` implicito y
@@ -244,6 +269,32 @@ export function ReflectionModal({ isOpen, episodeId, onClose }: ReflectionModalP
             data-testid="reflexion-error"
           >
             {error}
+          </div>
+        )}
+
+        {avisoSalida && (
+          <div
+            role="alert"
+            className="bg-warning-soft text-ink px-3 py-3 text-sm rounded space-y-2"
+            data-testid="reflexion-aviso-salida"
+          >
+            <p>Vas a perder lo que escribiste. ¿Querés salir igual?</p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setAvisoSalida(false)}
+                className="px-3 py-1.5 text-sm bg-accent-brand hover:bg-accent-brand-deep text-white rounded"
+              >
+                Seguir escribiendo
+              </button>
+              <button
+                type="button"
+                onClick={() => onClose(false)}
+                className="px-3 py-1.5 text-sm border border-border rounded hover:bg-surface-alt"
+              >
+                Salir sin guardar
+              </button>
+            </div>
           </div>
         )}
 
@@ -300,7 +351,7 @@ function ReflectionTextarea({ id, label, hint, value, onChange }: ReflectionText
         className="w-full px-3 py-2 text-sm border border-border bg-surface rounded resize-none focus:outline-none focus:ring-2 focus:ring-blue-500"
       />
       <p className={`text-xs mt-1 text-right ${overLimit ? "text-danger" : "text-muted"}`}>
-        {remaining} chars restantes
+        {remaining} caracteres restantes
       </p>
     </div>
   )

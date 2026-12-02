@@ -1,27 +1,48 @@
+/**
+ * «Cómo trabajó en este ejercicio» (HU-075, C05 y C05b).
+ *
+ * Arriba, UN solo bloque de veredicto (`veredicto-principal`, HU-068) con la
+ * escala Delegación pasiva · Superficial · Reflexiva y el caso del juez
+ * resaltado, o el caso que queda fuera de la escala (Autónomo, Sin poder
+ * evaluar con su motivo, Uso intensivo del tutor, Todavía sin veredicto del
+ * juez). La regla vive en `utils/veredicto.ts`, compartida con la corrección y
+ * con la vista del alumno.
+ *
+ * Después, las cuatro preguntas del juez en palabras simples con la cita del
+ * alumno, las señales de desánimo (HU-072, fuera del veredicto), las señales
+ * del comportamiento por reglas y en qué usó el tiempo.
+ *
+ * Lo técnico (nombres de las dimensiones del codebook, distribución N1-N4 con
+ * su versión del etiquetador, modelo y búsqueda por UUID) existe igual, detrás
+ * de «Ver el detalle técnico»: se arma recién al abrirlo. Un solo modo (C01):
+ * ya no se lee el interruptor Docente/Investigador.
+ */
 import { Button, Input, Label, PageContainer } from "@platform/ui"
 import { Link } from "@tanstack/react-router"
+import { ChevronDown, MessageCircle, Quote } from "lucide-react"
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts"
-import { useViewMode } from "../hooks/useViewMode"
 import {
-  type AppropriationLabel,
   type EpisodeClassification,
   type NLevel,
   type NLevelDistribution,
   type RegimenLLM,
-  type RegimenLLMValorDimension,
   getEpisodeClassification,
   getEpisodeNLevelDistribution,
 } from "../lib/api"
 import { useTutorialDeVista } from "../tour/useTutorialDeVista"
 import { nivelesTour } from "../tour/vistas"
-import { NLEVEL_DOCENTE, NLEVEL_INVESTIGADOR, explicarEstadoDocente } from "../utils/docenteLabels"
+import { NLEVEL_INVESTIGADOR } from "../utils/docenteLabels"
 import { helpContent } from "../utils/helpContent"
+import { type DimensionLeida, lecturaJuez } from "../utils/lecturaJuez"
+import { ESCALA, type Veredicto, sinCodigosInternos, veredictoDe } from "../utils/veredicto"
 
 interface Props {
   getToken: () => Promise<string | null>
   initialEpisodeId?: string
 }
+
+const LEVELS: NLevel[] = ["N1", "N2", "N3", "N4", "meta"]
 
 const LEVEL_TOKEN_VAR: Record<NLevel, string> = {
   N1: "--color-level-n1",
@@ -29,6 +50,15 @@ const LEVEL_TOKEN_VAR: Record<NLevel, string> = {
   N3: "--color-level-n3",
   N4: "--color-level-n4",
   meta: "--color-level-meta",
+}
+
+/** En qué usó el tiempo, en palabras del aula (sin «N1-N4»). */
+const TIEMPO_DOCENTE: Record<NLevel, string> = {
+  N1: "Leyendo la consigna",
+  N2: "Escribiendo código",
+  N3: "Probando",
+  N4: "Charlando con el tutor o validando por su cuenta",
+  meta: "Abriendo y cerrando",
 }
 
 function resolveLevelColors(): Record<NLevel, string> {
@@ -42,14 +72,13 @@ function resolveLevelColors(): Record<NLevel, string> {
   if (typeof window === "undefined") return fallback
   const root = window.getComputedStyle(document.documentElement)
   const out: Partial<Record<NLevel, string>> = {}
-  for (const lvl of Object.keys(LEVEL_TOKEN_VAR) as NLevel[]) {
+  for (const lvl of LEVELS) {
     const raw = root.getPropertyValue(LEVEL_TOKEN_VAR[lvl]).trim()
-    if (raw) {
-      out[lvl] =
-        raw.startsWith("oklch") || raw.startsWith("#") ? raw : `var(${LEVEL_TOKEN_VAR[lvl]})`
-    } else {
-      out[lvl] = fallback[lvl]
-    }
+    out[lvl] = raw
+      ? raw.startsWith("oklch") || raw.startsWith("#")
+        ? raw
+        : `var(${LEVEL_TOKEN_VAR[lvl]})`
+      : fallback[lvl]
   }
   return out as Record<NLevel, string>
 }
@@ -57,134 +86,14 @@ function resolveLevelColors(): Record<NLevel, string> {
 function formatSeconds(s: number): string {
   if (s < 60) return `${s.toFixed(1)}s`
   const m = Math.floor(s / 60)
-  const rest = s - m * 60
-  return `${m}m ${rest.toFixed(0)}s`
+  return `${m}m ${(s - m * 60).toFixed(0)}s`
 }
 
 function formatMinutes(s: number): string {
   if (s < 60) return `${Math.round(s)} seg`
   const m = Math.floor(s / 60)
   const rest = Math.round(s - m * 60)
-  if (rest === 0) return `${m} min`
-  return `${m} min ${rest} seg`
-}
-
-function dominantLevel(
-  dist: Record<NLevel, number>,
-  labels: Record<string, string>,
-): { level: NLevel; ratio: number; label: string } | null {
-  const total = Object.values(dist).reduce((a, b) => a + b, 0)
-  if (total === 0) return null
-  const levels: NLevel[] = ["N1", "N2", "N3", "N4", "meta"]
-  let max: NLevel = "N1"
-  for (const l of levels) {
-    if ((dist[l] ?? 0) > (dist[max] ?? 0)) max = l
-  }
-  return { level: max, ratio: (dist[max] ?? 0) / total, label: labels[max] ?? max }
-}
-
-function NLevelDistributionChart({
-  data,
-  colors,
-  isDocente,
-}: {
-  data: NLevelDistribution
-  colors: Record<NLevel, string>
-  isDocente: boolean
-}) {
-  const total = Object.values(data.distribution_seconds).reduce((a, b) => a + b, 0)
-  const levels: NLevel[] = ["N1", "N2", "N3", "N4", "meta"]
-  const levelLabels = isDocente ? NLEVEL_DOCENTE : NLEVEL_INVESTIGADOR
-
-  if (total === 0) {
-    return (
-      <div className="rounded-xl border border-dashed border-border p-8 text-center text-muted text-sm">
-        {isDocente
-          ? "Todavia no hay datos de esta sesion."
-          : "Sin datos de duracion. El episodio aun no tiene eventos persistidos o el modo dev del analytics-service no tiene CTR configurado."}
-      </div>
-    )
-  }
-
-  const pieData = levels
-    .map((lvl) => ({
-      name: lvl,
-      value: data.distribution_seconds[lvl] ?? 0,
-      color: colors[lvl],
-    }))
-    .filter((d) => d.value > 0)
-
-  const maxSecs = Math.max(...levels.map((l) => data.distribution_seconds[l] ?? 0), 1)
-
-  return (
-    <div className="flex flex-col gap-6 sm:flex-row sm:items-start">
-      <div className="w-full sm:w-52 shrink-0">
-        <ResponsiveContainer width="100%" height={200}>
-          <PieChart>
-            <Pie
-              data={pieData}
-              cx="50%"
-              cy="50%"
-              innerRadius={55}
-              outerRadius={85}
-              paddingAngle={2}
-              dataKey="value"
-            >
-              {pieData.map((entry) => (
-                <Cell key={entry.name} fill={entry.color} />
-              ))}
-            </Pie>
-            <Tooltip
-              formatter={(value) => [
-                isDocente ? formatMinutes(Number(value)) : formatSeconds(Number(value)),
-                "tiempo",
-              ]}
-              contentStyle={{ fontSize: "12px", borderRadius: "8px", border: "1px solid #EAEAEA" }}
-            />
-          </PieChart>
-        </ResponsiveContainer>
-      </div>
-
-      <div className="flex-1 space-y-3">
-        {levels.map((lvl) => {
-          const secs = data.distribution_seconds[lvl] ?? 0
-          const count = data.total_events_per_level[lvl] ?? 0
-          const ratio = data.distribution_ratio[lvl] ?? 0
-          const barWidth = (secs / maxSecs) * 100
-          return (
-            <div key={lvl}>
-              <div className="flex items-center justify-between mb-1">
-                <div className="flex items-center gap-2">
-                  <span
-                    aria-hidden="true"
-                    className="inline-block w-2.5 h-2.5 rounded-full shrink-0"
-                    style={{ backgroundColor: colors[lvl] }}
-                  />
-                  <span className="text-sm font-medium text-ink">{levelLabels[lvl] ?? lvl}</span>
-                </div>
-                <span className="text-xs text-muted font-mono">
-                  {(ratio * 100).toFixed(1)}%<span className="mx-1 text-border">·</span>
-                  {isDocente ? formatMinutes(secs) : formatSeconds(secs)}
-                  {!isDocente && (
-                    <>
-                      <span className="mx-1 text-border">·</span>
-                      {count} ev.
-                    </>
-                  )}
-                </span>
-              </div>
-              <div className="h-1.5 bg-border rounded-full overflow-hidden">
-                <div
-                  className="h-full rounded-full transition-all"
-                  style={{ width: `${barWidth}%`, backgroundColor: colors[lvl] }}
-                />
-              </div>
-            </div>
-          )
-        })}
-      </div>
-    </div>
-  )
+  return rest === 0 ? `${m} min` : `${m} min ${rest} seg`
 }
 
 export function EpisodeNLevelView({ getToken, initialEpisodeId }: Props) {
@@ -193,9 +102,8 @@ export function EpisodeNLevelView({ getToken, initialEpisodeId }: Props) {
   const [classification, setClassification] = useState<EpisodeClassification | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [verTecnico, setVerTecnico] = useState(false)
   const colors = useMemo(resolveLevelColors, [])
-  const [viewMode] = useViewMode()
-  const isDocente = viewMode === "docente"
 
   const loadEpisode = useCallback(
     (episodeId: string) => {
@@ -228,67 +136,78 @@ export function EpisodeNLevelView({ getToken, initialEpisodeId }: Props) {
     loadEpisode(initialEpisodeId)
   }, [initialEpisodeId, loadEpisode])
 
-  const dom = data
-    ? dominantLevel(data.distribution_seconds, isDocente ? NLEVEL_DOCENTE : NLEVEL_INVESTIGADOR)
-    : null
-
-  // Tutorial de la vista (capa 2). Espera a que haya una sesion cargada: sin datos
-  // esta pantalla es un formulario de busqueda y no hay nada que explicar todavia.
+  // Tutorial de la vista (capa 2): espera a que haya un ejercicio cargado.
   useTutorialDeVista(nivelesTour, data !== null)
+
+  // Eventos de trabajo (N1-N4, sin abrir/cerrar). En 0 no hay nada que evaluar.
+  const eventosDeTrabajo = data
+    ? (["N1", "N2", "N3", "N4"] as const).reduce(
+        (acc, lvl) => acc + (data.total_events_per_level[lvl] ?? 0),
+        0,
+      )
+    : null
+  const veredicto = veredictoDe(classification, eventosDeTrabajo === 0)
+  const desanimo = data?.desanimo ?? []
+
+  const buscador = (
+    <div className="rounded-2xl border border-border bg-surface px-6 py-5">
+      <Label htmlFor="episode-id-input">UUID del episodio</Label>
+      <div className="mt-2 flex gap-2">
+        <Input
+          id="episode-id-input"
+          value={episodeIdInput}
+          onChange={(e) => setEpisodeIdInput(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") handleSearch()
+          }}
+          placeholder="ej. 12345678-1234-1234-1234-123456789012"
+          className="flex-1 font-mono text-sm"
+        />
+        <Button onClick={handleSearch} disabled={loading || !episodeIdInput.trim()}>
+          {loading ? "Cargando..." : "Analizar"}
+        </Button>
+      </div>
+      <p className="mt-2 text-xs text-muted">
+        Para auditoría: el UUID sale de la lista de ejercicios del alumno.
+      </p>
+    </div>
+  )
 
   return (
     <PageContainer
-      title={isDocente ? "Que hizo el alumno en esta sesion" : "Distribucion N1-N4 por episodio"}
-      description={
-        isDocente
-          ? "Mirá en que actividades paso mas tiempo el alumno durante el trabajo practico."
-          : "Drill-down del tiempo invertido por el estudiante en cada nivel analitico de un episodio (componente C3.2 de la tesis, ADR-020)"
-      }
+      title="Cómo trabajó en este ejercicio"
+      description="Lo que hizo el alumno en este ejercicio y cómo lo evaluó el juez de IA."
       helpContent={helpContent.episodeNLevel}
     >
       <div className="space-y-6">
         {!initialEpisodeId && !data && !loading && (
-          <div className="rounded-xl border border-dashed border-border bg-white p-6 text-sm text-muted space-y-2">
-            <p className="font-semibold text-ink">
-              {isDocente
-                ? "No hay ninguna sesion seleccionada."
-                : "Llegaste aca sin episodio seleccionado."}
-            </p>
-            <p>
-              {isDocente ? (
-                <>
-                  Volve a la{" "}
-                  <Link
-                    to="/student-longitudinal"
-                    className="text-[var(--color-accent-brand)] underline"
-                  >
-                    vista del alumno
-                  </Link>{" "}
-                  y elegi un trabajo para ver que hizo.
-                </>
-              ) : (
-                <>
-                  Volve a la lista del estudiante (
-                  <Link
-                    to="/student-longitudinal"
-                    className="text-[var(--color-accent-brand)] underline"
-                  >
-                    evolucion del estudiante
-                  </Link>
-                  ) y elegi un episodio para ver su distribucion N1-N4.
-                </>
-              )}
-            </p>
-            {!isDocente && (
-              <p className="text-xs text-muted pt-2 border-t border-border mt-3">
-                Tambien podes pegar un UUID a mano (auditoria) en el formulario de abajo.
+          <>
+            <div className="rounded-2xl border border-dashed border-border bg-surface p-6 text-sm text-muted space-y-2">
+              <p className="font-semibold text-ink">No hay ningún ejercicio elegido.</p>
+              <p>
+                Volvé a{" "}
+                <Link
+                  to="/student-longitudinal"
+                  className="text-[var(--color-accent-brand)] underline"
+                >
+                  cómo va el alumno
+                </Link>{" "}
+                y elegí un ejercicio para ver cómo trabajó.
               </p>
-            )}
+            </div>
+            {buscador}
+          </>
+        )}
+
+        {loading && (
+          <div className="space-y-4 animate-fade-in" aria-hidden="true">
+            <div className="skeleton h-40 rounded-2xl" />
+            <div className="skeleton h-56 rounded-2xl" />
           </div>
         )}
 
         {error && (
-          <div className="rounded-xl border border-danger/30 bg-danger-soft p-4 text-sm text-danger">
+          <div className="rounded-2xl border border-danger/30 bg-danger-soft p-4 text-sm text-danger">
             <div className="font-semibold">Error consultando el episodio</div>
             <div className="mt-1 font-mono text-xs">{error}</div>
           </div>
@@ -296,418 +215,547 @@ export function EpisodeNLevelView({ getToken, initialEpisodeId }: Props) {
 
         {data && (
           <>
-            {isDocente && (
-              <div className="space-y-6" data-tour="niveles:lectura">
-                {dom && <DocenteInterpretation dominant={dom} />}
-                <DocenteAppropriationVerdict classification={classification} distribution={data} />
-              </div>
-            )}
-            {classification?.regimen_llm && <DocenteJuezLLM regimen={classification.regimen_llm} />}
-            <div
-              className="rounded-xl border border-border bg-white overflow-hidden"
-              data-tour="niveles:distribucion"
-            >
-              <div className="flex items-start justify-between gap-4 border-b border-border px-6 py-4">
-                <div data-tour="niveles:episodio">
-                  <div className="text-xs uppercase tracking-wider text-muted mb-1">
-                    {isDocente ? "Sesion" : "Episodio"}
-                  </div>
-                  <div className="font-mono text-sm text-ink break-all">
-                    {isDocente ? data.episode_id.slice(0, 8) : data.episode_id}
-                  </div>
-                  <Link
-                    to="/episode-timeline"
-                    search={{ episodeId: data.episode_id }}
-                    className="inline-block mt-2 text-xs text-[var(--color-accent-brand)] hover:underline"
-                    data-testid="link-to-timeline"
-                  >
-                    Ver timeline detallado de eventos →
-                  </Link>
-                </div>
-                {!isDocente && (
-                  <div className="text-right text-xs text-muted shrink-0">
-                    <div>labeler v{data.labeler_version}</div>
+            <div className="space-y-6" data-tour="niveles:lectura">
+              <BloqueVeredicto veredicto={veredicto} />
+              {classification?.regimen_llm && (
+                <PreguntasDelJuez regimen={classification.regimen_llm} />
+              )}
+              <SenalesDesanimo citas={desanimo} />
+              {classification && veredicto.caso !== "pendiente" && (
+                <SenalesComportamiento
+                  classification={classification}
+                  conDesanimo={desanimo.length > 0}
+                />
+              )}
+            </div>
+
+            <EnQueUsoElTiempo data={data} colors={colors} />
+
+            <div className="flex flex-wrap items-center gap-3" data-tour="niveles:episodio">
+              <Link
+                to="/episode-timeline"
+                search={{ episodeId: data.episode_id }}
+                className="press-shrink inline-flex items-center gap-2 rounded-full border border-border bg-surface px-4 py-2 text-sm font-medium text-ink hover:border-accent-brand/40 hover:bg-accent-brand-soft transition-colors"
+                data-testid="link-to-timeline"
+              >
+                <MessageCircle className="h-4 w-4" aria-hidden="true" />
+                Ver la charla y los intentos, paso a paso
+              </Link>
+              <button
+                type="button"
+                onClick={() => setVerTecnico((v) => !v)}
+                aria-expanded={verTecnico}
+                className="press-shrink inline-flex items-center gap-1.5 rounded-full px-3 py-2 text-xs font-medium text-muted hover:text-ink hover:bg-surface-alt transition-colors"
+              >
+                {verTecnico ? "Ocultar el detalle técnico" : "Ver el detalle técnico"}
+                <ChevronDown
+                  aria-hidden="true"
+                  className={`h-3.5 w-3.5 transition-transform ${verTecnico ? "rotate-180" : ""}`}
+                />
+              </button>
+            </div>
+
+            {verTecnico && (
+              <section
+                aria-label="Detalle técnico"
+                data-testid="detalle-tecnico"
+                className="space-y-4 rounded-2xl border border-border bg-canvas p-4"
+              >
+                {classification?.regimen_llm && (
+                  <JuezTecnico regimen={classification.regimen_llm} />
+                )}
+                <div
+                  className="rounded-xl border border-border bg-surface overflow-hidden"
+                  data-tour="niveles:distribucion"
+                >
+                  <div className="flex items-start justify-between gap-4 border-b border-border px-5 py-3">
                     <div>
-                      {Object.values(data.total_events_per_level).reduce((a, b) => a + b, 0)}{" "}
-                      eventos
+                      <div className="text-xs uppercase tracking-wider text-muted mb-1">
+                        Episodio
+                      </div>
+                      <div className="font-mono text-xs text-ink break-all">{data.episode_id}</div>
+                    </div>
+                    <div className="text-right text-xs text-muted shrink-0">
+                      <div>labeler v{data.labeler_version}</div>
+                      <div>
+                        {Object.values(data.total_events_per_level).reduce((a, b) => a + b, 0)}{" "}
+                        eventos
+                      </div>
                     </div>
                   </div>
-                )}
-              </div>
-              <div className="px-6 py-5">
-                <NLevelDistributionChart data={data} colors={colors} isDocente={isDocente} />
-              </div>
-            </div>
+                  <div className="px-5 py-4">
+                    <DistribucionNiveles data={data} colors={colors} />
+                  </div>
+                </div>
+                {buscador}
+              </section>
+            )}
           </>
-        )}
-
-        {!isDocente && (
-          <details
-            className="rounded-xl border border-border bg-white"
-            open={!initialEpisodeId && !data}
-          >
-            <summary className="cursor-pointer px-6 py-3 text-sm font-medium text-ink hover:bg-canvas transition-colors">
-              Buscar otro episodio por UUID
-            </summary>
-            <div className="px-6 pb-5 pt-2">
-              <Label htmlFor="episode-id-input">UUID del episodio</Label>
-              <div className="mt-2 flex gap-2">
-                <Input
-                  id="episode-id-input"
-                  value={episodeIdInput}
-                  onChange={(e) => setEpisodeIdInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") handleSearch()
-                  }}
-                  placeholder="ej. 12345678-1234-1234-1234-123456789012"
-                  className="flex-1 font-mono text-sm"
-                />
-                <Button onClick={handleSearch} disabled={loading || !episodeIdInput.trim()}>
-                  {loading ? "Cargando..." : "Analizar"}
-                </Button>
-              </div>
-              <p className="mt-2 text-xs text-muted">
-                El UUID se obtiene desde la lista de episodios del estudiante o del CTR.
-              </p>
-            </div>
-          </details>
         )}
       </div>
     </PageContainer>
   )
 }
 
-const REGIMEN_JUEZ_DISPLAY: Record<"REFLEXIVA" | "SUPERFICIAL", { label: string; dot: string }> = {
-  REFLEXIVA: { label: "Reflexiva", dot: "bg-success" },
-  SUPERFICIAL: { label: "Superficial", dot: "bg-warning" },
-}
+// ── Veredicto ───────────────────────────────────────────────────────────
 
-const JUEZ_REVISION_MSG: Record<string, string> = {
-  inconsistente:
-    "La lectura del modelo no fue consistente con la regla; el episodio va a revision humana.",
-  baja_confianza: "El modelo no tuvo confianza suficiente; el episodio va a revision humana.",
-  error_parseo: "El modelo no devolvio una lectura valida para este episodio.",
-  abstencion_traza_insuficiente:
-    "La regla no pudo decidir con la traza disponible (una dimension no evaluable); el episodio va a revision humana.",
-}
+function BloqueVeredicto({ veredicto }: { veredicto: Veredicto }) {
+  const enEscala = veredicto.punto !== null
+  return (
+    <section
+      data-testid="veredicto-principal"
+      aria-label="Veredicto"
+      className="relative overflow-hidden rounded-2xl border border-border bg-surface p-6 shadow-[0_2px_8px_-2px_rgba(0,0,0,0.05)] animate-fade-in-up"
+    >
+      <div
+        aria-hidden="true"
+        className="absolute left-0 top-0 bottom-0 w-1"
+        style={{ backgroundColor: veredicto.color }}
+      />
+      <div className="text-[11px] uppercase tracking-[0.12em] font-semibold text-muted">
+        {veredicto.caso === "pendiente" ? "Juez de IA" : "Veredicto del juez IA"}
+      </div>
 
-// D3 del design.md: las cuatro dimensiones son trivaluadas. `presente` puede
-// llegar como booleano (clasificaciones persistidas antes de esta change) o
-// como el string nuevo — el frontend lee las dos formas sin distinguirlas
-// para el docente, que solo necesita ver el valor final.
-function estadoDimension(valor: RegimenLLMValorDimension): "presente" | "ausente" | "no_evaluable" {
-  if (typeof valor === "boolean") return valor ? "presente" : "ausente"
-  return valor
-}
+      {!enEscala && (
+        <div className="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <span className="inline-flex items-center gap-2 text-xl font-semibold text-ink">
+            <span
+              aria-hidden="true"
+              className="inline-block h-2.5 w-2.5 rounded-full"
+              style={{ backgroundColor: veredicto.color }}
+            />
+            {veredicto.nombre}
+          </span>
+          {veredicto.motivo && <span className="text-sm text-muted">· {veredicto.motivo}</span>}
+        </div>
+      )}
 
-// Vocabulario generico para V/E/J.
-const DIM_LABEL: Record<"presente" | "ausente" | "no_evaluable", string> = {
-  presente: "presente",
-  ausente: "ausente",
-  no_evaluable: "no evaluable",
-}
+      <ul
+        aria-label="Escala de cómo trabajó"
+        className="mt-4 grid grid-cols-3 gap-2"
+        data-testid="escala-apropiacion"
+      >
+        {ESCALA.map((p) => {
+          const activo = veredicto.punto === p.punto
+          const color = ["pasiva", "superficial", "reflexiva"][p.punto] as
+            | "pasiva"
+            | "superficial"
+            | "reflexiva"
+          return (
+            <li
+              key={p.punto}
+              aria-current={activo ? "true" : undefined}
+              className={`rounded-xl border px-3 py-2.5 transition-all ${
+                activo
+                  ? "border-transparent shadow-sm ring-2"
+                  : enEscala
+                    ? "border-border-soft bg-canvas opacity-60"
+                    : "border-dashed border-border-soft bg-canvas opacity-50"
+              }`}
+              style={
+                activo
+                  ? ({
+                      backgroundColor: `color-mix(in oklch, ${colorDe(color)} 14%, white)`,
+                      "--tw-ring-color": colorDe(color),
+                    } as React.CSSProperties)
+                  : undefined
+              }
+            >
+              <span className="flex items-center gap-1.5">
+                <span
+                  aria-hidden="true"
+                  className="inline-block h-2 w-2 shrink-0 rounded-full"
+                  style={{ backgroundColor: colorDe(color) }}
+                />
+                <span className="text-sm font-semibold text-ink">{p.nombre}</span>
+              </span>
+              <span className="mt-0.5 block text-[11px] leading-snug text-muted">{p.ayuda}</span>
+            </li>
+          )
+        })}
+      </ul>
 
-// Autonomia conserva su vocabulario propio (interlocutor/oraculo) para las
-// dos ramas que ya se auditaban; "no evaluable" es el tercer valor nuevo — no
-// inventa color, mismo tratamiento neutro que "ausente" (4.3 del design.md).
-const AUTONOMIA_LABEL: Record<"presente" | "ausente" | "no_evaluable", string> = {
-  presente: "interlocutor",
-  ausente: "oraculo",
-  no_evaluable: "no evaluable",
-}
-
-// Veredicto del juez LLM del eje fino. Es la clasificacion OFICIAL del episodio
-// (ya no es modo sombra): gobierna la etiqueta de apropiacion. Cita la evidencia
-// textual del alumno por cada una de las 4 dimensiones de la rubrica.
-function DocenteJuezLLM({ regimen }: { regimen: RegimenLLM }) {
-  const kicker = (
-    <div className="text-xs uppercase tracking-wider text-muted">
-      Veredicto del juez IA <span className="font-normal normal-case">· clasificacion oficial</span>
-    </div>
+      <p className="mt-4 text-sm leading-relaxed text-ink">{veredicto.frase}</p>
+    </section>
   )
+}
 
-  if (regimen.estado !== "ok" || regimen.regimen === null || regimen.raw === null) {
-    return (
-      <div className="rounded-xl border border-dashed border-border bg-canvas px-6 py-4">
-        {kicker}
-        <p className="text-sm text-muted mt-1.5">
-          {JUEZ_REVISION_MSG[regimen.estado] ?? "Sin lectura disponible."}
+function colorDe(caso: "pasiva" | "superficial" | "reflexiva"): string {
+  return {
+    pasiva: "var(--color-appropriation-delegacion)",
+    superficial: "var(--color-appropriation-superficial)",
+    reflexiva: "var(--color-appropriation-reflexiva)",
+  }[caso]
+}
+
+// ── Las cuatro preguntas del juez ───────────────────────────────────────
+
+const PREGUNTA: Record<DimensionLeida["nombre"], string> = {
+  Verbalizacion: "¿Explicó lo que hacía?",
+  Verificacion: "¿Probó si funcionaba?",
+  Justificacion: "¿Justificó por qué lo hizo así?",
+  Autonomia: "¿Cómo usó al tutor?",
+}
+
+function respuestaSimple(d: DimensionLeida): { texto: string; tono: "si" | "no" | "nose" } {
+  if (d.nombre === "Autonomia") {
+    if (d.valor === "interlocutor")
+      return { texto: "Como compañero: le preguntó para pensar", tono: "si" }
+    if (d.valor === "oraculo") return { texto: "Le pidió las respuestas", tono: "no" }
+    if (d.valor === "transferencia") return { texto: "Le pidió que lo haga por él", tono: "no" }
+    return { texto: "No se pudo saber", tono: "nose" }
+  }
+  if (d.valor === "presente") return { texto: "Sí", tono: "si" }
+  if (d.valor === "ausente") return { texto: "No", tono: "no" }
+  return { texto: "No se pudo saber", tono: "nose" }
+}
+
+const TONO: Record<"si" | "no" | "nose", string> = {
+  si: "bg-success-soft text-success",
+  no: "bg-warning-soft text-warning",
+  nose: "bg-surface-alt text-muted",
+}
+
+function PreguntasDelJuez({ regimen }: { regimen: RegimenLLM }) {
+  const lectura = lecturaJuez(regimen)
+  if (lectura === null) return null
+  return (
+    <section
+      aria-label="Las cuatro preguntas del juez"
+      className="rounded-2xl border border-border bg-surface p-6"
+    >
+      <h2 className="text-sm font-semibold text-ink">El juez leyó la charla y respondió:</h2>
+      <ul className="mt-4 grid gap-3 sm:grid-cols-2">
+        {lectura.dims.map((d) => {
+          const r = respuestaSimple(d)
+          return (
+            <li key={d.nombre} className="rounded-xl border border-border-soft bg-canvas p-4">
+              <div className="flex items-start justify-between gap-3">
+                <span className="text-sm font-medium text-ink">{PREGUNTA[d.nombre]}</span>
+                <span
+                  className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-semibold ${TONO[r.tono]}`}
+                >
+                  {r.texto}
+                </span>
+              </div>
+              {d.ev && (
+                <p className="mt-2 flex gap-1.5 text-sm italic text-body">
+                  <Quote aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted" />
+                  <span>
+                    «{d.ev}»
+                    {d.localizador && (
+                      <span className="not-italic text-xs text-muted"> · {d.localizador}</span>
+                    )}
+                  </span>
+                </p>
+              )}
+            </li>
+          )
+        })}
+      </ul>
+      {lectura.justificacionGlobal && (
+        <p className="mt-4 border-t border-border-soft pt-3 text-sm text-ink">
+          <span className="text-muted">En resumen: </span>
+          {sinCodigosInternos(lectura.justificacionGlobal)}
         </p>
-      </div>
-    )
-  }
+      )}
+    </section>
+  )
+}
 
-  const raw = regimen.raw
-  const disp = REGIMEN_JUEZ_DISPLAY[regimen.regimen]
-  const conf = regimen.confianza !== null ? Math.round(regimen.confianza * 100) : null
-  const vVerbalizacion = estadoDimension(raw.verbalizacion.presente)
-  const vVerificacion = estadoDimension(raw.verificacion.presente)
-  const vJustificacion = estadoDimension(raw.justificacion.presente)
-  const vAutonomia = estadoDimension(raw.autonomia.presente)
-  const dims = [
-    {
-      nombre: "Verbalizacion",
-      on: vVerbalizacion === "presente",
-      estado: DIM_LABEL[vVerbalizacion],
-      ev: raw.verbalizacion.evidencia,
-    },
-    {
-      nombre: "Verificacion",
-      on: vVerificacion === "presente",
-      estado: DIM_LABEL[vVerificacion],
-      ev: raw.verificacion.evidencia,
-    },
-    {
-      nombre: "Justificacion",
-      on: vJustificacion === "presente",
-      estado: DIM_LABEL[vJustificacion],
-      ev: raw.justificacion.evidencia,
-    },
-    {
-      nombre: "Autonomia",
-      on: vAutonomia === "presente",
-      estado: AUTONOMIA_LABEL[vAutonomia],
-      ev: raw.autonomia.evidencia,
-    },
-  ]
+// ── Señales ─────────────────────────────────────────────────────────────
 
+// HU-072 (A3): lo que el alumno escribió sobre abandonar o rendirse, tal cual.
+// Va FUERA del veredicto: es una señal para acompañarlo, no un diagnóstico. Las
+// citas las calcula el backend (`platform_ops.senales_de_desanimo`).
+function SenalesDesanimo({ citas }: { citas: string[] }) {
+  if (citas.length === 0) return null
   return (
-    <div className="rounded-xl border border-border bg-canvas px-6 py-5">
-      {kicker}
-      <div className="flex items-baseline gap-3 mt-3 mb-4">
-        <span className={`inline-block w-2 h-2 rounded-full ${disp.dot}`} aria-hidden />
-        <span className="text-lg font-semibold text-ink">{disp.label}</span>
-        {conf !== null && <span className="text-sm text-muted">confianza {conf}%</span>}
-      </div>
-
-      <dl className="space-y-2.5">
-        {dims.map((d) => (
-          <div
-            key={d.nombre}
-            className="grid grid-cols-[7.5rem_5.5rem_1fr] gap-x-3 items-baseline text-sm"
+    <section
+      data-testid="senales-desanimo"
+      aria-label="Señales de desánimo"
+      className="rounded-2xl border border-warning/40 bg-warning-soft/60 p-6"
+    >
+      <span className="text-[11px] uppercase tracking-[0.12em] font-semibold text-warning">
+        Señales de desánimo
+      </span>
+      <p className="mt-1 mb-3 text-xs text-muted">
+        El alumno escribió esto durante el ejercicio. Es una señal para acompañarlo, no un
+        diagnóstico ni parte de la evaluación.
+      </p>
+      <ul className="space-y-2">
+        {citas.map((cita, i) => (
+          <li
+            // biome-ignore lint/suspicious/noArrayIndexKey: citas pueden repetirse; el orden es estable
+            key={i}
+            className="border-l-2 border-warning pl-3 text-sm italic text-ink"
           >
-            <dt className="text-ink">{d.nombre}</dt>
-            <dd className={d.on ? "text-ink" : "text-muted"}>{d.estado}</dd>
-            <dd className="text-muted italic">{d.ev ? `“${d.ev}”` : ""}</dd>
-          </div>
+            «{cita}»
+          </li>
         ))}
-      </dl>
-
-      <p className="text-sm text-ink mt-4 pt-3 border-t border-border">
-        {raw.justificacion_global}
+      </ul>
+      <p className="mt-3 text-xs text-ink">
+        <span className="font-semibold">Para acompañarlo: </span>
+        en la devolución, arrancá por lo que le salió bien y ofrecé verlo juntos.
       </p>
-      <p className="text-xs text-muted mt-2">
-        Esta es la clasificacion oficial del episodio. Modelo {regimen.model_used} ·{" "}
-        {regimen.prompt_version}.
-      </p>
-    </div>
+    </section>
   )
 }
 
-function DocenteInterpretation({
-  dominant,
-}: {
-  dominant: { level: NLevel; ratio: number; label: string }
-}) {
-  const pct = Math.round(dominant.ratio * 100)
-  const insights: Record<NLevel, string> = {
-    N1: "El alumno paso la mayor parte del tiempo leyendo el enunciado. Puede que le cueste entender la consigna o que sea un problema nuevo para el.",
-    N2: "El alumno dedico bastante tiempo a planificar y escribir codigo (todavia sin ejecutarlo). Buena senal de estrategia antes de validar.",
-    N3: "El alumno paso la mayor parte del tiempo ejecutando codigo y corriendo tests. Esta validando activamente su solucion.",
-    // N4 tiene DOS entradas desde v1.2.0: el dialogo con la IA (ADR-020) y los
-    // tests que pasan sin tutor reciente (apropiacion reflexiva, ADR-033/034).
-    // El texto no puede afirmar "uso el tutor" sin mirar cual de las dos fue:
-    // ya mostro "paso el tiempo usando el tutor IA" en un episodio donde el
-    // dialogo duro 3 segundos y el resto era una corrida de tests (06/08).
-    N4: "El alumno paso la mayor parte del tiempo dialogando con el tutor IA o validando su solucion por su cuenta (tests en verde sin consultar). Mira el timeline para distinguir cual de las dos: si predomina el dialogo, conviene revisar si esta entendiendo o solo copiando respuestas.",
-    meta: "La mayor parte del tiempo fue de inicio y cierre de sesion. Puede que la sesion haya sido muy corta.",
-  }
-
-  return (
-    <div className="rounded-xl border border-border bg-white px-6 py-4 text-sm text-ink">
-      <strong>{pct}% del tiempo</strong> lo paso <strong>{dominant.label.toLowerCase()}</strong>.{" "}
-      {insights[dominant.level]}
-    </div>
-  )
+// Perfil por reglas (subgrupo), en palabras. Describe la actividad; no decide
+// cómo trabajó (eso es el veredicto de arriba).
+const PERFIL_RESUMEN: Record<string, string> = {
+  autonomo_competente: "Trabajó por su cuenta y llegó a resolverlo, sin necesitar al tutor.",
+  autonomo_trabado:
+    "Insistió por su cuenta sin pedir ayuda, pero no logró destrabarse. Preguntarle al tutor le hubiera ahorrado vueltas.",
+  escribe_sin_validar: "Escribió código sin probarlo: casi no lo ejecutó para ver si andaba.",
+  desenganchado:
+    "Habló con el tutor pero trabajó poco sobre el código: hubo charla y casi nada de escritura propia.",
+  autonomo_desenganchado:
+    "Hubo poca actividad y sin usar al tutor: ni trabajo sostenido sobre el código ni preguntas.",
+  colaborador_reflexivo:
+    "Usó al tutor para pensar: preguntó, probó por su cuenta y siguió elaborando sobre lo que recibía.",
+  colaborador_funcional:
+    "Usó al tutor de forma práctica: pidió lo que necesitaba y avanzó, probando poco por su cuenta.",
+  dependiente_delegador:
+    "Se apoyó en el tutor para resolver, elaborando poco por su cuenta. Conviene charlarlo con el alumno.",
 }
 
-// B2b (6.4/6.5): `Partial` en vez de `Record` exhaustivo — `sin_clasificar`
-// (el arbol corrio y no pudo decidir un eje, 5to valor real de
-// `appropriation` desde 6.2) NO tiene entrada propia acá; usa el fallback
-// `APPROPRIATION_DISPLAY_FALLBACK` en el punto de uso, siguiendo el patron
-// de `docenteLabels.ts` (`dict[category] ?? category`). Antes este Record
-// era exhaustivo sobre las 4 claves viejas SIN fallback: indexar con un
-// valor no contemplado devolvia `undefined` y la linea siguiente
-// (`display.container`) rompia con TypeError — la vista a la que linkea la
-// cola de revision humana, asi que el docente que hacia click desde la cola
-// se comia el crash.
-const APPROPRIATION_DISPLAY: Partial<
-  Record<AppropriationLabel, { label: string; chip: string; container: string; headline: string }>
-> = {
-  delegacion_pasiva: {
-    label: "Delegacion pasiva",
-    chip: "bg-danger text-white",
-    container: "border-danger/30 bg-danger-soft",
-    headline:
-      "El alumno tendio a pedir y copiar del tutor sin reflexionar. Conviene revisarlo con el.",
-  },
-  apropiacion_superficial: {
-    label: "Apropiacion superficial",
-    chip: "bg-warning text-warning-soft",
-    container: "border-warning/30 bg-warning-soft",
-    headline:
-      "El alumno intento, pero el trabajo no termino de sostenerse en las tres dimensiones. Esta en zona media.",
-  },
-  apropiacion_reflexiva: {
-    label: "Apropiacion reflexiva",
-    chip: "bg-success text-white",
-    container: "border-success/30 bg-success-soft",
-    headline: "Trabajo sostenido y coherente: ritmo, verbalizaciones e iteraciones se acompanaron.",
-  },
-  // Eje ORTOGONAL (gris): trabajo autonomo sin tutor. No esta en el continuo
-  // superficial↔reflexiva — no se interpreta como "mejor" ni "peor".
-  autonomo: {
-    label: "Autonomo (sin tutor)",
-    chip: "bg-neutral text-white",
-    container: "border-border-strong/40 bg-surface-alt",
-    headline:
-      "El alumno trabajo por su cuenta, sin apoyarse en el tutor. Es un perfil propio, no un punto de la escala de apropiacion.",
-  },
-}
-
-// B2b (6.4/6.5): fallback para `sin_clasificar` (y cualquier valor futuro sin
-// entrada propia). "Sin clasificar" no es un estado de error: es informacion
-// sobre el episodio — mismo tratamiento visual neutro que "autonomo" (gris),
-// sin inventar un color nuevo.
-const APPROPRIATION_DISPLAY_FALLBACK = {
-  label: "Sin clasificar",
-  chip: "bg-neutral text-white",
-  container: "border-border-strong/40 bg-surface-alt",
-  headline:
-    "El arbol no pudo decidir un eje para este episodio. No es un error del alumno ni del sistema.",
-}
-
-function DocenteAppropriationVerdict({
+function SenalesComportamiento({
   classification,
-  distribution,
+  conDesanimo,
 }: {
-  classification: EpisodeClassification | null
-  distribution: NLevelDistribution | null
+  classification: EpisodeClassification
+  conDesanimo: boolean
 }) {
-  if (classification === null) {
-    return (
-      <div className="rounded-xl border border-dashed border-border bg-white px-6 py-4 text-sm text-muted">
-        Este episodio todavia no fue clasificado. Una vez cerrado, aparece aca el veredicto de
-        apropiacion.
-      </div>
-    )
-  }
-
-  // Eventos cognitivos = niveles N1-N4 (excluye `meta` = abrir/cerrar).
-  // Si es 0, el episodio esta vacio y no es evaluable.
-  const eventosCognitivos = distribution
-    ? (["N1", "N2", "N3", "N4"] as const).reduce(
-        (acc, lvl) => acc + (distribution.total_events_per_level[lvl] ?? 0),
-        0,
-      )
-    : null
-
-  // Fix 2026-06-10 #6: el texto del estado sale del subgrupo real del
-  // episodio (Autonomo competente ≠ texto generico de "apropiacion
-  // reflexiva"). Colores/severidad siguen mapeando al eje canonico.
-  const subgrupoKey = classification.subgrupo?.key ?? null
-  const explicacion = explicarEstadoDocente(classification, eventosCognitivos, subgrupoKey)
-  const display =
-    APPROPRIATION_DISPLAY[classification.appropriation] ?? APPROPRIATION_DISPLAY_FALLBACK
-
-  // Episodio sin actividad: chip neutro en vez del veredicto de apropiación
-  // (no tiene sentido decir "superficial" si el alumno no trabajó).
-  const containerCls = explicacion.sinActividad ? "border-border bg-surface-alt" : display.container
-  const chipCls = explicacion.sinActividad
-    ? "bg-surface border border-border text-muted"
-    : display.chip
-  const subgrupoChip =
-    subgrupoKey && subgrupoKey !== "indeterminado" ? classification.subgrupo?.label : null
-  // El EJE (grupo macro de apropiacion) es el chip principal con color; el
-  // SUBGRUPO va al lado como chip neutro. Antes se mostraba SOLO el subgrupo
-  // y el eje quedaba invisible — el docente no veia a que grupo pertenecia.
-  const ejeLabel = explicacion.sinActividad ? "Sin actividad evaluable" : display.label
-
+  const sub = classification.subgrupo
+  // HU-007: con sobreuso el subgrupo «Dependiente (sobreuso)» no se muestra:
+  // ya lo dice el veredicto como aviso de frecuencia.
+  const sobreuso = classification.pasiva_por_sobreuso === true
+  const visible = sub && sub.key !== "indeterminado" && !sobreuso
+  const resumen = visible ? PERFIL_RESUMEN[sub.key] : undefined
   return (
-    <div className={`rounded-xl border px-6 py-4 ${containerCls}`}>
-      <div className="flex flex-wrap items-center gap-3 mb-2">
-        <span className="text-xs uppercase tracking-wider text-muted">Estado del alumno</span>
-        <span
-          className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold ${chipCls}`}
-        >
-          {ejeLabel}
+    <section
+      aria-label="Señales del comportamiento"
+      className="rounded-2xl border border-border bg-surface p-6"
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-[11px] uppercase tracking-[0.12em] font-semibold text-muted">
+          Señales del comportamiento
         </span>
-        {!explicacion.sinActividad && subgrupoChip && (
-          <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-surface border border-border text-ink">
-            {subgrupoChip}
+        {visible && (
+          <span className="inline-flex items-center rounded-full border border-border bg-canvas px-2.5 py-0.5 text-xs font-medium text-ink">
+            {sub.label}
           </span>
         )}
       </div>
-      <p className="text-sm text-ink font-medium">{explicacion.resumen}</p>
-      {explicacion.acciones.length > 0 && (
-        <div className="mt-3">
-          <span className="text-xs font-semibold uppercase tracking-wider text-muted">
-            Para acompañarlo
-          </span>
-          <ul className="mt-1.5 space-y-1">
-            {explicacion.acciones.map((f) => (
-              <li key={f} className="flex gap-2 text-xs text-muted leading-relaxed">
-                <span
-                  aria-hidden="true"
-                  className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-muted"
-                />
-                <span>{f}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
+      <p className="mt-1 text-xs text-muted">
+        Lo que se ve por reglas (ritmo, preguntas, ejecuciones). Ayuda a acompañarlo; no reemplaza
+        al juez.
+      </p>
+      {resumen && <p className="mt-2 text-sm text-ink">{resumen}</p>}
+      {/* N02: con desánimo, la sugerencia del perfil («Va bien») no se muestra. */}
+      {visible && !conDesanimo && sub.accion_docente && (
+        <p className="mt-2 text-xs text-muted">
+          <span className="font-medium text-ink">Sugerencia: </span>
+          {sub.accion_docente}
+        </p>
       )}
-      {classification.subgrupo && !explicacion.sinActividad && (
-        <div className="mt-4 pt-3 border-t border-border/60">
-          <div className="flex flex-wrap items-center gap-2 mb-2">
-            <span className="text-xs font-semibold uppercase tracking-wider text-muted">
-              Perfil detallado
+    </section>
+  )
+}
+
+// ── Tiempo ──────────────────────────────────────────────────────────────
+
+function EnQueUsoElTiempo({
+  data,
+  colors,
+}: {
+  data: NLevelDistribution
+  colors: Record<NLevel, string>
+}) {
+  const total = Object.values(data.distribution_seconds).reduce((a, b) => a + b, 0)
+  if (total === 0) return null
+  const tramos = LEVELS.filter((l) => l !== "meta")
+    .map((l) => ({ l, s: data.distribution_seconds[l] ?? 0 }))
+    .filter((t) => t.s > 0)
+    .sort((a, b) => b.s - a.s)
+  return (
+    <section
+      aria-label="En qué usó el tiempo"
+      className="rounded-2xl border border-border bg-surface p-6"
+    >
+      <h2 className="text-sm font-semibold text-ink">En qué usó el tiempo</h2>
+      <div
+        aria-hidden="true"
+        className="mt-3 flex h-2.5 w-full overflow-hidden rounded-full bg-surface-alt"
+      >
+        {tramos.map((t) => (
+          <div
+            key={t.l}
+            style={{ width: `${(t.s / total) * 100}%`, backgroundColor: colors[t.l] }}
+          />
+        ))}
+      </div>
+      <ul className="mt-3 grid gap-1.5 sm:grid-cols-2">
+        {tramos.map((t) => (
+          <li key={t.l} className="flex items-center gap-2 text-sm text-ink">
+            <span
+              aria-hidden="true"
+              className="inline-block h-2 w-2 shrink-0 rounded-full"
+              style={{ backgroundColor: colors[t.l] }}
+            />
+            <span className="flex-1">{TIEMPO_DOCENTE[t.l]}</span>
+            <span className="font-mono text-xs text-muted tabular-nums">
+              {Math.round((t.s / total) * 100)}% · {formatMinutes(t.s)}
             </span>
-            <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium bg-surface border border-border text-ink">
-              {classification.subgrupo.label}
-            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+// ── Detalle técnico (se arma solo al abrirlo) ──────────────────────────
+
+const NOMBRE_TECNICO: Record<DimensionLeida["nombre"], string> = {
+  Verbalizacion: "Verbalización",
+  Verificacion: "Verificación",
+  Justificacion: "Justificación",
+  Autonomia: "Autonomía",
+}
+
+const JUEZ_SIN_LECTURA: Record<string, string> = {
+  inconsistente: "La lectura del modelo no fue consistente con la regla; va a revisión humana.",
+  baja_confianza: "El modelo no tuvo confianza suficiente; va a revisión humana.",
+  error_parseo: "El modelo no devolvió una lectura válida para este episodio.",
+  abstencion_traza_insuficiente:
+    "La regla no pudo decidir con la traza disponible (una dimensión no evaluable); va a revisión humana.",
+  derivado_evidencia_insuficiente:
+    "El modelo afirmó algo sobre el alumno sin citar lo que el alumno escribió; va a revisión humana.",
+  salida_invalida:
+    "El modelo citó algo que el alumno no escribió o un mensaje que no existe; va a revisión humana.",
+  proveedor_no_disponible:
+    "No había un modelo de IA real conectado cuando se clasificó este episodio; hay que volver a clasificarlo.",
+}
+
+function JuezTecnico({ regimen }: { regimen: RegimenLLM }) {
+  const lectura = lecturaJuez(regimen)
+  return (
+    <div
+      className="rounded-xl border border-border bg-surface px-5 py-4"
+      data-testid="juez-tecnico"
+    >
+      <div className="text-xs uppercase tracking-wider text-muted">Detalle técnico del juez</div>
+      {lectura === null ? (
+        <p className="mt-1.5 text-sm text-muted">
+          {JUEZ_SIN_LECTURA[regimen.estado] ?? "Sin lectura disponible."}
+        </p>
+      ) : (
+        <>
+          <div className="mt-2 mb-3 flex flex-wrap items-baseline gap-3">
+            <span className="text-sm text-muted">Régimen:</span>
+            <span className="text-base font-semibold text-ink">{lectura.label}</span>
+            {regimen.confianza !== null && (
+              <span className="text-sm text-muted">
+                confianza {Math.round(regimen.confianza * 100)}%
+              </span>
+            )}
+            {lectura.frontera !== null && (
+              <span className="rounded-full border border-warning px-2 py-0.5 text-xs text-ink">
+                {lectura.frontera}
+              </span>
+            )}
           </div>
-          <div className="grid grid-cols-2 gap-x-4 gap-y-1.5 max-w-md">
-            {(
-              [
-                ["Autonomia", classification.subgrupo.dimensiones.autonomia],
-                ["Experimentacion", classification.subgrupo.dimensiones.experimentacion],
-                ["Persistencia", classification.subgrupo.dimensiones.persistencia],
-                ["Foco", classification.subgrupo.dimensiones.foco],
-              ] as const
-            ).map(([nombre, val]) => (
-              <div key={nombre} className="flex items-center gap-2">
-                <span className="text-[11px] text-muted min-w-[92px]">{nombre}</span>
-                <div className="flex-1 h-2 bg-border rounded overflow-hidden">
-                  <div
-                    className="h-full bg-accent-brand rounded"
-                    style={{ width: `${Math.round(val * 100)}%` }}
-                  />
-                </div>
-                <span className="text-[11px] text-muted w-9 text-right">
-                  {Math.round(val * 100)}%
-                </span>
+          <dl className="space-y-2">
+            {lectura.dims.map((d) => (
+              <div
+                key={d.nombre}
+                className="grid grid-cols-[7.5rem_6rem_1fr] items-baseline gap-x-3 text-sm"
+              >
+                <dt className="text-ink">{NOMBRE_TECNICO[d.nombre]}</dt>
+                <dd className={d.on ? "text-ink" : "text-muted"}>{d.estado}</dd>
+                <dd className="italic text-muted">{d.ev ? `“${d.ev}”` : ""}</dd>
               </div>
             ))}
-          </div>
-          {classification.subgrupo.accion_docente && (
-            <p className="mt-2.5 text-xs text-muted leading-relaxed">
-              <span className="font-medium text-ink">Sugerencia: </span>
-              {classification.subgrupo.accion_docente}
-            </p>
-          )}
-        </div>
+          </dl>
+          <p className="mt-3 border-t border-border pt-2 text-sm text-ink">
+            {lectura.justificacionGlobal}
+          </p>
+        </>
       )}
+      <p className="mt-2 text-xs text-muted">
+        Modelo {regimen.model_used} · {regimen.prompt_version}
+      </p>
+    </div>
+  )
+}
+
+function DistribucionNiveles({
+  data,
+  colors,
+}: {
+  data: NLevelDistribution
+  colors: Record<NLevel, string>
+}) {
+  const total = Object.values(data.distribution_seconds).reduce((a, b) => a + b, 0)
+  if (total === 0) {
+    return (
+      <p className="text-center text-sm text-muted">
+        Sin datos de duración: el episodio todavía no tiene eventos guardados.
+      </p>
+    )
+  }
+  const pieData = LEVELS.map((lvl) => ({
+    name: lvl,
+    value: data.distribution_seconds[lvl] ?? 0,
+    color: colors[lvl],
+  })).filter((d) => d.value > 0)
+  const maxSecs = Math.max(...LEVELS.map((l) => data.distribution_seconds[l] ?? 0), 1)
+  return (
+    <div className="flex flex-col gap-6 sm:flex-row sm:items-start">
+      <div className="w-full sm:w-44 shrink-0">
+        <ResponsiveContainer width="100%" height={170}>
+          <PieChart>
+            <Pie
+              data={pieData}
+              cx="50%"
+              cy="50%"
+              innerRadius={48}
+              outerRadius={75}
+              paddingAngle={2}
+              dataKey="value"
+            >
+              {pieData.map((entry) => (
+                <Cell key={entry.name} fill={entry.color} />
+              ))}
+            </Pie>
+            <Tooltip formatter={(value) => [formatSeconds(Number(value)), "tiempo"]} />
+          </PieChart>
+        </ResponsiveContainer>
+      </div>
+      <div className="flex-1 space-y-3">
+        {LEVELS.map((lvl) => {
+          const secs = data.distribution_seconds[lvl] ?? 0
+          return (
+            <div key={lvl}>
+              <div className="mb-1 flex items-center justify-between">
+                <span className="text-sm font-medium text-ink">{NLEVEL_INVESTIGADOR[lvl]}</span>
+                <span className="font-mono text-xs text-muted">
+                  {((data.distribution_ratio[lvl] ?? 0) * 100).toFixed(1)}% · {formatSeconds(secs)}{" "}
+                  · {data.total_events_per_level[lvl] ?? 0} ev.
+                </span>
+              </div>
+              <div className="h-1.5 overflow-hidden rounded-full bg-border">
+                <div
+                  className="h-full rounded-full"
+                  style={{ width: `${(secs / maxSecs) * 100}%`, backgroundColor: colors[lvl] }}
+                />
+              </div>
+            </div>
+          )
+        })}
+      </div>
     </div>
   )
 }

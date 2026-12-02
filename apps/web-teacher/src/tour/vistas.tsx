@@ -313,21 +313,22 @@ export const correccionesTour: TourFlow = {
     },
     {
       id: "correcciones-estados",
-      anchor: "correcciones:filtros",
+      anchor: "correcciones:secciones",
       placement: "bottom",
-      title: "Los cuatro estados de una entrega",
+      title: "Cuatro secciones, segun lo que tenes que hacer",
       body: (
         <>
           <p>
-            <strong className="text-ink">Borrador</strong> es trabajo que el alumno todavia no
-            envio. <strong className="text-ink">Enviada</strong> es lo que espera correccion.{" "}
-            <strong className="text-ink">Calificada</strong> ya tiene la nota publicada: el alumno
-            la ve apenas la guardas. <strong className="text-ink">Devuelta</strong> es la que el
-            alumno tiene que corregir.
+            <strong className="text-ink">Pendiente a corregir</strong> espera tu nota.{" "}
+            <strong className="text-ink">Devueltas para mejoras</strong> esperan que el alumno las
+            rehaga. <strong className="text-ink">Corregido</strong> ya tiene la nota publicada: el
+            alumno la ve apenas la guardas.{" "}
+            <strong className="text-ink">Trabajos en proceso</strong> son los que el alumno todavia
+            no entrego.
           </p>
           <p className="text-muted">
-            "Publicar nota" es lo que guarda la nota. "Pedir correccion" es opcional: elegis que
-            ejercicios tiene que rehacer el alumno, y el resto queda como lo entrego.
+            Cada numero lleva a su seccion. "Publicar nota" es lo que guarda la nota; "Pedir
+            correccion" es opcional y elegis que ejercicios tiene que rehacer el alumno.
           </p>
         </>
       ),
@@ -352,8 +353,8 @@ export const correccionesTour: TourFlow = {
       title: "Corregir en lote",
       body: (
         <p>
-          Toma las entregas pendientes que quedaron en pantalla, respetando el filtro y la busqueda
-          que tengas puestos, y las encadena de la mas vieja a la mas nueva sin volver a la lista.
+          Toma las entregas de Pendiente a corregir, respetando el TP y la busqueda que tengas
+          puestos, y las encadena de la mas vieja a la mas nueva sin volver a la lista.
         </p>
       ),
     },

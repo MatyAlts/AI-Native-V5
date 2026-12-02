@@ -9,7 +9,6 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
-import { Route as UsoIaRouteImport } from './routes/uso-ia'
 import { Route as UnidadesRouteImport } from './routes/unidades'
 import { Route as TemplatesRouteImport } from './routes/templates'
 import { Route as TareasPracticasRouteImport } from './routes/tareas-practicas'
@@ -17,7 +16,6 @@ import { Route as StudentLongitudinalRouteImport } from './routes/student-longit
 import { Route as RevisionColaRouteImport } from './routes/revision-cola'
 import { Route as ProgressionRouteImport } from './routes/progression'
 import { Route as PedidosAyudaRouteImport } from './routes/pedidos-ayuda'
-import { Route as MaterialesRouteImport } from './routes/materiales'
 import { Route as KappaRouteImport } from './routes/kappa'
 import { Route as InterraterAdminRouteImport } from './routes/interrater-admin'
 import { Route as InterraterRouteImport } from './routes/interrater'
@@ -30,14 +28,9 @@ import { Route as EjerciciosRouteImport } from './routes/ejercicios'
 import { Route as CorreccionesRouteImport } from './routes/correcciones'
 import { Route as CohortQuartilesRouteImport } from './routes/cohort-quartiles'
 import { Route as CohortAdversarialRouteImport } from './routes/cohort-adversarial'
-import { Route as ActiveiaRouteImport } from './routes/activeia'
+import { Route as CampusRouteImport } from './routes/campus'
 import { Route as IndexRouteImport } from './routes/index'
 
-const UsoIaRoute = UsoIaRouteImport.update({
-  id: '/uso-ia',
-  path: '/uso-ia',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const UnidadesRoute = UnidadesRouteImport.update({
   id: '/unidades',
   path: '/unidades',
@@ -71,11 +64,6 @@ const ProgressionRoute = ProgressionRouteImport.update({
 const PedidosAyudaRoute = PedidosAyudaRouteImport.update({
   id: '/pedidos-ayuda',
   path: '/pedidos-ayuda',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const MaterialesRoute = MaterialesRouteImport.update({
-  id: '/materiales',
-  path: '/materiales',
   getParentRoute: () => rootRouteImport,
 } as any)
 const KappaRoute = KappaRouteImport.update({
@@ -139,9 +127,9 @@ const CohortAdversarialRoute = CohortAdversarialRouteImport.update({
   path: '/cohort-adversarial',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ActiveiaRoute = ActiveiaRouteImport.update({
-  id: '/activeia',
-  path: '/activeia',
+const CampusRoute = CampusRouteImport.update({
+  id: '/campus',
+  path: '/campus',
   getParentRoute: () => rootRouteImport,
 } as any)
 const IndexRoute = IndexRouteImport.update({
@@ -152,7 +140,7 @@ const IndexRoute = IndexRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
-  '/activeia': typeof ActiveiaRoute
+  '/campus': typeof CampusRoute
   '/cohort-adversarial': typeof CohortAdversarialRoute
   '/cohort-quartiles': typeof CohortQuartilesRoute
   '/correcciones': typeof CorreccionesRoute
@@ -165,7 +153,6 @@ export interface FileRoutesByFullPath {
   '/interrater': typeof InterraterRoute
   '/interrater-admin': typeof InterraterAdminRoute
   '/kappa': typeof KappaRoute
-  '/materiales': typeof MaterialesRoute
   '/pedidos-ayuda': typeof PedidosAyudaRoute
   '/progression': typeof ProgressionRoute
   '/revision-cola': typeof RevisionColaRoute
@@ -173,11 +160,10 @@ export interface FileRoutesByFullPath {
   '/tareas-practicas': typeof TareasPracticasRoute
   '/templates': typeof TemplatesRoute
   '/unidades': typeof UnidadesRoute
-  '/uso-ia': typeof UsoIaRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
-  '/activeia': typeof ActiveiaRoute
+  '/campus': typeof CampusRoute
   '/cohort-adversarial': typeof CohortAdversarialRoute
   '/cohort-quartiles': typeof CohortQuartilesRoute
   '/correcciones': typeof CorreccionesRoute
@@ -190,7 +176,6 @@ export interface FileRoutesByTo {
   '/interrater': typeof InterraterRoute
   '/interrater-admin': typeof InterraterAdminRoute
   '/kappa': typeof KappaRoute
-  '/materiales': typeof MaterialesRoute
   '/pedidos-ayuda': typeof PedidosAyudaRoute
   '/progression': typeof ProgressionRoute
   '/revision-cola': typeof RevisionColaRoute
@@ -198,12 +183,11 @@ export interface FileRoutesByTo {
   '/tareas-practicas': typeof TareasPracticasRoute
   '/templates': typeof TemplatesRoute
   '/unidades': typeof UnidadesRoute
-  '/uso-ia': typeof UsoIaRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
-  '/activeia': typeof ActiveiaRoute
+  '/campus': typeof CampusRoute
   '/cohort-adversarial': typeof CohortAdversarialRoute
   '/cohort-quartiles': typeof CohortQuartilesRoute
   '/correcciones': typeof CorreccionesRoute
@@ -216,7 +200,6 @@ export interface FileRoutesById {
   '/interrater': typeof InterraterRoute
   '/interrater-admin': typeof InterraterAdminRoute
   '/kappa': typeof KappaRoute
-  '/materiales': typeof MaterialesRoute
   '/pedidos-ayuda': typeof PedidosAyudaRoute
   '/progression': typeof ProgressionRoute
   '/revision-cola': typeof RevisionColaRoute
@@ -224,13 +207,12 @@ export interface FileRoutesById {
   '/tareas-practicas': typeof TareasPracticasRoute
   '/templates': typeof TemplatesRoute
   '/unidades': typeof UnidadesRoute
-  '/uso-ia': typeof UsoIaRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
-    | '/activeia'
+    | '/campus'
     | '/cohort-adversarial'
     | '/cohort-quartiles'
     | '/correcciones'
@@ -243,7 +225,6 @@ export interface FileRouteTypes {
     | '/interrater'
     | '/interrater-admin'
     | '/kappa'
-    | '/materiales'
     | '/pedidos-ayuda'
     | '/progression'
     | '/revision-cola'
@@ -251,11 +232,10 @@ export interface FileRouteTypes {
     | '/tareas-practicas'
     | '/templates'
     | '/unidades'
-    | '/uso-ia'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
-    | '/activeia'
+    | '/campus'
     | '/cohort-adversarial'
     | '/cohort-quartiles'
     | '/correcciones'
@@ -268,7 +248,6 @@ export interface FileRouteTypes {
     | '/interrater'
     | '/interrater-admin'
     | '/kappa'
-    | '/materiales'
     | '/pedidos-ayuda'
     | '/progression'
     | '/revision-cola'
@@ -276,11 +255,10 @@ export interface FileRouteTypes {
     | '/tareas-practicas'
     | '/templates'
     | '/unidades'
-    | '/uso-ia'
   id:
     | '__root__'
     | '/'
-    | '/activeia'
+    | '/campus'
     | '/cohort-adversarial'
     | '/cohort-quartiles'
     | '/correcciones'
@@ -293,7 +271,6 @@ export interface FileRouteTypes {
     | '/interrater'
     | '/interrater-admin'
     | '/kappa'
-    | '/materiales'
     | '/pedidos-ayuda'
     | '/progression'
     | '/revision-cola'
@@ -301,12 +278,11 @@ export interface FileRouteTypes {
     | '/tareas-practicas'
     | '/templates'
     | '/unidades'
-    | '/uso-ia'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
-  ActiveiaRoute: typeof ActiveiaRoute
+  CampusRoute: typeof CampusRoute
   CohortAdversarialRoute: typeof CohortAdversarialRoute
   CohortQuartilesRoute: typeof CohortQuartilesRoute
   CorreccionesRoute: typeof CorreccionesRoute
@@ -319,7 +295,6 @@ export interface RootRouteChildren {
   InterraterRoute: typeof InterraterRoute
   InterraterAdminRoute: typeof InterraterAdminRoute
   KappaRoute: typeof KappaRoute
-  MaterialesRoute: typeof MaterialesRoute
   PedidosAyudaRoute: typeof PedidosAyudaRoute
   ProgressionRoute: typeof ProgressionRoute
   RevisionColaRoute: typeof RevisionColaRoute
@@ -327,18 +302,10 @@ export interface RootRouteChildren {
   TareasPracticasRoute: typeof TareasPracticasRoute
   TemplatesRoute: typeof TemplatesRoute
   UnidadesRoute: typeof UnidadesRoute
-  UsoIaRoute: typeof UsoIaRoute
 }
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
-    '/uso-ia': {
-      id: '/uso-ia'
-      path: '/uso-ia'
-      fullPath: '/uso-ia'
-      preLoaderRoute: typeof UsoIaRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/unidades': {
       id: '/unidades'
       path: '/unidades'
@@ -386,13 +353,6 @@ declare module '@tanstack/react-router' {
       path: '/pedidos-ayuda'
       fullPath: '/pedidos-ayuda'
       preLoaderRoute: typeof PedidosAyudaRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/materiales': {
-      id: '/materiales'
-      path: '/materiales'
-      fullPath: '/materiales'
-      preLoaderRoute: typeof MaterialesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/kappa': {
@@ -479,11 +439,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof CohortAdversarialRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/activeia': {
-      id: '/activeia'
-      path: '/activeia'
-      fullPath: '/activeia'
-      preLoaderRoute: typeof ActiveiaRouteImport
+    '/campus': {
+      id: '/campus'
+      path: '/campus'
+      fullPath: '/campus'
+      preLoaderRoute: typeof CampusRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/': {
@@ -498,7 +458,7 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
-  ActiveiaRoute: ActiveiaRoute,
+  CampusRoute: CampusRoute,
   CohortAdversarialRoute: CohortAdversarialRoute,
   CohortQuartilesRoute: CohortQuartilesRoute,
   CorreccionesRoute: CorreccionesRoute,
@@ -511,7 +471,6 @@ const rootRouteChildren: RootRouteChildren = {
   InterraterRoute: InterraterRoute,
   InterraterAdminRoute: InterraterAdminRoute,
   KappaRoute: KappaRoute,
-  MaterialesRoute: MaterialesRoute,
   PedidosAyudaRoute: PedidosAyudaRoute,
   ProgressionRoute: ProgressionRoute,
   RevisionColaRoute: RevisionColaRoute,
@@ -519,7 +478,6 @@ const rootRouteChildren: RootRouteChildren = {
   TareasPracticasRoute: TareasPracticasRoute,
   TemplatesRoute: TemplatesRoute,
   UnidadesRoute: UnidadesRoute,
-  UsoIaRoute: UsoIaRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

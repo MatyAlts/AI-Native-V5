@@ -7,12 +7,16 @@ se usa en tests para evitar pagar API calls reales.
 
 from __future__ import annotations
 
+import json
+import logging
 import os
 from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any
+
+_logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -486,16 +490,60 @@ class OpenRouterProvider(BaseProvider):
             return 0.0
         return float(getattr(usage, "cost", 0.0) or 0.0)
 
+    @staticmethod
+    def _provider_prefs(model: str) -> dict[str, Any] | None:
+        """Preferencias `provider` de OpenRouter para `model` (HU-077).
+
+        Lee `settings.openrouter_provider_prefs` en cada pedido (import diferido,
+        como `_ensure_client`). Devuelve None si la variable esta vacia, si el
+        modelo no figura o si el JSON es invalido; en este ultimo caso deja un
+        log de error y el pedido sale como siempre.
+        """
+        from ai_gateway.config import settings
+
+        raw = (settings.openrouter_provider_prefs or "").strip()
+        if not raw:
+            return None
+        try:
+            prefs = json.loads(raw)
+        except ValueError:
+            _logger.error(
+                "OPENROUTER_PROVIDER_PREFS no es JSON valido; se ignora (inicio: %r)",
+                raw[:80],
+            )
+            return None
+        if not isinstance(prefs, dict):
+            _logger.error(
+                "OPENROUTER_PROVIDER_PREFS debe ser un objeto JSON; se ignora (tipo: %s)",
+                type(prefs).__name__,
+            )
+            return None
+        model_prefs = prefs.get(model)
+        if model_prefs is None:
+            return None
+        if not isinstance(model_prefs, dict):
+            _logger.error(
+                "OPENROUTER_PROVIDER_PREFS[%r] debe ser un objeto; se ignora (tipo: %s)",
+                model,
+                type(model_prefs).__name__,
+            )
+            return None
+        return model_prefs
+
     async def complete(self, request: CompletionRequest) -> CompletionResponse:
         client = self._ensure_client()
 
+        # Pide el costo real de OpenRouter en el usage (sin tabla PRICING propia).
+        extra_body: dict[str, Any] = {"usage": {"include": True}}
+        prefs = self._provider_prefs(request.model)
+        if prefs is not None:
+            extra_body["provider"] = prefs
         kwargs: dict[str, Any] = {
             "model": request.model,
             "messages": request.messages,
             "temperature": request.temperature,
             "max_tokens": request.max_tokens,
-            # Pide el costo real de OpenRouter en el usage (sin tabla PRICING propia).
-            "extra_body": {"usage": {"include": True}},
+            "extra_body": extra_body,
         }
         if request.response_format:
             kwargs["response_format"] = request.response_format
@@ -521,13 +569,18 @@ class OpenRouterProvider(BaseProvider):
     async def stream_complete(self, request: CompletionRequest) -> AsyncIterator[str]:
         client = self._ensure_client()
 
-        stream = await client.chat.completions.create(
-            model=request.model,
-            messages=request.messages,
-            temperature=request.temperature,
-            max_tokens=request.max_tokens,
-            stream=True,
-        )
+        kwargs: dict[str, Any] = {
+            "model": request.model,
+            "messages": request.messages,
+            "temperature": request.temperature,
+            "max_tokens": request.max_tokens,
+            "stream": True,
+        }
+        prefs = self._provider_prefs(request.model)
+        if prefs is not None:
+            kwargs["extra_body"] = {"provider": prefs}
+
+        stream = await client.chat.completions.create(**kwargs)
 
         async for chunk in stream:
             if not chunk.choices:

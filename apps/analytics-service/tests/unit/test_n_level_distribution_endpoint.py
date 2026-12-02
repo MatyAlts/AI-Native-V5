@@ -139,6 +139,7 @@ def test_response_shape_es_estable(client: TestClient) -> None:
         "distribution_ratio",
         "total_events_per_level",
         "languages_present",  # multi-language-research-integrity sección 4.7
+        "desanimo",  # HU-072: citas para acompañar, fuera del veredicto
     }
 
 

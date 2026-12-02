@@ -8,9 +8,10 @@ Ver ADR-047 (Ejercicio primera clase) y ADR-048 (schema pedagógico).
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import datetime
 from decimal import Decimal
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -25,7 +26,7 @@ NivelN4 = Literal[1, 2, 3, 4]
 # precedente de `unidad_tematica` (migración 20260611_0001, que sacó su CHECK
 # para hacerla texto libre) muestra el costo de cerrar un enum en el schema —
 # cada valor nuevo pediria una migración. Agregar un lenguaje es tocar esta linea.
-Language = Literal["python", "java"]
+Language = Literal["python", "java", "pseint"]
 DEFAULT_LANGUAGE: Language = "python"
 
 
@@ -147,14 +148,41 @@ class TestCaseSchema(BaseModel):
     id: str = Field(min_length=1)
     name: str = Field(min_length=1)
     # `pytest_assert` y `junit_assert` son los asserts de cada lenguaje;
-    # `stdin_stdout` es agnóstico. El tipo NO se valida contra el `language`
-    # del ejercicio: el contrato del test case es autosuficiente y no conoce a
-    # su ejercicio. La coherencia entre ambos es responsabilidad del servicio.
+    # `stdin_stdout` es agnóstico. Este schema NO conoce a su ejercicio, así que
+    # acá no se cruza el tipo con el `language`. Esa regla (HU-058: PSeInt solo
+    # acepta `stdin_stdout`) vive en `validar_casos_pseint()`, que aplican
+    # `EjercicioCreate`, `EjercicioUpdate` (si trae ambos campos), el PATCH de
+    # `EjercicioService.update` (contra lo guardado) y `TareaPracticaCreate`.
+    # La lectura no la aplica: un ejercicio viejo con un caso raro se sigue leyendo.
     type: Literal["stdin_stdout", "pytest_assert", "junit_assert"]
     code: str = Field(default="")
     expected: str | None = None
     is_public: bool = True
     weight: float = Field(ge=0.0)
+
+
+def validar_casos_pseint(language: str | None, test_cases: Iterable[Any] | None) -> None:
+    """Un ejercicio o TP PSeInt solo acepta casos de entrada y salida (HU-058).
+
+    Los casos `pytest_assert` / `junit_assert` comparan el código por dentro
+    (dependen del nombre de variables o funciones) y PSeInt no los puede correr:
+    en Probar siempre fallan. Acepta casos como `TestCaseSchema` o como dict
+    (los de `TareaPractica` y los guardados en JSONB).
+
+    Se aplica solo al escribir, nunca al leer.
+
+    Raises:
+        ValueError: si `language` es pseint y algún caso no es `stdin_stdout`.
+    """
+    if language != "pseint" or not test_cases:
+        return
+    for tc in test_cases:
+        tipo = tc.get("type") if isinstance(tc, dict) else getattr(tc, "type", None)
+        if tipo is not None and tipo != "stdin_stdout":
+            raise ValueError(
+                "En PSeInt los casos de prueba son solo de entrada y salida "
+                f"(stdin_stdout); '{tipo}' no se puede correr."
+            )
 
 
 # ─── Base compartido por Create/Update/Read ─────────────────────────
@@ -197,6 +225,11 @@ class EjercicioCreate(_EjercicioBase):
 
     created_via_ai: bool = False
 
+    @model_validator(mode="after")
+    def check_casos_pseint(self) -> EjercicioCreate:
+        validar_casos_pseint(self.language, self.test_cases)
+        return self
+
 
 class EjercicioUpdate(BaseModel):
     """Payload del `PATCH /api/v1/ejercicios/{id}`.
@@ -221,6 +254,13 @@ class EjercicioUpdate(BaseModel):
     respuesta_pista: list[PistaSchema] | None = None
     heuristica_cierre: HeuristicaCierreSchema | None = None
     anti_patrones: list[AntiPatronSchema] | None = None
+
+    @model_validator(mode="after")
+    def check_casos_pseint(self) -> EjercicioUpdate:
+        # PATCH parcial: solo se puede cruzar si vienen los dos campos. Si viene
+        # uno solo, lo cruza `EjercicioService.update` contra lo guardado.
+        validar_casos_pseint(self.language, self.test_cases)
+        return self
 
 
 class EjercicioRead(_EjercicioBase):

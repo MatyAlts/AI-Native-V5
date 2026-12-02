@@ -1,0 +1,36 @@
+tour al entrar: Esta plataforma registra el camino, no solo el resultado
+paso 1: Corregis mirando el proceso, no el archivo final
+paso 2: Cuatro secciones, segun lo que tenes que hacer
+paso 3: Abrir una entrega
+paso 4: Corregir en lote
+ancla correcciones:secciones: 1
+ancla correcciones:lista: 1
+ancla correcciones:lote: 1
+ancla vieja correcciones:filtros: 0
+[1440] totales: {"pendientes":"5","devueltas":"2","corregidos":"1","proceso":"5"}
+[1440] lote: 5
+[1440] pendientes:
+  Est. 000001LOCAL-PNPCPrueba local: publicar nota y pedir correccionEntregó 26/11 15:40 · hace 5 díasCorregir
+  Est. 000002LOCAL-PNPCPrueba local: publicar nota y pedir correccionRe-entrega · antes 5Rehízo ej. 2Corregir
+  Est. 000003SMK-J4EEDSmoke TP javaEntregó 29/11 07:12 · hace 2 díasCorregir
+  Est. 000004SMK-J4EEDSmoke TP javaEntregó 30/11 19:05 · ayerCorregir
+  Est. 000005SMK-J6DC0Smoke TP javaEntregó 30/11 20:30 · ayerCorregir
+[1440] en proceso: 5 filas; ej: Alumno 01 (dev)SMK-P1E8ASmoke TP python0 de 2 ejercicios hechosVer
+[1440] corregido: Alumno 01 (dev)LOCAL-PNPCPrueba local: publicar nota y pedir correccion9 /10 · corregida 28/10Ver
+[1440] filtro "SMK-J4EED · Smoke TP java": {"pendientes":"2","devueltas":"0","corregidos":"0","proceso":"0"}; aviso: Mostrando sólo SMK-J4EED: las cuatro secciones y sus números cuentan nada más ese TP. Ver todos los TPs
+[1440] errores de consola: 0
+[1440] pedidos fallidos: 0
+[390] ancho del documento: 733
+[390] totales: {"pendientes":"5","devueltas":"2","corregidos":"1","proceso":"5"}
+[390] lote: 5
+[390] pendientes:
+  Est. 000001LOCAL-PNPCPrueba local: publicar nota y pedir correccionEntregó 26/11 15:40 · hace 5 díasCorregir
+  Est. 000002LOCAL-PNPCPrueba local: publicar nota y pedir correccionRe-entrega · antes 5Rehízo ej. 2Corregir
+  Est. 000003SMK-J4EEDSmoke TP javaEntregó 29/11 07:12 · hace 2 díasCorregir
+  Est. 000004SMK-J4EEDSmoke TP javaEntregó 30/11 19:05 · ayerCorregir
+  Est. 000005SMK-J6DC0Smoke TP javaEntregó 30/11 20:30 · ayerCorregir
+[390] en proceso: 5 filas; ej: Alumno 01 (dev)SMK-P1E8ASmoke TP python0 de 2 ejercicios hechosVer
+[390] corregido: Alumno 01 (dev)LOCAL-PNPCPrueba local: publicar nota y pedir correccion9 /10 · corregida 28/10Ver
+[390] filtro "SMK-J4EED · Smoke TP java": {"pendientes":"2","devueltas":"0","corregidos":"0","proceso":"0"}; aviso: Mostrando sólo SMK-J4EED: las cuatro secciones y sus números cuentan nada más ese TP. Ver todos los TPs
+[390] errores de consola: 0
+[390] pedidos fallidos: 0

@@ -1,6 +1,29 @@
-import { Modal } from "@platform/ui"
+import {
+  type Depurador,
+  type ErrorPseint,
+  type EstadoDepuracion,
+  type FilaPrueba,
+  PERFIL_PLATAFORMA,
+  VERSION as PSEINT_VERSION,
+  type ResultadoEjecucion as ResultadoPseint,
+  construirDiagramas,
+  crearDepurador,
+  ejecutar as ejecutarPseint,
+  ejecutarConEntrada as ejecutarPseintConEntrada,
+} from "@platform/pseint"
+import { DiagramaFlujo, Modal } from "@platform/ui"
 /**
  * Editor de código con Monaco + ejecución Python en Pyodide.
+ *
+ * PSeInt (HU-030) también corre en el navegador, con el intérprete propio de
+ * `@platform/pseint` (no carga Pyodide). Su `Leer` pide el dato en un campo
+ * de la consola ("Dato para Leer", HU-042), sin `window.prompt`: el intérprete
+ * es asíncrono y puede esperar sin congelar la página. Python tampoco usa
+ * `window.prompt` (HU-083): Pyodide corre `input()` de forma síncrona y no
+ * puede esperar, así que «Ejecutar» corre el programa con los datos ya
+ * escritos (`lib/entradaPython.ts`); si pide uno más, muestra el campo
+ * "Dato para input" en la consola y vuelve a correr desde el principio con
+ * ese dato, con la misma semilla de `random`.
  *
  * Pyodide corre Python completo en el navegador vía WebAssembly. Se
  * carga desde CDN la primera vez (~6 MB) y queda cacheado.
@@ -18,7 +41,18 @@ import { Modal } from "@platform/ui"
  *    TimeoutError. Solo cubre loops a nivel Python — una única llamada C
  *    larga (ej. 10**10**8) no dispara trace events y no es interrumpible.
  */
-import { FlaskConical, Maximize2, Minimize2, Minus, Plus, RotateCcw } from "lucide-react"
+import {
+  FastForward,
+  FlaskConical,
+  Footprints,
+  Maximize2,
+  Minimize2,
+  Minus,
+  Plus,
+  RotateCcw,
+  Square,
+  StepForward,
+} from "lucide-react"
 import type * as Monaco from "monaco-editor"
 import type { editor as MonacoEditor } from "monaco-editor"
 import {
@@ -42,11 +76,22 @@ import {
   type TestCasePublic,
   type TokenGetter,
 } from "../lib/api"
+import { salidaCoincide } from "../lib/comparacionSalida"
 import { mensajeDeCorrida } from "../lib/corridaRemota"
 import { type PasteOrigen, resolverEdicionPendiente } from "../lib/edicionPendiente"
+import { type CorridaConEntradas, ENTRADA_PYTHON } from "../lib/entradaPython"
 import { armarMensajeDeInput } from "../lib/inputDialogo"
 import { parseJavaError } from "../lib/javaError"
 import { registerJavaSnippets } from "../lib/javaSnippets"
+import { EXPLICAR_ASSERT_PYTHON } from "../lib/mensajeAssertPython"
+import {
+  MAX_PASOS_PYTHON,
+  TRAZADOR_PYTHON,
+  type TrazaPython,
+  crearDepuradorPython,
+} from "../lib/pasoAPasoPython"
+import { describirDiferencia, primeraDiferencia } from "../lib/primeraDiferencia"
+import { registerPseintSnippets, registrarLenguajePseint } from "../lib/pseintSnippets"
 import { extractPyodideErrorLine, extractPyodideErrorLineNumber } from "../lib/pyodideError"
 import { registerPythonSnippets } from "../lib/pythonSnippets"
 import { runRemote } from "../lib/runRemote"
@@ -69,10 +114,15 @@ declare global {
 }
 
 const PYODIDE_VERSION = "0.26.3"
+/** Runtime que viaja al CTR en `codigo_ejecutado` (HU-030, C09). */
+const RUNTIME_PYODIDE = "pyodide-0.26"
+const RUNTIME_PSEINT = `pseint-ts-${PSEINT_VERSION}`
 const PYODIDE_URL = `https://cdn.jsdelivr.net/pyodide/v${PYODIDE_VERSION}/full/`
 
 // Fix plataforma 2026-06-10 #1: presupuesto de ejecución del código del
-// alumno. Pasado este tiempo, el watchdog Python (sys.settrace) aborta la
+// alumno. Desde HU-083 Ejecutar lo aplica en `lib/entradaPython.ts` a cada
+// pasada (cada pasada corre de nuevo, sin esperas humanas adentro). Pasado
+// este tiempo, el watchdog Python (sys.settrace) aborta la
 // corrida con TimeoutError — protege contra bucles infinitos sin mover
 // Pyodide a un Web Worker (que rompería input() vía window.prompt y
 // exigiría COOP/COEP para SharedArrayBuffer).
@@ -91,6 +141,10 @@ export interface CodeEditorProps {
     output: string
     error: string | null
     durationMs: number
+    /** Motor que corrió el código, para el CTR: `pyodide-0.26` (Python) o
+     * `pseint-ts-X.Y.Z` (PSeInt). Sin valor en un lenguaje remoto: el
+     * tutor-service deja su default. */
+    runtime?: string
   }) => void
   /** Callback de edición con debouncing de 1s. Recibe el snapshot actual
    * del buffer, `diffChars` = delta de caracteres respecto a la última
@@ -173,11 +227,35 @@ export interface CodeEditorProps {
 }
 
 /**
- * Lenguajes que corren EN EL NAVEGADOR (Pyodide). Instantaneos y gratis.
+ * Lenguajes que corren EN EL NAVEGADOR. Instantaneos y gratis.
  *
- * Python sigue acá y no se toca: no hay razon para mandarlo al servidor.
+ * Python (Pyodide) sigue acá y no se toca: no hay razon para mandarlo al
+ * servidor. PSeInt (HU-030) corre con su interprete propio, sin Pyodide.
  */
-const LANGUAGES_RUNTIME_LOCAL: readonly Language[] = ["python"]
+const LANGUAGES_RUNTIME_LOCAL: readonly Language[] = ["python", "pseint"]
+
+/** HU-031: espera desde la ultima tecla hasta redibujar el diagrama. */
+const DIAGRAMA_DEBOUNCE_MS = 500
+
+/**
+ * HU-032: tope de instrucciones del paso a paso. Mas bajo que el de Ejecutar
+ * porque cada paso guarda una fila de la prueba de escritorio: un ciclo
+ * infinito con "Continuar" cortaria recien a los 2 millones de filas.
+ */
+const MAX_PASOS_PASO_A_PASO = 100_000
+
+/** HU-032: una sesion de paso a paso. `id` distingue una sesion vieja que sigue corriendo. */
+interface SesionPasoAPaso {
+  id: number
+  depurador: Depurador
+  estado: EstadoDepuracion
+  filas: FilaPrueba[]
+}
+
+/** Arma el error que ve el alumno (y que viaja al CTR) de una corrida PSeInt. */
+function errorDePseint(r: ResultadoPseint): string | null {
+  return r.error ? `Línea ${r.error.linea}: ${r.error.mensaje}` : null
+}
 
 /**
  * Lenguajes que corren EN EL SERVIDOR (ADR-059).
@@ -311,6 +389,10 @@ export function CodeEditor({
   // acá, para que no vuelva a pasar que el efecto salga temprano y el boton
   // quede habilitado igual.
   const isLocal = LANGUAGES_RUNTIME_LOCAL.includes(language)
+  // De los locales, solo Python carga Pyodide (~6 MB). PSeInt tiene su propio
+  // interprete, ya incluido en el bundle.
+  const usaPyodide = language === "python"
+  const esPseint = language === "pseint"
   // Un lenguaje remoto sin `ejercicioId` NO es ejecutable: el servicio necesita
   // la definicion del ejercicio para inyectar los casos ocultos.
   const isRemoto = LANGUAGES_RUNTIME_REMOTO.includes(language) && Boolean(ejercicioId)
@@ -340,7 +422,9 @@ export function CodeEditor({
   const [code, setCode] = useState(initialCode)
   const [output, setOutput] = useState<string>("")
   const [error, setError] = useState<string | null>(null)
-  const [loading, setLoading] = useState(true)
+  // Solo Python carga un runtime (Pyodide): los textos "Cargando Python..."
+  // dependen de este estado, asi que PSeInt y los remotos arrancan sin carga.
+  const [loading, setLoading] = useState(usaPyodide)
   const [running, setRunning] = useState(false)
   // ED-8: segundos transcurridos cargando Pyodide (para mostrar progreso vivo
   // en vez de una pantalla muerta durante los ~6 MB del primer load).
@@ -350,8 +434,60 @@ export function CodeEditor({
   // F1: estado de la corrida de tests y sus resultados por caso.
   const [testing, setTesting] = useState(false)
   const [testResults, setTestResults] = useState<TestCaseResult[] | null>(null)
-  // Panel de salida (ED-6): pestana activa consola vs pruebas.
-  const [outputTab, setOutputTab] = useState<"consola" | "pruebas">("consola")
+  // Panel de salida (ED-6): pestana activa consola vs pruebas (y, en PSeInt,
+  // el diagrama de flujo, HU-031).
+  const [outputTab, setOutputTab] = useState<"consola" | "pruebas" | "diagrama">("consola")
+  // HU-031: diagrama del buffer. Se recalcula con debounce mientras el alumno
+  // escribe; con un error de sintaxis se conserva el ultimo diagrama valido y
+  // se avisa la linea. Mirarlo no emite nada al CTR ni ejecuta el codigo.
+  const [diagramaFuente, setDiagramaFuente] = useState<string | null>(() =>
+    esPseint && construirDiagramas(initialCode, PERFIL_PLATAFORMA).ok ? initialCode : null,
+  )
+  const [diagramaError, setDiagramaError] = useState<ErrorPseint | null>(null)
+  // HU-032: paso a paso con prueba de escritorio. El ref es el espejo sincrono
+  // (lo leen el listener de edicion de Monaco y las promesas en vuelo).
+  const [sesionPaso, setSesionPaso] = useState<SesionPasoAPaso | null>(null)
+  const sesionPasoRef = useRef<SesionPasoAPaso | null>(null)
+  const [pasoOcupado, setPasoOcupado] = useState(false)
+  const pasoOcupadoRef = useRef(false)
+  const contadorSesionesRef = useRef(0)
+  // HU-042: `Leer` de PSeInt pendiente. El ref guarda con qué responderle al
+  // interprete (null = se cancelo); el state solo muestra el campo.
+  const leerPendienteRef = useRef<((valor: string | null) => void) | null>(null)
+  const [pidiendoDato, setPidiendoDato] = useState(false)
+  const [datoLeer, setDatoLeer] = useState("")
+  // HU-083: el mismo campo pide el dato de `input()` en Ejecutar de Python;
+  // cambia solo el rotulo. El paso a paso de Python sigue con "Dato para Leer".
+  const [rotuloDato, setRotuloDato] = useState("Dato para Leer")
+  const campoLeerRef = useRef<HTMLInputElement | null>(null)
+  const responderLeer = (valor: string | null) => {
+    const responder = leerPendienteRef.current
+    leerPendienteRef.current = null
+    setPidiendoDato(false)
+    setDatoLeer("")
+    responder?.(valor)
+  }
+  // El foco va al campo apenas aparece, para que el alumno escriba directo.
+  useEffect(() => {
+    if (pidiendoDato) campoLeerRef.current?.focus()
+  }, [pidiendoDato])
+  // Al desmontar, un `Leer` en espera se cancela para que el interprete no
+  // quede colgado.
+  useEffect(() => () => leerPendienteRef.current?.(null), [])
+  const decoracionesPasoRef = useRef<MonacoEditor.IEditorDecorationsCollection | null>(null)
+  useEffect(() => {
+    if (!esPseint) return
+    const t = setTimeout(() => {
+      const r = construirDiagramas(code, PERFIL_PLATAFORMA)
+      if (r.ok) {
+        setDiagramaFuente(code)
+        setDiagramaError(null)
+      } else {
+        setDiagramaError(r.error)
+      }
+    }, DIAGRAMA_DEBOUNCE_MS)
+    return () => clearTimeout(t)
+  }, [code, esPseint])
   // Persistencia del tamano del panel editor/salida (patron ED-2, ver las
   // funciones puras declaradas arriba del componente).
   const savedOutputPanelLayout = useMemo(() => readStoredOutputPanelLayout(), [])
@@ -548,6 +684,8 @@ export function CodeEditor({
       const monaco = await import(/* @vite-ignore */ "monaco-editor")
       if (disposed || !editorContainerRef.current) return
       monacoRef.current = monaco
+      // Monaco no trae PSeInt: se registra antes de crear el modelo.
+      registrarLenguajePseint(monaco)
 
       const editor = monaco.editor.create(editorContainerRef.current, {
         value: code,
@@ -843,6 +981,13 @@ export function CodeEditor({
       editor.onDidChangeModelContent(() => {
         const value = editor.getValue()
         setCode(value)
+        // HU-032 (N04): editar detiene el paso a paso; no se sigue con un
+        // codigo que ya no es el que se ve.
+        if (sesionPasoRef.current) {
+          sesionPasoRef.current = null
+          setSesionPaso(null)
+          responderLeer(null)
+        }
         // Espejo en el caller para que un re-montaje re-siembre con ESTE buffer
         // y no con el de hace media hora. Se dispara SOLO desde un cambio real
         // del modelo: la siembra de `editor.create` no pasa por aca, asi que un
@@ -890,6 +1035,8 @@ export function CodeEditor({
         ?.__clipboardListeners
       cleanup?.()
       editorRef.current?.dispose?.()
+      // Las decoraciones del paso a paso eran de ESTE editor (HU-032).
+      decoracionesPasoRef.current = null
     }
   }, [language, flushEdicionPendiente])
 
@@ -916,6 +1063,8 @@ export function CodeEditor({
       }
       disposables.push(registerJavaSnippets(monaco, marcarSnippet))
       disposables.push(registerPythonSnippets(monaco, marcarSnippet))
+      registrarLenguajePseint(monaco)
+      disposables.push(registerPseintSnippets(monaco, marcarSnippet))
     })()
     return () => {
       cancelled = true
@@ -939,10 +1088,10 @@ export function CodeEditor({
     return () => window.clearInterval(t)
   }, [loading])
 
-  // 2. Cargar Pyodide en background — SOLO para lenguajes que corren local.
-  //    Un lenguaje remoto no necesita los ~6 MB de Pyodide en el navegador.
+  // 2. Cargar Pyodide en background — SOLO para Python. Un lenguaje remoto, o
+  //    PSeInt (que tiene su propio interprete), no necesita los ~6 MB.
   useEffect(() => {
-    if (!isLocal) {
+    if (!usaPyodide) {
       setLoading(false)
       return
     }
@@ -987,6 +1136,10 @@ export function CodeEditor({
       // no llega a la ventanita a tiempo. Para no depender de stdout,
       // interceptamos input() en Python (override de builtins.input) y recibimos
       // el texto del prompt como argumento, explícito.
+      //
+      // HU-083: «Ejecutar» ya no pasa por acá (usa `__tutor_correr_con_entradas`
+      // de `lib/entradaPython.ts`, sin `window.prompt`). Esto queda para el
+      // `sys.stdin` crudo fuera de Ejecutar (setStdin, abajo).
       const askForInput = (promptText: string): string | null => {
         const raw = promptText ?? ""
         const inline = raw.trim()
@@ -1300,6 +1453,7 @@ def __tutor_run_tests(student_code, cases_json):
 
         ns = {"__name__": "__main__", "input": _feed}
         error = None
+        _explicar_assert = False
         passed = False
         actual = ""
         comparacion = ""
@@ -1332,6 +1486,9 @@ def __tutor_run_tests(student_code, cases_json):
             comparacion = buf_comparacion.getvalue()
             _msg = str(_e)
             error = "La comprobacion no se cumplio" + (": " + _msg if _msg else "")
+            # HU-081: un assert sin mensaje propio se explica despues del
+            # finally, con el trace de este caso ya apagado.
+            _explicar_assert = not _msg and ctype == "pytest_assert"
         except BaseException as _e:
             actual = buf.getvalue()
             comparacion = buf_comparacion.getvalue()
@@ -1339,6 +1496,23 @@ def __tutor_run_tests(student_code, cases_json):
         finally:
             _tutor_wd_sys.settrace(None)
             _tutor_watchdog["deadline"] = None
+        if _explicar_assert:
+            # HU-081: "se esperaba X y dio Y". Re-evalua la prueba sobre ns
+            # (vuelve a llamar al codigo del alumno), asi que corre con su
+            # propio plazo del watchdog; el stdout lo silencia el explicador.
+            # Si se corta o lanza, queda el texto de siempre.
+            _explicacion = None
+            _tutor_watchdog["deadline"] = _tutor_time.monotonic() + _TUTOR_TIMEOUT_SECONDS
+            _tutor_wd_sys.settrace(_tutor_trace)
+            try:
+                _explicacion = __tutor_explicar_assert(assert_code, ns)
+            except BaseException:
+                _explicacion = None
+            finally:
+                _tutor_wd_sys.settrace(None)
+                _tutor_watchdog["deadline"] = None
+            if _explicacion:
+                error = "La comprobacion no se cumplio: " + str(_explicacion)
         results.append({
             "id": case.get("id"),
             "name": case.get("name"),
@@ -1353,6 +1527,17 @@ def __tutor_run_tests(student_code, cases_json):
     return _tutor_json.dumps(results)
 `)
 
+      // HU-056: trazador del Paso a paso de Python. Autocontenido: no usa el
+      // watchdog ni el input() de arriba (lee los datos de una lista).
+      await py.runPythonAsync(TRAZADOR_PYTHON)
+      // HU-083: Ejecutar de Python. Corre con los datos ya escritos y avisa
+      // cuando falta uno, en vez de abrir `window.prompt`.
+      await py.runPythonAsync(ENTRADA_PYTHON)
+
+      // HU-081: explicador de los assert sin mensaje que usa el harness de
+      // Probar ("se esperaba X y dio Y").
+      await py.runPythonAsync(EXPLICAR_ASSERT_PYTHON)
+
       pyodideRef.current = py
       setLoading(false)
     })().catch((e: unknown) => {
@@ -1365,7 +1550,7 @@ def __tutor_run_tests(student_code, cases_json):
     return () => {
       cancelled = true
     }
-  }, [isLocal])
+  }, [usaPyodide])
 
   // ED-4: pintar / limpiar markers de error en la linea exacta del editor.
   function clearErrorMarkers() {
@@ -1617,6 +1802,11 @@ def __tutor_run_tests(student_code, cases_json):
       await runCodeRemoto()
       return
     }
+    if (esPseint) {
+      await runCodePseint()
+      return
+    }
+    cerrarPasoAPaso()
     if (!pyodideRef.current) return
     setRunning(true)
     setOutput("")
@@ -1631,34 +1821,387 @@ def __tutor_run_tests(student_code, cases_json):
     clearErrorMarkers() // ED-4: limpiar markers de la corrida anterior
     const started = performance.now()
 
-    try {
-      // La corrida pasa por el watchdog Python (deadline de
-      // EXECUTION_TIMEOUT_SECONDS). El código viaja por globals para no
-      // tener que escapar el string dentro de un literal Python.
-      pyodideRef.current.globals.set("__tutor_student_code", code)
-      await pyodideRef.current.runPythonAsync("__tutor_run_student_code(__tutor_student_code)")
+    const py = pyodideRef.current
+    // HU-083: sin `window.prompt`. El programa corre con los datos ya
+    // escritos; si pide uno mas, se muestra el campo "Dato para input" en la
+    // consola y se vuelve a correr desde el principio con ese dato. La semilla
+    // de `random` es la misma en cada pasada de esta corrida (la repeticion
+    // muestra lo mismo) y nueva al apretar Ejecutar otra vez.
+    const semilla = Math.floor(Math.random() * 2 ** 31)
+    const entradas: string[] = []
+    const mostrar = (texto: string) => {
+      outputBufferRef.current = texto
+      outputMostradoRef.current = texto.length
+      setOutput(texto)
+    }
+    const terminar = (errMsg: string | null) => {
       const elapsed = performance.now() - started
-      // outputBufferRef (no el state `output`, que es stale por el closure)
-      // tiene la salida real acumulada que viaja en el evento CTR codigo_ejecutado.
-      pushRunHistory(true, elapsed, outputBufferRef.current, null)
-      onCodeExecuted?.({ code, output: outputBufferRef.current, error: null, durationMs: elapsed })
-    } catch (e) {
-      // Mostramos SOLO la última línea de excepción del traceback (ver
-      // extractPyodideErrorLine), nunca el stack completo de Pyodide. El CTR
-      // registra lo mismo que ve el alumno (errMsg viaja al evento de abajo).
-      const errMsg = extractPyodideErrorLine(String(e))
-      setError(errMsg)
-      setErrorMarker(String(e), errMsg) // ED-4: marca la linea del traceback
-      const elapsed = performance.now() - started
-      pushRunHistory(false, elapsed, outputBufferRef.current, errMsg)
+      pushRunHistory(errMsg === null, elapsed, outputBufferRef.current, errMsg)
       onCodeExecuted?.({
         code,
         output: outputBufferRef.current,
         error: errMsg,
         durationMs: elapsed,
+        runtime: RUNTIME_PYODIDE,
+      })
+    }
+
+    try {
+      for (;;) {
+        // El código viaja por globals para no escaparlo dentro de un literal
+        // Python. Cada pasada corre en un namespace nuevo, con su propio
+        // limite de tiempo (EXECUTION_TIMEOUT_SECONDS).
+        py.globals.set("__tutor_entrada_codigo", code)
+        py.globals.set("__tutor_entrada_datos", JSON.stringify(entradas))
+        py.globals.set("__tutor_entrada_semilla", semilla)
+        py.globals.set("__tutor_entrada_max", EXECUTION_TIMEOUT_SECONDS)
+        const crudo = await py.runPythonAsync(
+          "__tutor_correr_con_entradas(__tutor_entrada_codigo, __tutor_entrada_datos, __tutor_entrada_semilla, __tutor_entrada_max)",
+        )
+        let r: CorridaConEntradas
+        try {
+          r = JSON.parse(String(crudo)) as CorridaConEntradas
+        } catch {
+          throw new Error(`Respuesta inesperada del entorno de Python: ${String(crudo)}`)
+        }
+
+        if (r.estado === "pide_dato") {
+          // Salida parcial + el prompt pendiente, y el campo debajo. No se
+          // avisa la corrida (onCodeExecuted) mientras espera.
+          mostrar(`${r.salida}${r.prompt ?? ""}`)
+          setViewingRunId(null)
+          setOutputTab("consola")
+          const valor = await new Promise<string | null>((resolve) => {
+            leerPendienteRef.current?.(null)
+            leerPendienteRef.current = resolve
+            setDatoLeer("")
+            setRotuloDato("Dato para input")
+            setPidiendoDato(true)
+          })
+          if (valor === null) {
+            // Escape (o desmontar) corta la corrida, como el cancelar de antes.
+            mostrar(
+              `${r.salida}${r.prompt ?? ""}\n[Cancelaste el pedido de dato. La ejecución se detuvo.]\n`,
+            )
+            const errMsg =
+              "KeyboardInterrupt: Cancelaste el pedido de dato, asi que la ejecucion se detuvo. " +
+              "Volve a apretar Ejecutar cuando quieras correrlo de nuevo."
+            setError(errMsg)
+            terminar(errMsg)
+            return
+          }
+          entradas.push(valor)
+          continue
+        }
+
+        mostrar(r.salida)
+        if (r.estado === "ok") {
+          terminar(null)
+          return
+        }
+        // Mostramos SOLO "Tipo: mensaje" (el timeout con ⏱), nunca un
+        // traceback. El CTR registra lo mismo que ve el alumno.
+        const errMsg = extractPyodideErrorLine(r.mensaje ?? "Error")
+        setError(errMsg)
+        if (r.linea != null) setErrorMarkerAtLine(r.linea, errMsg)
+        else clearErrorMarkers()
+        terminar(errMsg)
+        return
+      }
+    } catch (e) {
+      const errMsg = extractPyodideErrorLine(String(e))
+      setError(errMsg)
+      setErrorMarker(String(e), errMsg) // ED-4: marca la linea del traceback
+      terminar(errMsg)
+    } finally {
+      responderLeer(null)
+      setRunning(false)
+    }
+  }
+
+  /**
+   * "Ejecutar" de PSeInt (HU-030, C03): corre en el navegador con el
+   * interprete de `@platform/pseint`. Cada `Leer` pide el dato en el momento
+   * en el campo "Dato para Leer" de la consola (HU-042; antes era
+   * `window.prompt`, que congelaba la pagina), y la salida llega a la consola
+   * a medida que se escribe. No llama al servidor.
+   */
+  /**
+   * Consola y `Leer` de PSeInt: los comparten Ejecutar y el paso a paso
+   * (HU-032, C09: el mismo campo). `vigente` corta la salida de una sesion
+   * de paso a paso que ya se detuvo.
+   */
+  const reiniciarConsolaPseint = () => {
+    setOutput("")
+    outputBufferRef.current = ""
+    outputMostradoRef.current = 0
+    setError(null)
+    setViewingRunId(null)
+    setOutputTab("consola")
+    clearErrorMarkers()
+  }
+  const entradaSalidaPseint = (
+    vigente: () => boolean = () => true,
+    // HU-056: el paso a paso de Python trae el eco del dato en la salida del
+    // paso (como la consola de Ejecutar), así que acá no se repite.
+    { eco = true }: { eco?: boolean } = {},
+  ) => {
+    const escribir = (texto: string) => {
+      if (!vigente()) return
+      outputBufferRef.current += texto
+      setOutput((prev) => `${prev}${texto}`)
+    }
+    const leer = async (): Promise<string> => {
+      if (!vigente()) throw new Error("detenido")
+      // HU-042: el dato se pide en la consola, debajo de lo que el programa
+      // ya escribio. Enter lo confirma; Escape (o detener el paso a paso)
+      // lo cancela.
+      setViewingRunId(null)
+      setOutputTab("consola")
+      const valor = await new Promise<string | null>((resolve) => {
+        leerPendienteRef.current?.(null)
+        leerPendienteRef.current = resolve
+        setDatoLeer("")
+        setRotuloDato("Dato para Leer")
+        setPidiendoDato(true)
+      })
+      if (!vigente()) throw new Error("detenido")
+      if (valor === null) {
+        // Cancelar corta la ejecucion (como en Python): el interprete lo
+        // convierte en un error de ejecucion en la linea del `Leer`.
+        escribir("[Cancelaste el pedido de dato. La ejecución se detuvo.]\n")
+        outputMostradoRef.current = outputBufferRef.current.length
+        throw new Error("cancelado")
+      }
+      // Eco del dato, como una consola real.
+      if (eco) escribir(`${valor}\n`)
+      outputMostradoRef.current = outputBufferRef.current.length
+      return valor
+    }
+    return { leer, escribir }
+  }
+
+  const runCodePseint = async () => {
+    cerrarPasoAPaso()
+    setRunning(true)
+    reiniciarConsolaPseint()
+    const started = performance.now()
+    const { leer, escribir } = entradaSalidaPseint()
+    try {
+      const r = await ejecutarPseint(code, { leer, escribir, perfil: PERFIL_PLATAFORMA })
+      const elapsed = performance.now() - started
+      const errMsg = errorDePseint(r)
+      if (errMsg && r.error) {
+        setError(errMsg)
+        setErrorMarkerAtLine(r.error.linea, r.error.mensaje)
+      }
+      pushRunHistory(errMsg === null, elapsed, outputBufferRef.current, errMsg)
+      onCodeExecuted?.({
+        code,
+        output: outputBufferRef.current,
+        error: errMsg,
+        durationMs: elapsed,
+        runtime: RUNTIME_PSEINT,
       })
     } finally {
       setRunning(false)
+    }
+  }
+
+  /**
+   * "Probar" de PSeInt (HU-030, C05): corre los casos visibles en el navegador
+   * con la entrada por adelantado, y compara con `salidaCoincide`, la misma
+   * normalizacion que usan Python y el servidor. Como en Python, el conteo lo
+   * emite el frontend via `onTestsRun`.
+   */
+  /**
+   * HU-032: paso a paso con prueba de escritorio. Corre en el navegador con
+   * el mismo interprete que Ejecutar, pero NO avisa `onCodeExecuted` ni
+   * `onTestsRun` (N03): no entra a los datos del estudio.
+   */
+  const cerrarPasoAPaso = () => {
+    sesionPasoRef.current = null
+    setSesionPaso(null)
+    responderLeer(null)
+  }
+
+  const mostrarFinPasoAPaso = (estado: EstadoDepuracion) => {
+    const r = estado.resultado
+    const errMsg = r ? errorDePseint(r) : null
+    if (errMsg && r?.error) {
+      setError(errMsg)
+      setErrorMarkerAtLine(r.error.linea, r.error.mensaje)
+    }
+  }
+
+  const iniciarPasoAPaso = () => {
+    if (running || testing || sesionPasoRef.current) return
+    reiniciarConsolaPseint()
+    contadorSesionesRef.current += 1
+    const id = contadorSesionesRef.current
+    const { leer, escribir } = entradaSalidaPseint(() => sesionPasoRef.current?.id === id)
+    const r = crearDepurador(code, {
+      leer,
+      escribir,
+      maxPasos: MAX_PASOS_PASO_A_PASO,
+      perfil: PERFIL_PLATAFORMA,
+    })
+    if (!r.ok) {
+      // N02: con un error de sintaxis no arranca y dice la linea.
+      setError(`Línea ${r.error.linea}: ${r.error.mensaje}`)
+      setErrorMarkerAtLine(r.error.linea, r.error.mensaje)
+      return
+    }
+    const sesion: SesionPasoAPaso = {
+      id,
+      depurador: r.depurador,
+      estado: r.depurador.estado(),
+      filas: [],
+    }
+    sesionPasoRef.current = sesion
+    setSesionPaso(sesion)
+    if (sesion.estado.terminado) mostrarFinPasoAPaso(sesion.estado)
+  }
+
+  /**
+   * HU-056: paso a paso de Python con la misma UI que PSeInt. El trazador
+   * corre el programa entero en Pyodide y el depurador recorre la traza; un
+   * `input()` pide el dato en su paso, en el campo "Dato para Leer", y se
+   * vuelve a trazar con ese dato. Tampoco avisa al CTR.
+   */
+  const iniciandoPasoPythonRef = useRef(false)
+  const iniciarPasoAPasoPython = async () => {
+    const py = pyodideRef.current
+    if (!py || running || testing || sesionPasoRef.current || iniciandoPasoPythonRef.current) return
+    iniciandoPasoPythonRef.current = true
+    reiniciarConsolaPseint()
+    contadorSesionesRef.current += 1
+    const id = contadorSesionesRef.current
+    const codigoSesion = code
+    const { leer, escribir } = entradaSalidaPseint(() => sesionPasoRef.current?.id === id, {
+      eco: false,
+    })
+    const trazar = async (entradas: string[]): Promise<TrazaPython> => {
+      py.globals.set("__tutor_paso_codigo", codigoSesion)
+      py.globals.set("__tutor_paso_entradas", JSON.stringify(entradas))
+      py.globals.set("__tutor_paso_max", MAX_PASOS_PYTHON)
+      const crudo = await py.runPythonAsync(
+        "__tutor_trazar(__tutor_paso_codigo, __tutor_paso_entradas, __tutor_paso_max)",
+      )
+      return JSON.parse(String(crudo)) as TrazaPython
+    }
+    try {
+      const r = await crearDepuradorPython(trazar, { leer, escribir })
+      // Se empezó otra cosa (otra sesión, una edición) mientras trazaba.
+      if (contadorSesionesRef.current !== id) return
+      if (!r.ok) {
+        setError(`Línea ${r.error.linea}: ${r.error.mensaje}`)
+        setErrorMarkerAtLine(r.error.linea, r.error.mensaje)
+        return
+      }
+      const sesion: SesionPasoAPaso = {
+        id,
+        depurador: r.depurador,
+        estado: r.depurador.estado(),
+        filas: [],
+      }
+      sesionPasoRef.current = sesion
+      setSesionPaso(sesion)
+      if (sesion.estado.terminado) mostrarFinPasoAPaso(sesion.estado)
+    } catch (e) {
+      setError(extractPyodideErrorLine(String(e)))
+    } finally {
+      iniciandoPasoPythonRef.current = false
+    }
+  }
+
+  const avanzarPasoAPaso = async (hastaElFinal: boolean) => {
+    const sesion = sesionPasoRef.current
+    if (!sesion || pasoOcupadoRef.current || sesion.estado.terminado) return
+    pasoOcupadoRef.current = true
+    setPasoOcupado(true)
+    try {
+      const estado = hastaElFinal
+        ? await sesion.depurador.continuar()
+        : await sesion.depurador.paso()
+      // Se detuvo (o se edito el codigo) mientras corria: no se pisa nada.
+      if (sesionPasoRef.current?.id !== sesion.id) return
+      const nueva: SesionPasoAPaso = { ...sesion, estado, filas: [...sesion.depurador.filas()] }
+      sesionPasoRef.current = nueva
+      setSesionPaso(nueva)
+      if (estado.terminado) mostrarFinPasoAPaso(estado)
+    } finally {
+      pasoOcupadoRef.current = false
+      setPasoOcupado(false)
+    }
+  }
+
+  // HU-032: resalta en Monaco la linea de la proxima instruccion.
+  const lineaPaso = sesionPaso && !sesionPaso.estado.terminado ? sesionPaso.estado.linea : null
+  useEffect(() => {
+    const editor = editorRef.current
+    if (!editor) return
+    if (lineaPaso === null) {
+      decoracionesPasoRef.current?.clear()
+      return
+    }
+    if (!decoracionesPasoRef.current) {
+      decoracionesPasoRef.current = editor.createDecorationsCollection()
+    }
+    decoracionesPasoRef.current.set([
+      {
+        range: {
+          startLineNumber: lineaPaso,
+          startColumn: 1,
+          endLineNumber: lineaPaso,
+          endColumn: 1,
+        },
+        options: {
+          isWholeLine: true,
+          className: "pseint-linea-actual",
+          linesDecorationsClassName: "pseint-linea-actual-margen",
+        },
+      },
+    ])
+    editor.revealLineInCenterIfOutsideViewport(lineaPaso)
+  }, [lineaPaso])
+
+  const runTestsPseint = async () => {
+    cerrarPasoAPaso()
+    setTesting(true)
+    setOutputTab("pruebas")
+    clearErrorMarkers()
+    const started = performance.now()
+    try {
+      const resultados: TestCaseResult[] = []
+      for (const tc of publicTestCases) {
+        const tipoEjecutable = (tc.type ?? "stdin_stdout") === "stdin_stdout"
+        const r = tipoEjecutable
+          ? await ejecutarPseintConEntrada(code, tc.code ?? "", { perfil: PERFIL_PLATAFORMA })
+          : null
+        const errMsg = r
+          ? errorDePseint(r)
+          : "Este tipo de caso no se puede correr en PSeInt: solo entrada y salida."
+        if (r?.estado === "error_sintaxis" && r.error) {
+          setErrorMarkerAtLine(r.error.linea, r.error.mensaje)
+        }
+        resultados.push({
+          id: tc.id ?? null,
+          name: tc.name ?? null,
+          type: "stdin_stdout",
+          passed: r !== null && errMsg === null && salidaCoincide(r.salida, tc.expected ?? null),
+          expected: tc.expected ?? null,
+          actual: r?.salida ?? "",
+          comparacion: r?.salida ?? "",
+          stdin: tc.code ?? "",
+          error: errMsg,
+        })
+      }
+      setTestResults(resultados)
+      const durationMs = performance.now() - started
+      onTestsRunRef.current?.({ ...contarTests(resultados), durationMs })
+    } finally {
+      setTesting(false)
     }
   }
 
@@ -1762,6 +2305,11 @@ def __tutor_run_tests(student_code, cases_json):
       await runTestsRemoto()
       return
     }
+    if (esPseint) {
+      await runTestsPseint()
+      return
+    }
+    cerrarPasoAPaso()
     if (!pyodideRef.current) return
     setTesting(true)
     setOutputTab("pruebas")
@@ -1956,6 +2504,23 @@ def __tutor_run_tests(student_code, cases_json):
             </button>
           )}
 
+          {/* HU-032: paso a paso con prueba de escritorio (PSeInt y, desde
+              HU-056, Python). No emite al CTR: es para entender el algoritmo,
+              no una corrida. */}
+          {(esPseint || usaPyodide) && !sesionPaso && (
+            <button
+              type="button"
+              onClick={esPseint ? iniciarPasoAPaso : () => void iniciarPasoAPasoPython()}
+              disabled={running || testing || (usaPyodide && loading)}
+              data-testid="paso-a-paso-button"
+              title="Ejecutar una instrucción por vez y ver la prueba de escritorio"
+              className="inline-flex items-center gap-1.5 rounded-md border border-accent-brand/40 bg-accent-brand/5 px-3 py-1.5 text-sm font-medium text-accent-brand transition-colors hover:bg-accent-brand/10 disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-brand/40"
+            >
+              <Footprints className="h-4 w-4" aria-hidden="true" />
+              <span>Paso a paso</span>
+            </button>
+          )}
+
           {/* Ejecutar (corrida interactiva — emite codigo_ejecutado) */}
           <button
             type="button"
@@ -2031,6 +2596,17 @@ def __tutor_run_tests(student_code, cases_json):
           </button>
         </div>
       </div>
+
+      {/* HU-032: controles del paso a paso, debajo de la barra del editor. */}
+      {sesionPaso && (
+        <BarraPasoAPaso
+          estado={sesionPaso.estado}
+          ocupado={pasoOcupado}
+          onPaso={() => void avanzarPasoAPaso(false)}
+          onContinuar={() => void avanzarPasoAPaso(true)}
+          onDetener={cerrarPasoAPaso}
+        />
+      )}
 
       {/* Toast naranja cuando se intenta usar el clipboard (auto-oculta en 4s). */}
       {clipboardWarning && (
@@ -2140,6 +2716,22 @@ def __tutor_run_tests(student_code, cases_json):
                   )}
                 </button>
               )}
+              {esPseint && (
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={outputTab === "diagrama"}
+                  onClick={() => setOutputTab("diagrama")}
+                  data-testid="diagrama-tab"
+                  className={`rounded px-2.5 py-1 text-[11px] font-semibold uppercase tracking-wider transition-colors ${
+                    outputTab === "diagrama"
+                      ? "bg-white/10 text-surface"
+                      : "text-muted hover:text-surface"
+                  }`}
+                >
+                  Diagrama
+                </button>
+              )}
             </div>
 
             {/* ED-7: historial de corridas (solo en la pestana Salida) */}
@@ -2174,7 +2766,8 @@ def __tutor_run_tests(student_code, cases_json):
           </div>
 
           {/* Entrada del programa — solo en lenguajes remotos.
-              En Python el `input()` abre una ventanita durante la corrida; acá
+              En Python el `input()` pide el dato en la consola durante la
+              corrida (HU-083); acá
               el contenedor no tiene canal de vuelta, asi que los datos se
               escriben ANTES. Se muestra siempre (no detras de un toggle) para
               que el alumno cuyo `Scanner` "no le pregunta nada" encuentre por
@@ -2232,11 +2825,32 @@ def __tutor_run_tests(student_code, cases_json):
                     <span>{remoteWait}</span>
                   </div>
                 )}
+                {sesionPaso && !viewingRun && <PruebaDeEscritorio filas={sesionPaso.filas} />}
                 {consoleOutput && <pre className="whitespace-pre-wrap">{consoleOutput}</pre>}
+                {pidiendoDato && (
+                  <input
+                    ref={campoLeerRef}
+                    type="text"
+                    aria-label={rotuloDato}
+                    placeholder="Escribí el dato y apretá Enter"
+                    value={datoLeer}
+                    onChange={(e) => setDatoLeer(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault()
+                        responderLeer(datoLeer)
+                      } else if (e.key === "Escape") {
+                        e.preventDefault()
+                        responderLeer(null)
+                      }
+                    }}
+                    className="mt-1 w-full max-w-md rounded border border-white/20 bg-white/5 px-2 py-1 font-mono text-sm text-surface placeholder:text-muted focus:outline-none focus-visible:ring-2 focus-visible:ring-accent-brand/40"
+                  />
+                )}
                 {consoleError && (
                   <pre className="whitespace-pre-wrap text-danger">{consoleError}</pre>
                 )}
-                {!consoleOutput && !consoleError && !running && (
+                {!consoleOutput && !consoleError && !running && !sesionPaso && (
                   <span className="text-muted">
                     {!hasRuntime
                       ? `Todavía no hay entorno de ejecución de ${languageLabel}. Podés escribir código y trabajarlo con el tutor: tus ediciones se registran igual.`
@@ -2248,6 +2862,8 @@ def __tutor_run_tests(student_code, cases_json):
                   </span>
                 )}
               </output>
+            ) : outputTab === "diagrama" ? (
+              <PanelDiagrama fuente={diagramaFuente} error={diagramaError} />
             ) : (
               <TestResultsView results={testResults} testing={testing} />
             )}
@@ -2285,6 +2901,43 @@ def __tutor_run_tests(student_code, cases_json):
           </button>
         </div>
       </Modal>
+    </div>
+  )
+}
+
+/**
+ * HU-031: pestana Diagrama del editor PSeInt. El diagrama va sobre la
+ * superficie clara (igual que en la consigna) aunque el panel sea oscuro.
+ */
+function PanelDiagrama({
+  fuente,
+  error,
+}: {
+  fuente: string | null
+  error: ErrorPseint | null
+}): ReactNode {
+  return (
+    <div className="space-y-2 p-3">
+      {error && (
+        <output
+          aria-live="polite"
+          className="block rounded border border-danger/30 bg-danger/10 px-3 py-2 text-sm text-danger"
+        >
+          <span className="font-semibold">Línea {error.linea}:</span> {error.mensaje}
+          {fuente !== null && (
+            <span className="block text-xs text-muted">
+              Se muestra el último diagrama sin errores.
+            </span>
+          )}
+        </output>
+      )}
+      {fuente !== null ? (
+        <DiagramaFlujo fuente={fuente} />
+      ) : (
+        !error && (
+          <div className="text-sm text-muted">Escribí tu algoritmo para ver su diagrama.</div>
+        )
+      )}
     </div>
   )
 }
@@ -2339,6 +2992,13 @@ function TestResultsView({
 
 function TestResultCard({ result, index }: { result: TestCaseResult; index: number }): ReactNode {
   const r = result
+  // HU-009 C11: "º" contra "°" se ven iguales. Si falla y hubo salida, se
+  // marca el primer carácter distinto con su código. Sin salida, ya lo dice
+  // "tu programa no imprimio nada".
+  const diferencia =
+    r.type === "stdin_stdout" && !r.passed && r.comparacion !== ""
+      ? primeraDiferencia(r.expected ?? "", r.comparacion)
+      : null
   return (
     <li
       data-testid="test-result-card"
@@ -2400,6 +3060,16 @@ function TestResultCard({ result, index }: { result: TestCaseResult; index: numb
           {!r.passed && r.actual !== r.comparacion && (
             <TestKV label="En pantalla" value={r.actual} nota="el texto de input() no se compara" />
           )}
+          {diferencia && (
+            <div className="grid grid-cols-[88px_1fr] gap-2" data-testid="primer-diferencia">
+              <dt className="text-[10px] uppercase tracking-wider text-muted-soft pt-0.5">
+                Diferencia
+              </dt>
+              <dd className="min-w-0 break-words text-amber-300">
+                {describirDiferencia(diferencia)}
+              </dd>
+            </div>
+          )}
         </dl>
       )}
     </li>
@@ -2439,6 +3109,170 @@ function TestKV({
           <span className="ml-2 font-sans text-[10px] not-italic text-muted-soft">({nota})</span>
         )}
       </dd>
+    </div>
+  )
+}
+
+/**
+ * HU-032: indicador de la proxima instruccion y controles del paso a paso.
+ * La linea va en texto (no solo resaltada en el editor) para que se lea con
+ * lector de pantalla y sin depender del color.
+ */
+function BarraPasoAPaso({
+  estado,
+  ocupado,
+  onPaso,
+  onContinuar,
+  onDetener,
+}: {
+  estado: EstadoDepuracion
+  ocupado: boolean
+  onPaso: () => void
+  onContinuar: () => void
+  onDetener: () => void
+}) {
+  const terminado = estado.terminado
+  const conError = terminado && estado.resultado?.estado !== "ok"
+  const boton =
+    "inline-flex items-center gap-1.5 rounded-md border border-border-soft bg-surface px-2.5 py-1 text-xs font-medium text-ink transition-colors hover:bg-surface-alt disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-brand/40"
+  return (
+    <div
+      role="toolbar"
+      aria-label="Paso a paso"
+      className="flex flex-wrap items-center gap-2 border-b border-border-soft bg-accent-brand/5 px-3 py-1.5"
+    >
+      <p aria-live="polite" className="mr-auto text-xs text-body">
+        {terminado ? (
+          <span className={conError ? "font-medium text-danger" : "font-medium text-success"}>
+            {conError ? "El algoritmo se detuvo con un error." : "El algoritmo terminó."}
+          </span>
+        ) : (
+          <>
+            <span className="text-muted">Próxima instrucción: </span>
+            <span className="font-semibold tabular-nums text-ink">Línea {estado.linea}</span>
+            <span className="text-muted"> · en {estado.ambito}</span>
+          </>
+        )}
+      </p>
+      <button
+        type="button"
+        onClick={onPaso}
+        disabled={terminado || ocupado}
+        title="Ejecutar la próxima instrucción"
+        className={boton}
+      >
+        <StepForward className="h-3.5 w-3.5" aria-hidden="true" />
+        Siguiente paso
+      </button>
+      <button
+        type="button"
+        onClick={onContinuar}
+        disabled={terminado || ocupado}
+        title="Ejecutar hasta el final"
+        className={boton}
+      >
+        <FastForward className="h-3.5 w-3.5" aria-hidden="true" />
+        Continuar
+      </button>
+      <button type="button" onClick={onDetener} className={boton}>
+        <Square className="h-3.5 w-3.5" aria-hidden="true" />
+        {terminado ? "Cerrar paso a paso" : "Detener"}
+      </button>
+    </div>
+  )
+}
+
+/** Filas de la prueba de escritorio que se muestran (las ultimas). */
+const FILAS_VISIBLES = 500
+
+/**
+ * HU-032: la prueba de escritorio como tabla. Una columna por variable (en el
+ * orden en que aparecieron) y una fila por paso, con los valores DESPUES del
+ * paso y lo que escribio. Todas las celdas son `td` para que los encabezados
+ * de columna se lean alineados con sus valores.
+ */
+function PruebaDeEscritorio({ filas }: { filas: FilaPrueba[] }) {
+  const variables: string[] = []
+  const vistas = new Set<string>()
+  for (const f of filas) {
+    for (const nombre of Object.keys(f.valores)) {
+      if (!vistas.has(nombre)) {
+        vistas.add(nombre)
+        variables.push(nombre)
+      }
+    }
+  }
+  const ambitos = new Set(filas.map((f) => f.ambito))
+  const conAmbito = ambitos.size > 1
+  const visibles = filas.length > FILAS_VISIBLES ? filas.slice(-FILAS_VISIBLES) : filas
+  const ultimaRef = useRef<HTMLTableRowElement | null>(null)
+  const cantidad = filas.length
+  useEffect(() => {
+    if (cantidad > 0) ultimaRef.current?.scrollIntoView?.({ block: "nearest" })
+  }, [cantidad])
+  const thBase = "sticky top-0 bg-ink px-2 py-1 text-left font-semibold text-muted-soft"
+  const th = `${thBase} text-[10px] uppercase tracking-wider`
+  // Los nombres de variable se ven tal cual los escribio el alumno.
+  const thVariable = `${thBase} text-[11px] font-mono`
+  return (
+    <div className="mb-3 max-h-64 overflow-auto rounded border border-white/10">
+      <table aria-label="Prueba de escritorio" className="w-full border-collapse font-mono text-xs">
+        <thead>
+          <tr className="border-b border-white/10">
+            <th scope="col" className={th}>
+              Paso
+            </th>
+            <th scope="col" className={th}>
+              Línea
+            </th>
+            {conAmbito && (
+              <th scope="col" className={th}>
+                Ámbito
+              </th>
+            )}
+            {variables.map((v) => (
+              <th key={v} scope="col" className={thVariable}>
+                {v}
+              </th>
+            ))}
+            <th scope="col" className={th}>
+              Salida
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {filas.length === 0 && (
+            <tr>
+              <td colSpan={variables.length + (conAmbito ? 4 : 3)} className="px-2 py-2 text-muted">
+                Tocá «Siguiente paso»: cada fila muestra cómo quedan las variables después de una
+                instrucción.
+              </td>
+            </tr>
+          )}
+          {visibles.map((f, i) => (
+            <tr
+              key={f.paso}
+              ref={i === visibles.length - 1 ? ultimaRef : undefined}
+              className="border-b border-white/5 text-surface"
+            >
+              <td className="px-2 py-0.5 tabular-nums text-muted">{f.paso}</td>
+              <td className="px-2 py-0.5 tabular-nums text-muted">{f.linea}</td>
+              {conAmbito && <td className="px-2 py-0.5 text-muted">{f.ambito}</td>}
+              {variables.map((v) => (
+                <td key={v} className="px-2 py-0.5 tabular-nums">
+                  {f.valores[v] ?? ""}
+                </td>
+              ))}
+              <td className="whitespace-pre-wrap px-2 py-0.5">{f.salida.replace(/\n$/, "")}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {filas.length > FILAS_VISIBLES && (
+        <p className="px-2 py-1 text-[11px] text-muted">
+          Se muestran los últimos {FILAS_VISIBLES} pasos de {filas.length}.
+        </p>
+      )}
     </div>
   )
 }

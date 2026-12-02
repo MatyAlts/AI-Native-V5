@@ -9,15 +9,19 @@
  * con datos, los KPIs muestran "—" en color muted (PRODUCT.md auditabilidad).
  */
 import { Link } from "@tanstack/react-router"
-import { ArrowRight, LifeBuoy, ShieldAlert, Users } from "lucide-react"
+import { ArrowRight, ClipboardCheck, LifeBuoy, Users } from "lucide-react"
 import type { CohortAlertsSummary, Comision } from "../lib/api"
 
 export interface ComisionKpis {
   alumnos: number | null
   episodiosSemana: number | null
   alertas: number | null
-  adversosSemana: number | null
-  /** Pedidos de ayuda pendientes de los alumnos (null/0 = no se muestra nada). */
+  /**
+   * HU-075: entregas `submitted` (sin corregir) de `GET /entregas/conteos`.
+   * Opcional: sin el dato la celda muestra «—».
+   */
+  sinCorregir?: number | null
+  /** Errores de la plataforma sin responder (HU-076; null/0 = no se muestra nada). */
   pedidosAyudaPendientes?: number | null
   // Breakdown opcional para tooltip del KPI alertas (ADR-022). Cuando es
   // `insufficient_data=true` la card muestra "—" + tooltip explicando
@@ -42,14 +46,13 @@ export function ComisionDelDocenteCard({
     return null
   })()
 
-  const hasAdversos = kpis.adversosSemana !== null && kpis.adversosSemana > 0
   const hasActividad = kpis.episodiosSemana !== null && kpis.episodiosSemana > 0
 
   return (
     <article
       data-testid="comision-card"
       data-comision-id={comision.id}
-      className="hover-lift group relative overflow-hidden rounded-xl border border-border bg-surface flex flex-col h-full"
+      className="hover-lift group relative overflow-hidden rounded-2xl border border-border bg-surface shadow-[0_1px_3px_0_rgba(15,23,42,0.04)] flex flex-col h-full"
     >
       {/* Acento vertical brand a la izquierda */}
       <div
@@ -57,9 +60,9 @@ export function ComisionDelDocenteCard({
         className="absolute left-0 top-0 bottom-0 w-1 bg-accent-brand/0 group-hover:bg-accent-brand transition-colors duration-200"
       />
 
-      <div className="p-5 flex-1">
+      <div className="p-6 flex-1">
         {/* ═══ Kicker ═══ */}
-        <div className="flex items-start justify-between gap-3 mb-3">
+        <div className="flex items-start justify-between gap-3 mb-4">
           <div className="flex items-center gap-2 min-w-0">
             <span
               className="font-mono text-[11px] uppercase tracking-wider text-muted px-2 py-0.5 rounded bg-surface-alt border border-border-soft"
@@ -72,7 +75,7 @@ export function ComisionDelDocenteCard({
           {(comision as { invite_code?: string }).invite_code && (
             <span
               className="font-mono text-xs font-semibold text-accent-brand bg-accent-brand/10 px-2 py-1 rounded border border-accent-brand/20"
-              title="Codigo de invitacion para alumnos"
+              title="Código de invitación para alumnos"
             >
               {(comision as { invite_code?: string }).invite_code}
             </span>
@@ -85,18 +88,26 @@ export function ComisionDelDocenteCard({
             <span
               className={`h-1.5 w-1.5 rounded-full ${hasActividad ? "bg-success animate-pulse-soft" : "bg-muted-soft"}`}
             />
-            {hasActividad ? "activa" : "sin act."}
+            {hasActividad ? "activa" : "sin actividad"}
           </span>
         </div>
 
         {/* ═══ Headline ═══ */}
-        <h3 className="text-[17px] font-semibold text-ink leading-tight tracking-tight mb-4">
+        <h3 className="text-lg font-semibold text-ink leading-snug tracking-tight mb-6">
           {displayName}
         </h3>
 
         {/* ═══ KPIs grid 2x2 ═══ */}
-        <dl className="grid grid-cols-4 gap-3 mb-1" data-testid="comision-card-kpis">
+        <dl
+          className="grid grid-cols-2 gap-x-4 gap-y-5 sm:grid-cols-4 mb-1"
+          data-testid="comision-card-kpis"
+        >
           <KpiCell value={kpis.alumnos} label="alumnos" tone="default" />
+          <KpiCell
+            value={kpis.sinCorregir ?? null}
+            label="sin corregir"
+            tone={(kpis.sinCorregir ?? 0) > 0 ? "brand" : "default"}
+          />
           <KpiCell value={kpis.episodiosSemana} label="episodios" sublabel="sem." tone="default" />
           <KpiCell
             value={kpis.alertas}
@@ -108,26 +119,23 @@ export function ComisionDelDocenteCard({
             })()}
             testId="comision-card-kpi-alertas"
           />
-          <KpiCell
-            value={kpis.adversosSemana}
-            label="adversos"
-            sublabel="sem."
-            tone={hasAdversos ? "danger" : "default"}
-          />
         </dl>
       </div>
 
-      {/* ═══ Pedidos de ayuda pendientes (solo si hay) ═══ */}
+      {/* ═══ Errores de la plataforma sin responder (solo si hay) ═══ */}
       {kpis.pedidosAyudaPendientes != null && kpis.pedidosAyudaPendientes > 0 && (
         <Link
           to="/pedidos-ayuda"
           search={{ comisionId: comision.id }}
           data-testid="comision-card-pedidos-ayuda"
-          className="press-shrink inline-flex items-center gap-2 border-t border-border-soft bg-warning-soft px-5 py-2.5 text-sm font-medium text-warning hover:underline"
+          className="press-shrink inline-flex items-center gap-2 border-t border-border-soft bg-warning-soft px-6 py-3 text-sm font-medium text-warning hover:underline"
         >
           <LifeBuoy className="h-4 w-4" aria-hidden="true" />
           {kpis.pedidosAyudaPendientes}{" "}
-          {kpis.pedidosAyudaPendientes === 1 ? "pedido de ayuda" : "pedidos de ayuda"}
+          {kpis.pedidosAyudaPendientes === 1
+            ? "error de la plataforma sin responder"
+            : "errores de la plataforma sin responder"}
+          <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
         </Link>
       )}
 
@@ -137,24 +145,20 @@ export function ComisionDelDocenteCard({
           to="/progression"
           search={{ comisionId: comision.id }}
           data-testid="comision-card-cohort-link"
-          className="press-shrink flex-1 inline-flex items-center justify-center gap-2 px-4 py-3 text-sm font-medium text-ink hover:bg-accent-brand-soft hover:text-accent-brand-deep transition-colors"
+          className="press-shrink flex-1 inline-flex items-center justify-center gap-2 px-4 py-3.5 text-sm font-medium text-ink hover:bg-accent-brand-soft hover:text-accent-brand-deep transition-colors"
         >
           <Users className="h-4 w-4" />
           Ver cohorte
           <ArrowRight className="h-3.5 w-3.5 opacity-0 group-hover:opacity-100 transition-opacity" />
         </Link>
         <Link
-          to="/cohort-adversarial"
+          to="/correcciones"
           search={{ comisionId: comision.id }}
-          className={`press-shrink inline-flex items-center justify-center gap-2 px-4 py-3 text-sm font-medium border-l border-border-soft transition-colors ${
-            hasAdversos
-              ? "text-warning hover:bg-warning-soft"
-              : "text-muted hover:bg-surface-alt hover:text-ink"
-          }`}
-          title={hasAdversos ? "Hay intentos adversos esta semana" : "Adversarial events"}
+          data-testid="comision-card-corregir-link"
+          className="press-shrink flex-1 inline-flex items-center justify-center gap-2 px-4 py-3.5 text-sm font-medium border-l border-border-soft text-ink hover:bg-accent-brand-soft hover:text-accent-brand-deep transition-colors"
         >
-          <ShieldAlert className="h-4 w-4" />
-          {hasAdversos && <span className="font-mono font-semibold">{kpis.adversosSemana}</span>}
+          <ClipboardCheck className="h-4 w-4" />
+          Corregir
         </Link>
       </footer>
     </article>
@@ -173,7 +177,7 @@ function KpiCell({
   value: number | null
   label: string
   sublabel?: string
-  tone?: "default" | "warning" | "danger"
+  tone?: "default" | "warning" | "danger" | "brand"
   title?: string
   testId?: string
 }) {
@@ -184,18 +188,23 @@ function KpiCell({
         ? "text-danger"
         : tone === "warning" && value > 0
           ? "text-warning"
-          : "text-ink"
+          : tone === "brand" && value > 0
+            ? "text-accent-brand-deep"
+            : "text-ink"
 
   return (
     <div
-      className="flex flex-col gap-0.5 min-w-0"
+      className="flex flex-col gap-1.5 min-w-0"
       {...(title ? { title } : {})}
       {...(testId ? { "data-testid": testId } : {})}
     >
-      <span className={`font-mono text-xl font-semibold leading-none tracking-tight ${valueColor}`}>
+      {/* D02: números grandes, en la tipografía del panel, con cifras de ancho fijo. */}
+      <span
+        className={`text-4xl font-semibold leading-none tracking-tight tabular-nums ${valueColor}`}
+      >
         {value !== null ? value : "—"}
       </span>
-      <span className="text-[10px] uppercase tracking-wider text-muted truncate">
+      <span className="text-xs text-muted truncate">
         {label}
         {sublabel && <span className="text-muted-soft"> {sublabel}</span>}
       </span>

@@ -37,9 +37,17 @@ from tutor_service.services.clients import (
     GovernanceClient,
     RetrievalResult,
 )
+from tutor_service.services.contexto_codigo import mensaje_con_codigo
 from tutor_service.services.contexto_ejecucion import (
     construir_ultima_ejecucion,
+    construir_ultimo_probar,
     formatear_bloque,
+    formatear_bloque_probar,
+)
+from tutor_service.services.contexto_notas import agregar_nota, formatear_bloque_notas
+from tutor_service.services.contexto_pseint import (
+    CONTEXTO_PSEINT_VERSION,  # noqa: F401 — re-exportada: la versión de la guía se lee desde tutor_core (HU-034 C03)
+    contexto_pseint,
 )
 from tutor_service.services.guardrails import (
     GUARDRAILS_CORPUS_HASH,
@@ -47,6 +55,10 @@ from tutor_service.services.guardrails import (
     OveruseDetector,
 )
 from tutor_service.services.guardrails import detect as detect_adversarial_default
+from tutor_service.services.orden_ejercicios import (
+    ejercicio_anterior_completado,
+    primer_anterior_sin_completar,
+)
 from tutor_service.services.postprocess import infer_prompt_kind
 from tutor_service.services.session import SessionManager, SessionState
 
@@ -333,8 +345,8 @@ class TutorCore:
                 )
 
         # 0c. tp-entregas-correccion (Task 6.3): validar secuencialidad.
-        # Si el ejercicio resuelto tiene orden N>1, el ejercicio N-1 debe
-        # estar completado. Falla soft: si el evaluation-service no responde,
+        # Si el ejercicio resuelto tiene orden N>1, los ejercicios que existen
+        # con orden menor deben estar completados (HU-038). Falla soft: si el evaluation-service no responde,
         # se permite abrir el episodio.
         if ejercicio_orden is not None and ejercicio_orden > 1:
             await self._validate_ejercicio_secuencialidad(
@@ -832,26 +844,12 @@ class TutorCore:
                 }
             )
 
-        # 4.quater (2026-05-21): inyectar el código actual del editor como
-        # contexto al tutor. Le da awareness para responder preguntas que
-        # referencian el código del alumno ("en la línea 7 tengo un error",
-        # "¿está bien mi while?"). El tutor sigue siendo socrático — la
-        # instrucción es que USE este contexto SIN dar la solución.
-        if state.current_code and state.current_code.strip():
-            numbered = "\n".join(
-                f"{i + 1:3d}  {line}" for i, line in enumerate(state.current_code.splitlines())
-            )
-            messages.append(
-                {
-                    "role": "system",
-                    "content": (
-                        "Código que el alumno tiene actualmente en su editor "
-                        "(con número de línea — referite a líneas específicas "
-                        "cuando ayudes; NO le des la solución completa):\n"
-                        f"```\n{numbered}\n```"
-                    ),
-                }
-            )
+        # 4.quater (2026-05-21; HU-042): el código actual del editor ya NO va
+        # como mensaje `system` (el ai-gateway lo dejaba al final de un
+        # system_instruction largo y el modelo lo ignoraba). Va dentro del
+        # ÚLTIMO mensaje `user`, armado más abajo con `mensaje_con_codigo`,
+        # sólo en el payload de este turno: ni el CTR ni `state.messages`
+        # guardan el código. Ver services/contexto_codigo.py.
 
         # 4.quater.bis (tutor-ve-salida-de-ejecucion): salida (stdout/stderr) de
         # la ULTIMA ejecucion, ya truncada en la sesion. Va pegada al codigo y
@@ -864,6 +862,22 @@ class TutorCore:
                     "content": formatear_bloque(state.last_execution, state.current_code),
                 }
             )
+        # HU-009 C07: resultado del ULTIMO Probar. Un solo bloque, armado en
+        # cada turno desde la sesion (no se guarda en el historial), asi que un
+        # Probar nuevo reemplaza al anterior en vez de acumularse.
+        if state.last_probar:
+            messages.append(
+                {
+                    "role": "system",
+                    "content": formatear_bloque_probar(state.last_probar, state.current_code),
+                }
+            )
+        # HU-060: notas del alumno («Mis notas») de este episodio. Mismo criterio
+        # que Probar: un solo bloque armado en cada turno desde la sesion, nunca
+        # guardado en el historial ni en el CTR. Sin notas no se agrega nada.
+        bloque_notas = formatear_bloque_notas(state.notas)
+        if bloque_notas:
+            messages.append({"role": "system", "content": bloque_notas})
 
         # 4.ter (tutor-context-rag-rubrica): inyectar rubrica de evaluacion como
         # contexto separado del RAG. El tutor usa esta informacion para orientar
@@ -892,7 +906,9 @@ class TutorCore:
                 }
             )
 
-        messages.append({"role": "user", "content": user_message})
+        messages.append(
+            {"role": "user", "content": mensaje_con_codigo(user_message, state.current_code)}
+        )
 
         # 5. Stream del ai-gateway. ADR-040 (Sec 6.2): forwardear materia_id
         # para que el resolver BYOK aplique scope=materia primero (fallback a
@@ -1334,6 +1350,8 @@ class TutorCore:
         messages: list[dict[str, str]] = [{"role": "system", "content": system_content}]
         current_code: str | None = None
         last_execution: dict[str, Any] | None = None
+        last_probar: dict[str, Any] | None = None
+        notas: list[str] = []
         for ev in events:
             et = ev.get("event_type")
             payload = ev.get("payload") or {}
@@ -1351,6 +1369,15 @@ class TutorCore:
                     current_code = code
                 if et == "codigo_ejecutado":
                     last_execution = construir_ultima_ejecucion(payload)
+            elif et == "tests_ejecutados":
+                # HU-009 C07: mismo armado que la sesion viva, con el codigo
+                # que habia al momento de ese Probar.
+                last_probar = construir_ultimo_probar(payload, current_code)
+            elif et == "anotacion_creada":
+                # HU-060: mismas notas que vio la sesion viva, en el mismo orden.
+                content = payload.get("content")
+                if isinstance(content, str):
+                    notas = agregar_nota(notas, content)
 
         state = SessionState(
             episode_id=episode_id,
@@ -1371,6 +1398,8 @@ class TutorCore:
             rubrica_context=rubrica_context,
             current_code=current_code,
             last_execution=last_execution,
+            last_probar=last_probar,
+            notas=notas,
         )
         await self.sessions.set(state)
         # FIX A: reponer el contador atómico de seq desde el max seq ya
@@ -1635,6 +1664,12 @@ class TutorCore:
         )
         # Publicar como el estudiante (su reflexión, su autoría)
         await self._publicar_evento(event, state, seq, user_id)
+        # HU-060: la nota queda en la sesión para que el tutor la lea como
+        # contexto en el turno siguiente. Recién después de publicarla, para que
+        # la sesión viva y la reanudada (que la lee del CTR) vean lo mismo.
+        # next_seq() ya persistió la sesión arriba: actualizamos y persistimos.
+        state.notas = agregar_nota(state.notas, contenido)
+        await self.sessions.set(state)
         await self._record_overuse_non_prompt_event(event)
         return seq
 
@@ -1930,6 +1965,10 @@ class TutorCore:
         # Caller = estudiante (su accion directa), no service account.
         await self._publicar_evento(event, state, seq, user_id)
         await self._record_overuse_non_prompt_event(event)
+        # HU-009 C07: recien con el evento publicado, la sesion "ve" el Probar
+        # (misma disciplina que emit_codigo_ejecutado). Reemplaza al anterior.
+        state.last_probar = construir_ultimo_probar(payload, state.current_code)
+        await self.sessions.set(state)
         return seq
 
     # ── Reflexion metacognitiva post-cierre (ADR-035) ────────────────────
@@ -2184,7 +2223,8 @@ class TutorCore:
         """Valida que el ejercicio anterior esté completado antes de abrir el siguiente.
 
         tp-entregas-correccion (Task 6.3): consulta el evaluation-service para
-        verificar que `ejercicio_orden - 1` está completado en la entrega del alumno.
+        verificar que todos los ejercicios que existen con orden menor estén
+        completados en la entrega del alumno (HU-038, `orden_ejercicios.py`).
 
         Falla soft: si el evaluation-service no responde, se permite abrir el episodio
         (mejor UX que bloquear por indisponibilidad del servicio).
@@ -2227,15 +2267,15 @@ class TutorCore:
 
                 entrega = entregas_data[0]
                 estados = entrega.get("ejercicio_estados", [])
-                prev_orden = ejercicio_orden - 1
-                prev_completado = any(
-                    e.get("orden") == prev_orden and e.get("completado") for e in estados
-                )
-                if not prev_completado:
+                # HU-038: cuentan los ejercicios anteriores QUE EXISTEN, no
+                # `ejercicio_orden - 1` (con huecos en la numeracion ese numero
+                # puede no existir y el TP quedaba trabado).
+                if not ejercicio_anterior_completado(ejercicio_orden, estados):
+                    falta = primer_anterior_sin_completar(ejercicio_orden, estados)
                     raise HTTPException(
                         status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
                         detail=(
-                            f"Debes completar el ejercicio {prev_orden} "
+                            f"Debes completar el ejercicio {falta} "
                             f"antes de abrir el ejercicio {ejercicio_orden}"
                         ),
                     )
@@ -2446,8 +2486,8 @@ class TutorCore:
              pregunta antes de pista, nivel socrático mínimo) + instrucciones.
           3. Mapa privado de navegación: rúbrica + heurística de cierre +
              prerrequisitos.
-          4. Casos de prueba que se evalúan (privados — el tutor es servicio
-             interno y los usa para orientar sin revelarlos).
+          4. Casos de prueba que se evalúan: los públicos completos; de los
+             ocultos, solo el nombre (HU-009 C06).
           5. Banco socrático N1-N4 (preguntas + señales ✓/✗).
           6. Misconceptions anticipadas + pregunta diagnóstica.
           7. Respuesta-pista por nivel (anti-soluciones).
@@ -2487,6 +2527,14 @@ class TutorCore:
             # genérico sin etiqueta.
             language = ejercicio.get("language") or DEFAULT_LANGUAGE
             parts.append(f"\n\nCódigo inicial:\n```{language}\n{ejercicio['inicial_codigo']}\n```")
+
+        # Bloque 1b — guía de PSeInt (HU-034; versión en CONTEXTO_PSEINT_VERSION, hoy 1.0.0).
+        # Sólo para ejercicios/TPs en PSeInt; para cualquier otro lenguaje no
+        # agrega nada y el contexto queda idéntico. Va acá y no en el prompt
+        # del tutor, que no se toca (coautoría Ana Garis).
+        guia_pseint = contexto_pseint(ejercicio.get("language"))
+        if guia_pseint:
+            parts.append(guia_pseint)
 
         # Bloque 2 — reglas operativas del tutor para este ejercicio (F2). Antes
         # solo se inyectaba `instrucciones_adicionales`; ahora también las flags
@@ -2540,13 +2588,14 @@ class TutorCore:
                 "\n\n## Mapa privado de navegación (NO revelar al estudiante)\n" + "\n".join(nav)
             )
 
-        # Bloque 3.bis — casos de prueba que se evalúan (F2). El tutor es un
-        # servicio interno: PUEDE ver los tests ocultos (`is_public=false`) y su
-        # `expected` para saber qué comportamiento se verifica. El system
-        # message le prohíbe explícitamente filtrarlos al estudiante — mismo
-        # criterio que el mapa privado de navegación. Esto NO toca el filtrado
-        # `is_public` del academic-service hacia el alumno (A0.3), que sigue
-        # intacto: acá el destinatario es el LLM, no el cliente.
+        # Bloque 3.bis — casos de prueba que se evalúan (F2). Los PÚBLICOS van
+        # completos (entrada y salida esperada): el alumno ya los ve en Probar.
+        # De los OCULTOS (`is_public=false`) va SOLO el nombre (HU-009 C06): con
+        # la entrada y la salida esperada a la vista, el tutor se los dictaba al
+        # alumno pese a la prohibición del system message (prueba 2 del
+        # 20/11/2026: dio "250 km / 8 l", los datos del oculto, 2 de 2 veces).
+        # Prohibirle filtrarlos no alcanzó; no dárselos sí. Esto NO toca el
+        # filtrado `is_public` del academic-service hacia el alumno (A0.3).
         test_cases = ejercicio.get("test_cases") or []
         if isinstance(test_cases, list) and test_cases:
             tc_lines: list[str] = []
@@ -2554,11 +2603,15 @@ class TutorCore:
                 if not isinstance(tc, dict):
                     continue
                 nombre = tc.get("name") or tc.get("id") or "(test)"
-                visibilidad = "público" if tc.get("is_public") is True else "oculto"
+                es_publico = tc.get("is_public") is True
+                visibilidad = "público" if es_publico else "oculto"
                 linea = f"- [{visibilidad}] {nombre}"
                 tipo = tc.get("type")
                 if tipo:
                     linea += f" ({tipo})"
+                if not es_publico:
+                    tc_lines.append(linea)
+                    continue
                 entrada = tc.get("code")
                 if entrada:
                     linea += f"\n  - Entrada/código:\n    ```\n    {entrada}\n    ```"

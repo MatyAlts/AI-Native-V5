@@ -14,7 +14,7 @@
  * limpiamos sessionStorage y llamamos onExit().
  */
 import { CTRClient } from "@platform/ctr-client"
-import { HelpButton, MarkdownRenderer } from "@platform/ui"
+import { HelpButton, MarkdownRenderer, Modal } from "@platform/ui"
 import {
   BookOpen,
   Bot,
@@ -43,6 +43,7 @@ import { ReflectionModal } from "../components/ReflectionModal"
 import { useMediaQuery } from "../hooks/useMediaQuery"
 import { type LatchAbandono, crearLatchAbandono } from "../lib/abandonLatch"
 import {
+  ApiError,
   type AvailableTarea,
   type Classification,
   DEFAULT_LANGUAGE,
@@ -51,8 +52,8 @@ import {
   LANGUAGE_PLACEHOLDER,
   type Language,
   type TestCasePublic,
-  classifyEpisode,
   closeEpisode,
+  createOrGetEntrega,
   emitCodigoEjecutado,
   emitCopiaIntentada,
   emitEdicionCodigo,
@@ -74,9 +75,12 @@ import {
   readArtefactoDraft,
   saveArtefactoDraft,
 } from "../lib/artefactos"
+import { type AvisoCierre, type ResultadoProbar, avisoAntesDeCerrar } from "../lib/avisoCierre"
 import { type CodigoResuelto, esPlaceholder, resolverCascadaDeCodigo } from "../lib/cascadaCodigo"
+import { clasificarConReintentos } from "../lib/clasificacionConReintentos"
 import { codigoEntregadoDe } from "../lib/codigoEntregado"
 import { mensajeAvisoDescartado } from "../lib/ctrDropAviso"
+import { limpiarEtiquetasTutor, limpiarEtiquetasTutorParcial } from "../lib/etiquetasTutor"
 import {
   marcarActividad,
   msDeLecturaContables,
@@ -110,7 +114,7 @@ export interface EjercicioContext {
   entregaId: string
   ejercicioId: string
   ejercicioOrden: number
-  /** TP del ejercicio. Opcional: lo usa "Pedir ayuda" cuando la TP aun no se cargo (pantalla de error). */
+  /** TP del ejercicio. Opcional: lo usa "Errores de la plataforma" cuando la TP aun no se cargo (pantalla de error). */
   tareaId?: string
 }
 
@@ -197,6 +201,9 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
   const [ejercicioId, setEjercicioId] = useState<string | null>(
     ejercicioContext?.ejercicioId ?? null,
   )
+  // HU-022 (F30): si es el último ejercicio de la TP, el cierre no ofrece un
+  // "Siguiente ejercicio" que no existe. Se resuelve en la hidratación.
+  const [esUltimoEjercicio, setEsUltimoEjercicio] = useState(false)
   const [messages, setMessages] = useState<Message[]>([])
   // Indicador de ACTIVIDAD en curso (no es la clasificacion final del classifier,
   // que se deriva post-cierre — ADR-020). Refleja el CANAL de actividad que el
@@ -209,6 +216,10 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
   const [streaming, setStreaming] = useState(false)
   const [classification, setClassification] = useState<Classification | null>(null)
   const [classificationFailed, setClassificationFailed] = useState<boolean>(false)
+  // HU-050 C04: el classifier siguió respondiendo 202 «traza incompleta»
+  // después de todos los reintentos. No es un error: el CTR no terminó de
+  // guardar el cierre todavía.
+  const [classificationPending, setClassificationPending] = useState<boolean>(false)
   const [error, setError] = useState<string | null>(null)
   // Contador para "Reintentar" cuando el episodio no se pudo abrir: cambiarlo
   // re-dispara la hidratacion sin remontar la pantalla.
@@ -326,6 +337,31 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
   // `submitting` queda solo para el estado visual (`disabled`). Compartida por
   // cerrar Y pausar: son mutuamente excluyentes (no cerrar y abandonar a la vez).
   const actionInFlightRef = useRef(false)
+
+  // HU-053 C02: resultado del ULTIMO "Probar" de este episodio (null = nunca
+  // lo toco). Decide si cerrar pide confirmacion (`avisoAntesDeCerrar`).
+  const ultimoProbarRef = useRef<ResultadoProbar | null>(null)
+  const [avisoCierre, setAvisoCierre] = useState<AvisoCierre | null>(null)
+  // "Cerrar igual" (HU-063, decision C del 30/11/2026, reemplaza la opcion B
+  // de HU-053): el ejercicio queda COMPLETADO como en cualquier cierre, con el
+  // conteo del ultimo Probar en el PATCH. Lo unico que cambia es la pantalla de
+  // cierre, que no felicita: dice que se cerro sin pasar todas las pruebas (o
+  // sin probarlas). Guarda el aviso que el alumno acepto.
+  const [cierreSinResolver, setCierreSinResolver] = useState<AvisoCierre | null>(null)
+  // HU-053 C03: el marcado del ejercicio fallo (crear la entrega o el PATCH).
+  // La pantalla de cierre lo dice en vez de felicitar. HU-071: distingue por
+  // que no se marco: sin codigo (guarda BUG-1) o con el TP ya entregado (409).
+  const [registroPendiente, setRegistroPendiente] = useState<RegistroPendiente | null>(null)
+  // HU-053 C03: el episodio monto SIN contexto de ejercicio (no paso por la
+  // pagina del TP) pero su estado dice de que ejercicio es. Con esto el cierre
+  // obtiene la entrega (POST /entregas, idempotente) y marca el ejercicio.
+  const ejercicioServidorRef = useRef<{
+    tareaId: string
+    comisionId: string
+    ejercicioId: string
+    ejercicioOrden: number
+  } | null>(null)
+  const entregaObtenidaRef = useRef<string | null>(null)
 
   // P-17: cliente CTR con cola persistente (localStorage) + reintentos con
   // backoff + preservacion de orden por episodio. Hoy solo cablea los eventos
@@ -532,6 +568,18 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
         // no. Sin esto, un F5 dejaba la ejecucion server-side sin el id del
         // ejercicio y el boton volvia a "no disponible".
         if (state.ejercicio_id) setEjercicioId(state.ejercicio_id)
+        ejercicioServidorRef.current =
+          entregaId == null &&
+          state.ejercicio_id &&
+          state.ejercicio_orden != null &&
+          state.comision_id
+            ? {
+                tareaId: state.tarea_practica_id,
+                comisionId: state.comision_id,
+                ejercicioId: state.ejercicio_id,
+                ejercicioOrden: state.ejercicio_orden,
+              }
+            : null
 
         // F1 + codigo inicial (ADR-047). Para TPs multi-ejercicio el ejercicio
         // y sus test cases PUBLICOS viven en el banco; los traemos una sola vez
@@ -549,6 +597,9 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
             const tpEjs = await listEjerciciosTp(state.tarea_practica_id)
             if (cancelled) return
             const match = tpEjs.find((te) => te.orden === ordenEfectivo)
+            setEsUltimoEjercicio(
+              tpEjs.length > 0 && ordenEfectivo === Math.max(...tpEjs.map((te) => te.orden)),
+            )
             resolvedTests = (match?.ejercicio?.test_cases ?? []).filter(
               (tc) => tc.is_public !== false,
             )
@@ -762,7 +813,20 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
     await handleSend(msg)
   }
 
-  async function handleClose() {
+  // HU-053 C02: "Cerrar episodio" con pruebas publicas en rojo (o sin haber
+  // probado) pregunta antes, en un modal de la plataforma (no un confirm
+  // nativo). Sin aviso, cierra como siempre.
+  function pedirCierre() {
+    if (actionInFlightRef.current) return
+    const aviso = avisoAntesDeCerrar(testCases.length, language, ultimoProbarRef.current)
+    if (aviso) {
+      setAvisoCierre(aviso)
+      return
+    }
+    void handleClose()
+  }
+
+  async function handleClose(opciones: { sinResolver?: AvisoCierre } = {}) {
     // Guard doble-submit (NB-11): ref SINCRONICA (no el state async) — un segundo
     // click en el mismo tick ve el flag ya seteado y aborta. Consistente con NB-10.
     if (actionInFlightRef.current) return
@@ -785,21 +849,32 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
       setSubmitting(false)
       return
     }
+    if (opciones.sinResolver) {
+      // "Cerrar igual" (HU-063): el ejercicio se completa igual (abajo); solo
+      // cambia lo que dice la pantalla de cierre.
+      setCierreSinResolver(opciones.sinResolver)
+    }
     // Hallazgo #1: cerrar el episodio TAMBIEN completa el ejercicio. Antes solo
     // lo marcaban "Siguiente ejercicio" y el cierre del modal de reflexion: si
     // el alumno cerraba y recargaba antes, el ejercicio quedaba pendiente.
     // Idempotente (markedCompletedRef) — los otros dos caminos pasan a no-op.
     // Best-effort: un fallo de marcado no debe romper reflexion ni clasificacion.
+    // Un fallo de marcado no rompe reflexion ni clasificacion: queda en
+    // `registroPendiente` y la pantalla de cierre lo dice (HU-053 C03).
     try {
       await markEjercicioCompletedOnce()
     } catch (e) {
-      console.warn("mark ejercicio completed on close failed (best-effort):", e)
+      console.warn("mark ejercicio completed on close failed:", e)
+      setRegistroPendiente("sin-registrar")
     }
     setClosed(true)
     setReflectionTargetId(episodeId)
     try {
-      const c = await classifyEpisode(episodeId)
-      setClassification(c)
+      // HU-050: reintenta mientras el CTR no guardó el cierre (202), todo
+      // dentro de 60 s. `null` = sigue incompleta: aviso, no error.
+      const c = await clasificarConReintentos(episodeId)
+      if (c) setClassification(c)
+      else setClassificationPending(true)
     } catch (e) {
       // Best-effort: no bloqueamos el cierre si falla la clasificación,
       // pero seteamos el flag para mostrar un panel de fallback en lugar
@@ -854,7 +929,7 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
   // el segundo es no-op. Si el marcado falla, liberamos el guard para permitir
   // que el otro camino lo reintente (best-effort — no bloquea la navegacion).
   async function markEjercicioCompletedOnce() {
-    if (!ejercicioContext) return
+    if (!ejercicioContext && !ejercicioServidorRef.current) return
     if (markedCompletedRef.current) return
 
     // FLUSH ANTES DE MARCAR (QA 2026-08-31). El borrador solo se guarda desde
@@ -866,6 +941,18 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
     // call-sites. Llegaba tarde: para cuando el editor volcaba el buffer, el
     // ejercicio ya estaba marcado.
     flushEditorRef.current?.()
+
+    // HU-053 C03: a que entrega y ejercicio va el marcado. Sin contexto de
+    // navegacion la entrega puede no existir todavia: se obtiene (o se crea)
+    // con el mismo POST que usa la pagina del TP.
+    let destino: EjercicioContext
+    try {
+      destino = await destinoDelMarcado()
+    } catch (e) {
+      console.warn("no se pudo obtener la entrega para marcar el ejercicio:", e)
+      setRegistroPendiente("sin-registrar")
+      return
+    }
 
     // Y si despues del flush TODAVIA no hay codigo, no se marca completado.
     //
@@ -887,9 +974,7 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
     // va a encontrar y el submit iba a rechazarlo igual — pero mas tarde y en
     // el estado del que no se sale. Esto adelanta el fallo a donde todavia hay
     // arreglo.
-    const hayCodigo =
-      collectArtefactoDrafts(ejercicioContext.entregaId, [ejercicioContext.ejercicioOrden]).length >
-      0
+    const hayCodigo = collectArtefactoDrafts(destino.entregaId, [destino.ejercicioOrden]).length > 0
     if (!hayCodigo) {
       // Cerrar SIN editar un ejercicio que el editor mostro con codigo propio
       // del alumno (snapshot, incluido el heredado por REAPERTURA, o el codigo
@@ -903,10 +988,15 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
         siembra != null &&
         (siembra.origen === "snapshot" || siembra.origen === "codigo-entregado") &&
         siembra.codigo.trim() !== ""
-      if (huboEdicionRef.current || !esCodigoPropio) return
-      saveArtefactoDraft(ejercicioContext.entregaId, {
-        orden: ejercicioContext.ejercicioOrden,
-        ejercicio_id: ejercicioContext.ejercicioId,
+      if (huboEdicionRef.current || !esCodigoPropio) {
+        // HU-071: la pantalla de cierre dice que no quedo marcado y por que,
+        // en vez de prometer que el docente lo va a ver.
+        setRegistroPendiente("sin-codigo")
+        return
+      }
+      saveArtefactoDraft(destino.entregaId, {
+        orden: destino.ejercicioOrden,
+        ejercicio_id: destino.ejercicioId,
         episode_id: episodeId,
         codigo: siembra.codigo,
         language,
@@ -915,14 +1005,57 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
 
     markedCompletedRef.current = true
     try {
+      // HU-063: el conteo del ULTIMO Probar (solo corre las pruebas publicas).
+      // Sin Probar no hay conteo.
+      const probar = ultimoProbarRef.current
       await markEjercicioCompleted(
-        ejercicioContext.entregaId,
-        ejercicioContext.ejercicioOrden,
+        destino.entregaId,
+        destino.ejercicioOrden,
         episodeId,
-        ejercicioContext.ejercicioId,
+        destino.ejercicioId,
+        undefined,
+        probar ? { pasadas: probar.total - probar.failed, total: probar.total } : null,
       )
-    } catch {
+      setRegistroPendiente(null)
+    } catch (e) {
+      // Se libera el guard para que otro camino (reflexion, pantalla de
+      // cierre) lo reintente; mientras tanto la pantalla avisa (HU-053 C03).
+      // HU-071: el 409 por estado es a proposito (la entrega ya no esta en
+      // draft/returned): el TP ya fue entregado y reintentar no lo arregla.
+      console.warn("mark ejercicio completed failed:", e)
       markedCompletedRef.current = false
+      setRegistroPendiente(esTpYaEntregado(e) ? "ya-entregado" : "sin-registrar")
+    }
+  }
+
+  async function destinoDelMarcado(): Promise<EjercicioContext> {
+    if (ejercicioContext) return ejercicioContext
+    const ej = ejercicioServidorRef.current
+    if (!ej) throw new Error("el episodio no es de un ejercicio")
+    if (!entregaObtenidaRef.current) {
+      const entrega = await createOrGetEntrega(
+        { tarea_practica_id: ej.tareaId, comision_id: ej.comisionId },
+        getToken,
+      )
+      entregaObtenidaRef.current = entrega.id
+    }
+    const entregaObtenida = entregaObtenidaRef.current
+    // Sin contexto, el editor guardo el borrador con el scope del episodio
+    // (`onEditDebounced`). Se copia al de la entrega, que es de donde lo lee
+    // la entrega del TP.
+    const borrador = readArtefactoDraft(episodeId, MONOLITHIC_ORDEN)
+    if (borrador && borrador.episode_id === episodeId) {
+      saveArtefactoDraft(entregaObtenida, {
+        ...borrador,
+        orden: ej.ejercicioOrden,
+        ejercicio_id: ej.ejercicioId,
+      })
+    }
+    return {
+      entregaId: entregaObtenida,
+      ejercicioId: ej.ejercicioId,
+      ejercicioOrden: ej.ejercicioOrden,
+      tareaId: ej.tareaId,
     }
   }
 
@@ -954,12 +1087,23 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
   // guard, el classify async terminaba en ~2s y el component swap dejaba al
   // modal huérfano (montado por 1 frame y desaparecido). ADR-035 declara la
   // reflexion metacognitiva como señal canónica N4 — no opcional saltearla.
+  // HU-053/HU-063: la pantalla de cierre no felicita si el ejercicio no se
+  // pudo registrar, ni si el alumno cerro igual con pruebas en rojo o sin
+  // probar. No registrarlo manda: es lo que el alumno tiene que resolver.
+  const ejercicioPendiente: EjercicioPendiente | null = registroPendiente
+    ? registroPendiente
+    : cierreSinResolver
+      ? cierreSinResolver
+      : null
+
   if (classification && reflectionTargetId === null) {
     return (
       <ClassificationPanel
         classification={classification}
         skippedReflection={skippedReflection}
+        ejercicioPendiente={ejercicioPendiente}
         isMultiExercise={ejercicioContext != null}
+        esUltimoEjercicio={esUltimoEjercicio}
         onReset={async () => {
           setClassification(null)
           // NB-12: dedupe compartido con el camino del ReflectionModal.
@@ -973,8 +1117,23 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
   // Fallback: el episodio cerró pero la clasificación falló. Mejor mostrar
   // un panel explícito que dejar al alumno en limbo viendo la UI del
   // episodio activo (con `closed=true` pero sin feedback ni CTA claro).
-  if (classificationFailed && reflectionTargetId === null) {
-    return <ClassificationFallbackPanel onReset={salir} />
+  if ((classificationFailed || classificationPending) && reflectionTargetId === null) {
+    return (
+      <ClassificationFallbackPanel
+        onReset={salir}
+        ejercicioPendiente={ejercicioPendiente}
+        isMultiExercise={ejercicioContext != null}
+        esUltimoEjercicio={esUltimoEjercicio}
+        procesando={!classificationFailed && classificationPending}
+      />
+    )
+  }
+
+  // HU-009 C05: el alumno cerró el modal de reflexión antes de que llegara la
+  // clasificación. Se espera acá (y no en la lista de ejercicios) para que el
+  // cierre termine siempre en la misma pantalla.
+  if (closed && reflectionTargetId === null) {
+    return <ClosingWaitPanel />
   }
 
   if (!tarea) {
@@ -993,7 +1152,7 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
               Reintentar
             </button>
           )}
-          {/* Pedir ayuda a una PERSONA cuando el ejercicio no abrio. Sin la TP
+          {/* Reportar el error a una PERSONA cuando el ejercicio no abrio. Sin la TP
               (TP monolitica tras un F5, sin contexto) no hay a que adjuntarlo:
               el boton no se muestra y queda "Volver". No toca el episodio. */}
           {error === EPISODIO_NO_SE_ABRIO && ejercicioContext?.tareaId && (
@@ -1104,6 +1263,7 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
         onToggleMaximize={isMobile ? undefined : toggleEditorMaximized}
         onTestsRun={(result) => {
           marcarActividad()
+          ultimoProbarRef.current = { total: result.total, failed: result.failed }
           // F1: correr tests es actividad de EJECUCION (N3), igual que "Ejecutar".
           setMaxActividad((a) => (a < 3 ? 3 : a))
           // Emitir tests_ejecutados al CTR (conteos agregados). Va por la cola
@@ -1148,6 +1308,10 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
             stdout: result.output,
             stderr: result.error ?? "",
             duration_ms: Math.round(result.durationMs),
+            // HU-030, C09: el CTR registra que motor corrio el codigo
+            // (`pseint-ts-X.Y.Z` para PSeInt). Sin valor (lenguaje remoto),
+            // el tutor-service deja su default.
+            ...(result.runtime ? { runtime: result.runtime } : {}),
           }
           emitirConCola(
             (c) => c.codigoEjecutado(payloadEjecucion),
@@ -1269,6 +1433,15 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
           const isLastTutor =
             m.role === "tutor" && messages.findLastIndex((mm) => mm.role === "tutor") === i
           const isUser = m.role === "user"
+          // HU-053 C01: el alumno no ve las etiquetas internas del metodo. Es
+          // solo presentacion: `m.content` (y la traza) quedan como vinieron.
+          // Mientras el ultimo mensaje se esta escribiendo, se esconde tambien
+          // una etiqueta que llego partida entre chunks.
+          const contenido = isUser
+            ? m.content
+            : streaming && isLastTutor
+              ? limpiarEtiquetasTutorParcial(m.content)
+              : limpiarEtiquetasTutor(m.content)
           return (
             <div
               key={`${m.ts}-${i}`}
@@ -1305,9 +1478,9 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
                       se veian los asteriscos crudos). El mensaje del alumno queda
                       como texto plano (whitespace-pre-wrap). */}
                   {isUser ? (
-                    m.content
-                  ) : m.content ? (
-                    <MarkdownRenderer content={m.content} />
+                    contenido
+                  ) : contenido ? (
+                    <MarkdownRenderer content={contenido} />
                   ) : streaming ? (
                     <span className="inline-flex gap-1 items-center text-muted">
                       <span className="inline-block w-1.5 h-1.5 rounded-full bg-muted animate-pulse-soft" />
@@ -1525,7 +1698,7 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
           )}
           <button
             type="button"
-            onClick={handleClose}
+            onClick={pedirCierre}
             disabled={submitting}
             data-testid="close-episode-button"
             // ED-2: "Cerrar episodio" es la accion que TERMINA el episodio y
@@ -1656,6 +1829,44 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
         </PanelGroup>
       )}
 
+      {/* HU-053 C02: cerrar con pruebas en rojo pregunta antes. */}
+      <Modal
+        isOpen={avisoCierre !== null}
+        onClose={() => setAvisoCierre(null)}
+        title={
+          avisoCierre === "sin-probar"
+            ? "Todavía no probaste tu código"
+            : "Todavía no pasan todas las pruebas"
+        }
+        size="sm"
+      >
+        <p className="text-sm leading-relaxed text-body">
+          {avisoCierre === "sin-probar"
+            ? "Este ejercicio tiene pruebas y todavía no las corriste con «Probar». Si cerrás igual, el ejercicio queda cerrado sin saber si las pasa."
+            : "La última vez que tocaste «Probar», alguna prueba no pasó. Si cerrás igual, el ejercicio queda cerrado y tu docente va a ver cuántas pruebas pasaron."}
+        </p>
+        <div className="mt-5 flex flex-wrap justify-end gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              const aviso = avisoCierre
+              setAvisoCierre(null)
+              void handleClose(aviso ? { sinResolver: aviso } : {})
+            }}
+            className="press-shrink px-4 py-2 text-sm font-medium border border-border rounded-md text-body hover:bg-surface-alt transition-colors"
+          >
+            Cerrar igual
+          </button>
+          <button
+            type="button"
+            onClick={() => setAvisoCierre(null)}
+            className="press-shrink px-4 py-2 text-sm font-medium rounded-md bg-accent-brand text-white hover:bg-accent-brand-deep transition-colors"
+          >
+            Volver al ejercicio
+          </button>
+        </div>
+      </Modal>
+
       <ReflectionModal
         isOpen={reflectionTargetId !== null}
         episodeId={reflectionTargetId}
@@ -1670,22 +1881,19 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
               window.localStorage.setItem(`episode_${episodeId}_reflection_skipped`, "1")
             }
           }
-          // Cierre/skip del modal de reflexión:
-          // - Si ya hay classification cargada, el render condicional muestra
-          //   ClassificationPanel (la pantalla N4) y desde ahí el alumno
-          //   navega con "Siguiente ejercicio →".
-          // - Si NO hay classification (classify falló silent o tardó >timeout
-          //   y el user cerró el modal antes), el alumno quedaba ATASCADO en
-          //   la EpisodePage con `closed=true` sin acción clara. Ahora si es
-          //   multi-ejercicio marcamos el ejercicio completo + onExit; si es
-          //   TP single, solo onExit (vuelve a /materia/$id).
-          if (!classification) {
-            // NB-12: dedupe compartido con el camino del ClassificationPanel.
-            // Best-effort: si falla, la TP queda con el ejercicio sin marcar
-            // pero el alumno puede volver a entrar y completar.
-            await markEjercicioCompletedOnce()
-            salir()
-          }
+          // Cierre/skip del modal de reflexión. El destino es SIEMPRE una
+          // pantalla de cierre, nunca la salida directa (HU-009 C05):
+          // - classification cargada: ClassificationPanel.
+          // - classify falló: ClassificationFallbackPanel.
+          // - classify todavía en vuelo: ClosingWaitPanel hasta que resuelva o
+          //   falle, y después una de las dos de arriba.
+          // Antes, si la clasificación no había llegado, se salía con
+          // `salir()`: el mismo cierre terminaba a veces en la pantalla y a
+          // veces en la lista, según cuánto tardara el classifier.
+          // NB-12: dedupe compartido con el camino del ClassificationPanel.
+          // handleClose ya marcó el ejercicio; esto es no-op salvo que aquel
+          // marcado haya fallado (best-effort).
+          await markEjercicioCompletedOnce()
         }}
       />
 
@@ -1757,16 +1965,16 @@ function PanelHeader({
   return (
     <div
       data-testid={`section-kicker-${level.toLowerCase()}`}
-      className="relative px-4 py-3 border-b border-border-soft bg-surface-alt/40 flex items-center gap-3"
+      className="relative px-4 py-3.5 border-b border-border-soft bg-surface-alt/40 flex items-center gap-3"
     >
       {/* Banda vertical del color del nivel */}
       <div
         aria-hidden="true"
-        className="absolute left-0 top-0 bottom-0 w-0.5"
+        className="absolute left-0 top-0 bottom-0 w-1"
         style={{ backgroundColor: colorVar }}
       />
       <div
-        className="inline-flex h-6 w-6 items-center justify-center rounded-md"
+        className="inline-flex h-8 w-8 items-center justify-center rounded-md [&>svg]:h-4 [&>svg]:w-4"
         style={{
           backgroundColor: `color-mix(in oklch, ${colorVar} 12%, transparent)`,
           color: colorVar,
@@ -1776,12 +1984,12 @@ function PanelHeader({
       </div>
       <div className="flex flex-col gap-0 min-w-0 flex-1">
         <span
-          className="text-[9px] uppercase tracking-[0.14em] font-semibold leading-none"
+          className="text-[10px] uppercase tracking-[0.14em] font-semibold leading-none"
           style={{ color: colorVar }}
         >
           {level}
         </span>
-        <h2 className="text-sm font-semibold text-ink leading-tight tracking-tight">{label}</h2>
+        <h2 className="text-lg font-bold text-ink leading-tight tracking-tight">{label}</h2>
       </div>
       {badge && (
         <span
@@ -2055,11 +2263,12 @@ function buildSinReflexionFeedback(): {
   mensaje: string
   sugerencias: string[]
 } {
+  // Sin jerga (HU-009 C05): nada de "N4" ni "apropiación". Lo lee un alumno.
   return {
     tono: "neutro",
-    titulo: "Tu trabajo quedo registrado",
+    titulo: "Tu trabajo quedó registrado",
     mensaje:
-      "Cerraste el episodio sin pasar por la reflexion final. Esa instancia es opcional pero es donde el modelo N4 captura la apropiacion reflexiva del trabajo que hiciste. La proxima vez, si tenes 2 minutos, dedicalos a contestar las 3 preguntas — sirve mas para vos que para el sistema.",
+      "Cerraste el ejercicio sin contestar las preguntas del final. Son opcionales, así que está bien. La próxima vez, si tenés dos minutos, contestalas: pensar qué aprendiste y qué te costó te sirve a vos más que a nadie.",
     sugerencias: [],
   }
 }
@@ -2077,53 +2286,74 @@ const FEEDBACK_SUBGRUPO: Record<
     tono: "positivo",
     titulo: "¡Muy bien!",
     mensaje:
-      "Resolviste por tu cuenta, sin apoyarte en el tutor: mostraste autonomia y la sostuviste hasta llegar a la solucion. Asi se construye criterio propio.",
+      "Resolviste por tu cuenta, sin apoyarte en el tutor: mostraste autonomía y la sostuviste hasta llegar a la solución. Así se construye criterio propio.",
   },
   colaborador_reflexivo: {
     tono: "positivo",
     titulo: "¡Muy bien!",
     mensaje:
-      "Usaste el tutor para pensar, no para que te resuelva: preguntaste, probaste por tu cuenta y seguiste elaborando sobre lo que te devolvia. Ese es el uso que mas te hace aprender.",
+      "Usaste el tutor para pensar, no para que te resuelva: preguntaste, probaste por tu cuenta y seguiste elaborando sobre lo que te devolvía. Ese es el uso que más te hace aprender.",
   },
   autonomo_trabado: {
     tono: "neutro",
     titulo: "Vas por buen camino",
     mensaje:
-      "Insististe por tu cuenta un buen rato, pero te quedaste trabado sin llegar a destrabarte. Intentar solo esta perfecto; cuando te frenes mucho, pedile una pista al tutor para avanzar sin que te de la solucion.",
+      "Insististe por tu cuenta un buen rato, pero te quedaste trabado sin llegar a destrabarte. Intentar solo está perfecto; cuando te frenes mucho, pedile una pista al tutor para avanzar sin que te dé la solución.",
   },
   escribe_sin_validar: {
     tono: "neutro",
     titulo: "Buen avance",
     mensaje:
-      "Escribiste bastante codigo, pero casi no lo ejecutaste para comprobar si hacia lo que esperabas. Correr lo que vas armando seguido te muestra los errores temprano y te ahorra vueltas.",
+      "Escribiste bastante código, pero casi no lo ejecutaste para comprobar si hacía lo que esperabas. Correr lo que vas armando seguido te muestra los errores temprano y te ahorra vueltas.",
   },
   colaborador_funcional: {
     tono: "neutro",
     titulo: "Buen trabajo",
     mensaje:
-      "Usaste el tutor para avanzar y llegaste a una solucion, aunque probaste poco por tu cuenta. La proxima, antes de preguntar, tira tu propia idea: aunque falle, te hace pensar mas.",
+      "Usaste el tutor para avanzar y llegaste a una solución, aunque probaste poco por tu cuenta. La próxima, antes de preguntar, tirá tu propia idea: aunque falle, te hace pensar más.",
   },
   desenganchado: {
     tono: "neutro",
     titulo: "Quedo a mitad de camino",
     mensaje:
-      "En este episodio hubo poca actividad sobre el problema: ni trabajo sostenido sobre el codigo ni dialogo con el tutor. Cuando tengas un rato sin apuro, retomalo y dale una vuelta tranquilo.",
+      "En este episodio hubo poca actividad sobre el problema: ni trabajo sostenido sobre el código ni diálogo con el tutor. Cuando tengas un rato sin apuro, retomalo y dale una vuelta tranquilo.",
   },
   dependiente_delegador: {
     tono: "atencion",
     titulo: "Hay algo importante que repasar",
     mensaje:
-      "En este episodio, la mayor parte del trabajo lo hizo el tutor, no vos. La IA esta para ayudarte a pensar, no para reemplazarte. La proxima, pone TU idea primero (aunque este incompleta) y usa al tutor para discutirla, no para que te de la respuesta.",
+      "En este episodio, la mayor parte del trabajo lo hizo el tutor, no vos. La IA está para ayudarte a pensar, no para reemplazarte. La próxima, poné TU idea primero (aunque esté incompleta) y usá al tutor para discutirla, no para que te dé la respuesta.",
+  },
+  // sobreuso-no-es-delegacion (P1 del plan CIbSE 2027): la regla de sobreuso
+  // cuenta mensajes en rafaga, no lee lo que escribiste. NO se le dice al alumno
+  // que el tutor hizo el trabajo: solo se le habla del ritmo de consultas.
+  dependiente_sobreuso: {
+    tono: "neutro",
+    titulo: "Muchas consultas seguidas",
+    mensaje:
+      "Consultaste al tutor muy seguido. Proba dar un paso propio entre consulta y consulta.",
   },
   indeterminado: {
     tono: "neutro",
     titulo: "Episodio corto",
     mensaje:
-      "La sesion fue demasiado corta para evaluar como trabajaste. Proba un episodio mas largo, donde puedas trabajar el problema y dialogar con el tutor.",
+      "La sesión fue demasiado corta para evaluar cómo trabajaste. Probá un episodio más largo, donde puedas trabajar el problema y dialogar con el tutor.",
   },
 }
 
-function buildPedagogicalFeedback(c: Classification): {
+// HU-009 C12: piso de consultas al tutor para el consejo que sale de CII.
+const MIN_CONSULTAS_CONSEJO_CII = 3
+
+// HU-018 R06: eje del subgrupo (`Subgrupo.eje`, roll-up de `subgrupo.py`) que
+// corresponde a cada etiqueta oficial que puede dar el juez. Lo que no esta
+// aca (autonomo, sin_clasificar) nunca coincide: con juez manda el switch.
+const EJE_DE_APPROPRIATION: Partial<Record<Classification["appropriation"], string>> = {
+  apropiacion_reflexiva: "reflexiva",
+  apropiacion_superficial: "superficial",
+  delegacion_pasiva: "delegacion_pasiva",
+}
+
+export function buildPedagogicalFeedback(c: Classification): {
   tono: "positivo" | "neutro" | "atencion"
   titulo: string
   mensaje: string
@@ -2149,27 +2379,57 @@ function buildPedagogicalFeedback(c: Classification): {
       "Trabajaste de forma intermitente. Sesiones más continuas (sin tantas pausas) te van a rendir mejor.",
     )
   }
-  if ((c.cii_stability ?? 1) < 0.3 && (c.cii_evolution ?? 1) < 0.3) {
-    sugerencias.push(
-      "Cambiaste mucho de estrategia entre intentos. Probá quedarte con una idea y refinarla, en lugar de empezar de cero.",
-    )
-  }
+  // CII mide las CONSULTAS AL TUTOR (similitud y largo entre prompts
+  // seguidos), no el codigo. Con dos mensajes no dice nada: el consejo sale
+  // recien con 3 consultas o mas, y nunca sin el dato (HU-009 C12; salio con
+  // un solo cambio de una linea en la prueba 2 del 20/11). Va APARTE de las
+  // otras: se suma al consejo de cada rama en vez de reemplazar el de por
+  // defecto, porque habla de otra cosa (como se usa el tutor).
+  const consejoCii: string[] =
+    (c.cii_iteraciones ?? 0) >= MIN_CONSULTAS_CONSEJO_CII &&
+    (c.cii_stability ?? 1) < 0.3 &&
+    (c.cii_evolution ?? 1) < 0.3
+      ? [
+          "Tus consultas al tutor fueron saltando de un tema a otro. Probá quedarte con una duda hasta resolverla antes de pasar a la siguiente.",
+        ]
+      : []
+  const con = (porDefecto: string[]): string[] => [
+    ...(sugerencias.length > 0 ? sugerencias : porDefecto),
+    ...consejoCii,
+  ]
 
   // El SUBGRUPO manda la narrativa (misma historia que el docente). Las
   // coherencias de arriba quedan como sugerencias accionables subordinadas.
   // Sin subgrupo (classifications viejas) cae al switch por eje de abajo.
-  const porSubgrupo = c.subgrupo?.key ? FEEDBACK_SUBGRUPO[c.subgrupo.key] : undefined
+  // El mensaje del sobreuso solo vale si el backend marco la pasiva como
+  // `pasiva_por_sobreuso` (HU-007; la UI no recalcula la regla). Si un docente
+  // la confirmo, el juez la decidio o una revision cambio la etiqueta, el
+  // subgrupo sigue ahi pero manda el eje (switch de abajo).
+  // HU-018 C01: si el juez del eje fino dio veredicto (`regimen_llm.estado ===
+  // "ok"`), la etiqueta oficial es la suya y el subgrupo (que sale del arbol)
+  // puede contradecirla: el cierre sigue al eje. Con abstencion o sin juez, el
+  // subgrupo sigue mandando (N01). R06: si el subgrupo es del MISMO eje que la
+  // etiqueta del juez no la contradice, y su mensaje es mas preciso que el
+  // generico del switch: se conserva.
+  const juezDecidio = c.regimen_llm?.estado === "ok"
+  const subgrupoContradiceAlJuez =
+    juezDecidio && EJE_DE_APPROPRIATION[c.appropriation] !== c.subgrupo?.eje
+  const subgrupoKey = subgrupoContradiceAlJuez
+    ? undefined
+    : c.subgrupo?.key === "dependiente_sobreuso" && c.pasiva_por_sobreuso !== true
+      ? undefined
+      : c.subgrupo?.key
+  const porSubgrupo = subgrupoKey ? FEEDBACK_SUBGRUPO[subgrupoKey] : undefined
   if (porSubgrupo) {
     return {
       tono: porSubgrupo.tono,
       titulo: porSubgrupo.titulo,
       mensaje: porSubgrupo.mensaje,
-      sugerencias:
-        sugerencias.length > 0
-          ? sugerencias
-          : porSubgrupo.tono === "positivo"
-            ? ["Proba un ejercicio mas desafiante para seguir creciendo."]
-            : [],
+      sugerencias: con(
+        porSubgrupo.tono === "positivo"
+          ? ["Probá un ejercicio más desafiante para seguir creciendo."]
+          : [],
+      ),
     }
   }
 
@@ -2180,10 +2440,7 @@ function buildPedagogicalFeedback(c: Classification): {
         titulo: "¡Muy bien!",
         mensaje:
           "Mostraste un trabajo reflexivo. Tomaste decisiones con criterio y fuiste verbalizando tu razonamiento. Seguí así.",
-        sugerencias:
-          sugerencias.length > 0
-            ? sugerencias
-            : ["Probá un ejercicio más desafiante para seguir creciendo."],
+        sugerencias: con(["Probá un ejercicio más desafiante para seguir creciendo."]),
       }
     case "apropiacion_superficial":
       return {
@@ -2191,10 +2448,9 @@ function buildPedagogicalFeedback(c: Classification): {
         titulo: "Buen trabajo",
         mensaje:
           "Resolviste el ejercicio. Para la próxima vez, intentá profundizar en el porqué de cada decisión, no solo en hacer que funcione.",
-        sugerencias:
-          sugerencias.length > 0
-            ? sugerencias
-            : ["Cuando termines un ejercicio, repasá qué aprendiste y contátelo al tutor."],
+        sugerencias: con([
+          "Cuando termines un ejercicio, repasá qué aprendiste y contáselo al tutor.",
+        ]),
       }
     case "delegacion_pasiva":
       return {
@@ -2202,35 +2458,123 @@ function buildPedagogicalFeedback(c: Classification): {
         titulo: "Hay algo importante que repasar",
         mensaje:
           "Cerraste el episodio, pero el sistema detectó que la mayor parte del trabajo cognitivo lo hizo el tutor — no vos. La IA está acá para ayudarte a pensar, no para reemplazarte. Para la próxima, intentá poner TU idea primero (aunque esté incompleta) y usá al tutor para discutirla, no para que te dé la respuesta.",
-        sugerencias:
-          sugerencias.length > 0
-            ? sugerencias
-            : [
-                "Cuando arranques el próximo ejercicio, escribí en el chat 'Mi idea es X' antes de pedir cualquier ayuda. Eso ya empieza a construir tu razonamiento.",
-              ],
+        sugerencias: con([
+          "Cuando arranques el próximo ejercicio, escribí en el chat 'Mi idea es X' antes de pedir cualquier ayuda. Eso ya empieza a construir tu razonamiento.",
+        ]),
+      }
+    // HU-018 R07: el autonomo sin subgrupo tenia que caer al default, que
+    // hablaba de "apropiacion" y "coherencias". Mensaje propio, simple.
+    case "autonomo":
+      return {
+        tono: "neutro",
+        titulo: "Resolviste sin el tutor",
+        mensaje:
+          "Trabajaste este ejercicio por tu cuenta, sin consultar al tutor. Está bien: el tutor está para cuando te trabes o quieras pensar en voz alta una idea.",
+        sugerencias: con([
+          "Si en el próximo te trabás, contale al tutor qué probaste. Te puede ayudar a ordenar la idea sin darte la respuesta.",
+        ]),
       }
     default: {
       // Defensa contra `appropriation` desconocido (clasificador con
       // categoría nueva, valor null, etc.). Sin este default la función
       // retornaba undefined y rompía el ClassificationPanel en runtime.
+      // HU-018 R07: sin jerga del modelo ("apropiacion", "coherencias").
       return {
         tono: "neutro",
         titulo: "Episodio cerrado",
         mensaje:
-          "Cerramos tu episodio. La clasificación pedagógica no pudo determinar un nivel claro de apropiación esta vez — puede deberse a un episodio muy corto o con datos insuficientes para evaluar las coherencias.",
-        sugerencias:
-          sugerencias.length > 0
-            ? sugerencias
-            : ["Probá un episodio más largo donde puedas dialogar con el tutor."],
+          "Cerramos tu episodio. Esta vez no tenemos datos suficientes para contarte cómo trabajaste: puede pasar si el episodio fue muy corto.",
+        sugerencias: con(["Probá un episodio más largo donde puedas dialogar con el tutor."]),
       }
     }
+  }
+}
+
+// "en-rojo" y "sin-probar": el alumno cerro igual (HU-063: el ejercicio queda
+// completado, pero no resuelto). "sin-registrar": no se pudo marcar (HU-053).
+// HU-071: "sin-codigo": no se marco porque no habia codigo (guarda BUG-1);
+// "ya-entregado": el servidor respondio 409 porque el TP ya fue entregado.
+type RegistroPendiente = "sin-registrar" | "sin-codigo" | "ya-entregado"
+
+/**
+ * HU-071: el PATCH de marcado responde 409 por tres motivos distintos
+ * (evaluation-service `routes/entregas.py::mark_ejercicio_completado`): la
+ * entrega ya no esta en draft/returned, la TP fue borrada, o en una devolucion
+ * parcial el docente no pidio corregir ese ejercicio. Solo el primero es "el TP
+ * ya fue entregado"; decirlo en los otros dos seria mentirle al alumno, asi que
+ * caen al mensaje generico de "no pudimos registrar".
+ */
+export function esTpYaEntregado(e: unknown): boolean {
+  return (
+    e instanceof ApiError &&
+    e.status === 409 &&
+    (e.detail ?? "").startsWith("No se puede modificar ejercicios en estado")
+  )
+}
+type EjercicioPendiente = AvisoCierre | RegistroPendiente
+
+/**
+ * HU-053/HU-063: cierre que no es "ejercicio resuelto". Manda sobre el
+ * feedback de la clasificacion (que puede decir "Resolviste el ejercicio") y
+ * sobre el de "sin reflexion" (que dice "Tu trabajo quedo registrado").
+ */
+function buildEjercicioPendienteFeedback(pendiente: EjercicioPendiente): {
+  tono: "positivo" | "neutro" | "atencion"
+  titulo: string
+  mensaje: string
+  sugerencias: string[]
+} {
+  if (pendiente === "sin-registrar") {
+    return {
+      tono: "atencion",
+      titulo: "No pudimos registrar el ejercicio",
+      mensaje:
+        "Tu episodio se cerró, pero el ejercicio no quedó marcado en tu entrega. Volvé al TP y fijate cómo figura; si sigue pendiente, entrá de nuevo al ejercicio y cerralo otra vez.",
+      sugerencias: [],
+    }
+  }
+  if (pendiente === "sin-codigo") {
+    return {
+      tono: "atencion",
+      titulo: "El ejercicio no quedó marcado",
+      mensaje:
+        "Tu episodio se cerró, pero no escribiste código, así que el ejercicio no quedó marcado en tu entrega. Sigue pendiente: entrá de nuevo, escribí tu solución y cerralo cuando la tengas.",
+      sugerencias: [],
+    }
+  }
+  if (pendiente === "ya-entregado") {
+    return {
+      tono: "atencion",
+      titulo: "Este TP ya fue entregado",
+      mensaje:
+        "Tu episodio se cerró, pero el TP ya fue entregado, así que el ejercicio no se puede marcar. Lo que hiciste ahora no cambia tu entrega.",
+      sugerencias: [],
+    }
+  }
+  if (pendiente === "sin-probar") {
+    return {
+      tono: "neutro",
+      titulo: "Cerraste el ejercicio",
+      mensaje:
+        "El ejercicio se cerró sin que corrieras sus pruebas con «Probar», así que no sabemos si las pasa. La próxima vez, probalo antes de cerrar.",
+      sugerencias: [],
+    }
+  }
+  return {
+    tono: "neutro",
+    titulo: "Cerraste el ejercicio",
+    mensaje:
+      "El ejercicio se cerró, pero no pasaron todas las pruebas la última vez que tocaste «Probar». Tu docente lo va a ver así en la entrega.",
+    sugerencias: [],
   }
 }
 
 function ClassificationPanel({
   classification,
   skippedReflection,
+  ejercicioPendiente,
   isMultiExercise,
+  esUltimoEjercicio,
   onReset,
 }: {
   classification: Classification
@@ -2239,12 +2583,16 @@ function ClassificationPanel({
   // Resolviste el ejercicio" que la rama apropiacion_superficial muestra.
   // La honestidad tecnica es asset academico (PRODUCT.md §"Design Principles").
   skippedReflection?: boolean
+  ejercicioPendiente?: EjercicioPendiente | null
   isMultiExercise?: boolean
+  esUltimoEjercicio?: boolean
   onReset: () => void
 }) {
-  const feedback = skippedReflection
-    ? buildSinReflexionFeedback()
-    : buildPedagogicalFeedback(classification)
+  const feedback = ejercicioPendiente
+    ? buildEjercicioPendienteFeedback(ejercicioPendiente)
+    : skippedReflection
+      ? buildSinReflexionFeedback()
+      : buildPedagogicalFeedback(classification)
 
   const tonoStyles: Record<typeof feedback.tono, string> = {
     positivo: "bg-success-soft border-success/40 text-success",
@@ -2257,7 +2605,7 @@ function ClassificationPanel({
       {/* Header empático, sin etiqueta diagnóstica técnica. */}
       <div className={`rounded-2xl border p-7 mb-8 ${tonoStyles[feedback.tono]}`}>
         <p className="text-xs font-mono uppercase tracking-[0.15em] opacity-70 mb-2">
-          {skippedReflection ? "Cierre del ejercicio · sin reflexion" : "Cierre del ejercicio"}
+          {skippedReflection ? "Cierre del ejercicio · sin reflexión" : "Cierre del ejercicio"}
         </p>
         <h2 className="font-serif text-3xl font-medium leading-tight">{feedback.titulo}</h2>
         <p className="mt-4 text-base leading-relaxed opacity-90">{feedback.mensaje}</p>
@@ -2293,17 +2641,62 @@ function ClassificationPanel({
           onClick={onReset}
           className="press-shrink px-5 py-2.5 bg-accent-brand hover:bg-accent-brand-deep text-white rounded-lg text-sm font-medium transition-colors"
         >
-          {isMultiExercise ? "Siguiente ejercicio →" : "Volver a mis materias"}
+          {!isMultiExercise
+            ? "Volver a mis materias"
+            : esUltimoEjercicio
+              ? "Volver al TP"
+              : "Siguiente ejercicio →"}
         </button>
       </div>
     </div>
   )
 }
 
-function ClassificationFallbackPanel({ onReset }: { onReset: () => void }) {
+function ClosingWaitPanel() {
+  // HU-009 C05: puente mientras llega la clasificación después de saltear la
+  // reflexión. Mismo marco que el fallback; sin botón, porque en segundos se
+  // reemplaza por la pantalla de cierre (o por el fallback si classify falla).
+  return (
+    <div className="flex-1 p-6 overflow-y-auto max-w-2xl mx-auto w-full">
+      <output
+        className="block rounded-2xl border border-border-soft bg-surface p-7 mb-6"
+        aria-live="polite"
+      >
+        <p className="text-xs font-mono uppercase tracking-[0.15em] text-muted mb-2">
+          Cierre del ejercicio
+        </p>
+        <h2 className="font-serif text-3xl font-medium leading-tight text-ink">
+          Cerrando tu ejercicio
+        </h2>
+        <p className="mt-4 text-base leading-relaxed text-body animate-pulse-soft">
+          Estamos armando tu devolución. Tarda unos segundos.
+        </p>
+      </output>
+    </div>
+  )
+}
+
+function ClassificationFallbackPanel({
+  onReset,
+  ejercicioPendiente,
+  isMultiExercise,
+  esUltimoEjercicio,
+  procesando = false,
+}: {
+  onReset: () => void
+  ejercicioPendiente: EjercicioPendiente | null
+  isMultiExercise: boolean
+  esUltimoEjercicio: boolean
+  // HU-050 C04: la traza siguió incompleta después de los reintentos (202).
+  // No es una falla: cambia el título y el texto, el botón es el mismo.
+  procesando?: boolean
+}) {
+  const pendiente = ejercicioPendiente ? buildEjercicioPendienteFeedback(ejercicioPendiente) : null
   // Panel mínimo cuando el cierre fue OK pero `classifyEpisode` falló.
   // Antes de este componente, el alumno quedaba en limbo: `closed=true`
   // pero sin classification, la UI seguía mostrando el episodio activo.
+  // HU-042: el botón dice lo mismo que la pantalla de cierre normal; en un
+  // ejercicio vuelve al TP, no a "mis materias".
   return (
     <div className="flex-1 p-6 overflow-y-auto max-w-2xl mx-auto w-full">
       <div className="rounded-2xl border border-border-soft bg-surface p-7 mb-6">
@@ -2311,13 +2704,29 @@ function ClassificationFallbackPanel({ onReset }: { onReset: () => void }) {
           Cierre del ejercicio
         </p>
         <h2 className="font-serif text-3xl font-medium leading-tight text-ink">
-          Cerramos tu episodio
+          {pendiente
+            ? pendiente.titulo
+            : procesando
+              ? "Tu cierre se está procesando"
+              : "Cerramos tu episodio"}
         </h2>
-        <p className="mt-4 text-base leading-relaxed text-body">
-          Tu trabajo quedó registrado criptográficamente. La clasificación pedagógica no se pudo
-          calcular en este momento — el sistema la va a procesar más tarde y vas a poder verla en{" "}
-          <strong>Mis reflexiones</strong>.
-        </p>
+        {/* HU-053 manda: si el ejercicio no quedó completado, eso es lo que
+            importa decir. Si no, HU-050 C04: la traza siguió incompleta. */}
+        {pendiente ? (
+          <p className="mt-4 text-base leading-relaxed text-body">{pendiente.mensaje}</p>
+        ) : procesando ? (
+          <p className="mt-4 text-base leading-relaxed text-body">
+            Tu trabajo quedó registrado. Todavía estamos terminando de guardar los últimos pasos del
+            ejercicio, así que la devolución pedagógica no está lista. Podés seguir: no hace falta
+            que hagas nada más.
+          </p>
+        ) : (
+          <p className="mt-4 text-base leading-relaxed text-body">
+            Tu trabajo quedó registrado criptográficamente. La clasificación pedagógica no se pudo
+            calcular en este momento — el sistema la va a procesar más tarde y vas a poder verla en{" "}
+            <strong>Mis reflexiones</strong>.
+          </p>
+        )}
       </div>
       <div className="flex justify-end">
         <button
@@ -2325,7 +2734,11 @@ function ClassificationFallbackPanel({ onReset }: { onReset: () => void }) {
           onClick={onReset}
           className="press-shrink px-5 py-2.5 bg-accent-brand hover:bg-accent-brand-deep text-white rounded-lg text-sm font-medium transition-colors"
         >
-          Volver a mis materias
+          {!isMultiExercise
+            ? "Volver a mis materias"
+            : esUltimoEjercicio
+              ? "Volver al TP"
+              : "Siguiente ejercicio →"}
         </button>
       </div>
     </div>

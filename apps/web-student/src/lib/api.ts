@@ -66,6 +66,17 @@ export interface Classification {
   is_current: boolean
   // null en classifications viejas (pre-modo-sombra) → feedback cae al eje.
   subgrupo?: Subgrupo | null
+  /** HU-007: pasiva que vino SOLO de la regla de sobreuso y nadie confirmo. La
+   *  calcula el backend (`platform_ops.pasiva_por_sobreuso`); la UI no recalcula
+   *  la regla. Ausente en backends viejos = false (delegacion). */
+  pasiva_por_sobreuso?: boolean
+  /** HU-009 C12: cuantas consultas al tutor entraron al calculo de CII. Sin el
+   *  dato (clasificaciones viejas o backend viejo) no se da el consejo de CII. */
+  cii_iteraciones?: number | null
+  /** HU-018: veredicto del juez del eje fino (`ClassificationOut.regimen_llm`).
+   *  Con `estado === "ok"` el cierre sigue a `appropriation`, no al subgrupo.
+   *  Ausente o null en clasificaciones sin juez. */
+  regimen_llm?: { estado?: string } | null
 }
 
 export type TokenGetter = () => Promise<string | null>
@@ -79,6 +90,41 @@ async function authHeaders(getToken?: TokenGetter): Promise<Record<string, strin
   return headers
 }
 
+/**
+ * Error de una llamada al backend que conserva el `status` y el `detail` del
+ * servidor (HU-016). Antes `openEpisode`/`submitEntrega` tiraban un `Error` con
+ * el texto armado ("open episode failed: 403") y la UI lo mostraba crudo: el
+ * alumno no se enteraba de que habia vencido el plazo. El `message` sigue
+ * siendo tecnico (para logs); lo que ve el alumno sale de `utils/mensajesPlazo`.
+ */
+export class ApiError extends Error {
+  readonly status: number
+  /** Texto del servidor, solo si es un string legible (los 422 de pydantic son listas). */
+  readonly detail: string | null
+  constructor(operacion: string, status: number, detail: string | null) {
+    super(`${operacion} failed: ${status}${detail ? ` ${detail}` : ""}`)
+    this.name = "ApiError"
+    this.status = status
+    this.detail = detail
+  }
+}
+
+async function apiErrorDe(operacion: string, r: Response): Promise<ApiError> {
+  let detail: string | null = null
+  try {
+    const texto = await r.text()
+    try {
+      const body = JSON.parse(texto) as { detail?: unknown }
+      if (typeof body.detail === "string") detail = body.detail
+    } catch {
+      // cuerpo no JSON: sin detail, el mensaje para el alumno es el generico
+    }
+  } catch {
+    // sin cuerpo legible
+  }
+  return new ApiError(operacion, r.status, detail)
+}
+
 export async function openEpisode(
   req: OpenEpisodeRequest,
   getToken?: TokenGetter,
@@ -88,7 +134,7 @@ export async function openEpisode(
     headers: await authHeaders(getToken),
     body: JSON.stringify(req),
   })
-  if (!r.ok) throw new Error(`open episode failed: ${r.status}`)
+  if (!r.ok) throw await apiErrorDe("open episode", r)
   return r.json()
 }
 
@@ -313,15 +359,22 @@ export async function* sendMessage(
   }
 }
 
+/**
+ * Pide la clasificación del episodio. Devuelve `null` si el classifier
+ * responde 202 «traza incompleta» (HU-050): la cola del CTR todavía no guardó
+ * el cierre y no se clasificó nada. Quien llama reintenta
+ * (`lib/clasificacionConReintentos.ts`); un 202 nunca es una clasificación.
+ */
 export async function classifyEpisode(
   episodeId: string,
   getToken?: TokenGetter,
-): Promise<Classification> {
+): Promise<Classification | null> {
   const r = await fetch(`/api/v1/classify_episode/${episodeId}`, {
     method: "POST",
     headers: await authHeaders(getToken),
   })
   if (!r.ok) throw new Error(`classify failed: ${r.status}`)
+  if (r.status === 202) return null
   return r.json()
 }
 
@@ -349,7 +402,14 @@ export interface EventEmitResponse {
  */
 export async function emitCodigoEjecutado(
   episodeId: string,
-  payload: { code: string; stdout: string; stderr: string; duration_ms: number },
+  payload: {
+    code: string
+    stdout: string
+    stderr: string
+    duration_ms: number
+    /** Motor del navegador (HU-030): `pyodide-0.26` o `pseint-ts-X.Y.Z`. */
+    runtime?: string
+  },
   getToken?: TokenGetter,
 ): Promise<EventEmitResponse> {
   const r = await fetch(`/api/v1/episodes/${episodeId}/events/codigo_ejecutado`, {
@@ -750,7 +810,7 @@ export interface TestCasePublic {
  * lenguaje no deberia pedir una migracion. La union de acá es el contrato de
  * la UI, no el de la base.
  */
-export type Language = "python" | "java"
+export type Language = "python" | "java" | "pseint"
 
 /** Lo que el backend asume cuando una fila no declara lenguaje. */
 export const DEFAULT_LANGUAGE: Language = "python"
@@ -761,6 +821,7 @@ export const DEFAULT_LANGUAGE: Language = "python"
 export const LANGUAGE_LABELS: Record<Language, string> = {
   python: "Python",
   java: "Java",
+  pseint: "PSeInt",
 }
 
 /**
@@ -774,6 +835,7 @@ export const LANGUAGE_LABELS: Record<Language, string> = {
 export const LANGUAGE_PLACEHOLDER: Record<Language, string> = {
   python: "# Escribí tu código Python acá\n",
   java: "public class Main {\n    public static void main(String[] args) {\n        // Escribí tu código Java acá\n    }\n}\n",
+  pseint: "Algoritmo sin_titulo\n\t// Escribí tu algoritmo acá\nFinAlgoritmo\n",
 }
 
 /**
@@ -831,6 +893,12 @@ export interface Unidad {
   nombre: string
   descripcion: string | null
   orden: number
+  /** HTML de la introduccion (HU-033). El backend lo manda en `null` al alumno
+   * si la unidad todavia no abrio (`unidad_para_lector`, HU-035). Se muestra
+   * siempre con `HtmlAislado`. Opcional por fixtures viejos. */
+  introduccion_html?: string | null
+  /** "YYYY-MM-DD" o null (abierta siempre). Ver `lib/fechaCampus.ts`. */
+  fecha_apertura?: string | null
 }
 
 export async function listUnidades(comisionId: string, getToken?: TokenGetter): Promise<Unidad[]> {
@@ -898,6 +966,27 @@ export async function getTareaById(
   return (await r.json()) as AvailableTarea
 }
 
+/**
+ * Todas las TPs publicadas de la comision, recorriendo todas las paginas
+ * (HU-035: el campus cuenta los TPs por unidad y no puede quedarse con la
+ * primera pagina). Tope de paginas por si el cursor no avanza.
+ */
+export async function listTodasLasTareas(
+  comisionId: string,
+  getToken?: TokenGetter,
+): Promise<AvailableTarea[]> {
+  const todas: AvailableTarea[] = []
+  let cursor: string | undefined
+  for (let pagina = 0; pagina < 50; pagina++) {
+    const page = await listAvailableTareas(comisionId, cursor, getToken)
+    todas.push(...page.data)
+    const siguiente = page.meta?.cursor_next ?? null
+    if (!siguiente || siguiente === cursor) break
+    cursor = siguiente
+  }
+  return todas
+}
+
 export const tareasPracticasApi = {
   listAvailable: listAvailableTareas,
   getById: getTareaById,
@@ -930,6 +1019,10 @@ export interface StudentEpisode {
     | "autonomo"
     | "sin_clasificar"
     | null
+  /** `features.subgrupo.key` (aditivo, informativo; ausente en backends viejos). */
+  subgrupo_key?: string | null
+  /** Ver `Classification.pasiva_por_sobreuso` (HU-007). Ausente = false. */
+  pasiva_por_sobreuso?: boolean
   classified_at: string | null
 }
 
@@ -1117,6 +1210,22 @@ export async function listMisMaterias(getToken?: TokenGetter): Promise<MateriaIn
   return body.data
 }
 
+/**
+ * Bienvenida HTML del campus de la comision (HU-033/HU-035). La lee el alumno
+ * inscripto; `null` si el docente no la escribio. Se muestra con `HtmlAislado`.
+ */
+export async function getBienvenida(
+  comisionId: string,
+  getToken?: TokenGetter,
+): Promise<string | null> {
+  const r = await fetch(`/api/v1/comisiones/${encodeURIComponent(comisionId)}/bienvenida`, {
+    headers: await authHeaders(getToken),
+  })
+  if (!r.ok) throw new Error(`get bienvenida failed: ${r.status}`)
+  const body = (await r.json()) as { html: string | null }
+  return body.html ?? null
+}
+
 export const materiasApi = {
   listMine: listMisMaterias,
 }
@@ -1274,10 +1383,7 @@ export async function submitEntrega(
     headers: { ...(await authHeaders(getToken)), "Content-Type": "application/json" },
     body: JSON.stringify({ artefactos }),
   })
-  if (!r.ok) {
-    const body = await r.text()
-    throw new Error(`submit entrega failed: ${r.status} ${body}`)
-  }
+  if (!r.ok) throw await apiErrorDe("submit entrega", r)
   return (await r.json()) as Entrega
 }
 
@@ -1343,7 +1449,13 @@ export async function getEntregaForTp(
   comisionId: string,
   getToken?: TokenGetter,
 ): Promise<Entrega | null> {
-  const qs = new URLSearchParams({ tarea_practica_id: tareaId, comision_id: comisionId })
+  // `propias=true` (HU-022): la vista alumno pide SOLO lo propio aunque quien
+  // mira sea un docente que paso a "Ver como alumno".
+  const qs = new URLSearchParams({
+    tarea_practica_id: tareaId,
+    comision_id: comisionId,
+    propias: "true",
+  })
   const r = await fetch(`/api/v1/entregas?${qs.toString()}`, {
     headers: await authHeaders(getToken),
   })
@@ -1357,8 +1469,8 @@ export async function getEntregaForTp(
  *
  * Mismo endpoint que `getEntregaForTp`, sin el filtro por TP: el backend
  * (`evaluation-service/routes/entregas.py::list_entregas`) tiene ambos query
- * params opcionales y para un usuario sin rol docente fuerza
- * `student_pseudonym = user.id`, asi que un alumno solo puede ver las propias.
+ * params opcionales y con `propias=true` fuerza `student_pseudonym = user.id`
+ * aunque el usuario sea ademas docente (HU-022), asi que solo ve las propias.
  *
  * La usa el onboarding progresivo para responder "¿entrego alguna vez?" sin
  * pedir una TP por vez ni agregar un endpoint nuevo.
@@ -1367,7 +1479,7 @@ export async function listMisEntregas(
   comisionId: string,
   getToken?: TokenGetter,
 ): Promise<Entrega[]> {
-  const qs = new URLSearchParams({ comision_id: comisionId, limit: "50" })
+  const qs = new URLSearchParams({ comision_id: comisionId, limit: "50", propias: "true" })
   const r = await fetch(`/api/v1/entregas?${qs.toString()}`, {
     headers: await authHeaders(getToken),
   })
@@ -1385,12 +1497,24 @@ export async function listMisEntregas(
  * (mas robusto que orden ante reordenamientos futuros). El `orden` en el
  * path param queda por compat con el shape del endpoint.
  */
+/**
+ * HU-063: cuántas pruebas públicas pasaron en el último «Probar» antes de
+ * cerrar. Cerrar con pruebas en rojo completa el ejercicio igual; el conteo es
+ * lo que le deja ver al docente que no estaba resuelto. Sin Probar no hay
+ * conteo (va `null`).
+ */
+export interface ConteoPruebasAlCerrar {
+  pasadas: number
+  total: number
+}
+
 export async function markEjercicioCompleted(
   entregaId: string,
   orden: number,
   episodeId: string,
   ejercicioId: string,
   getToken?: TokenGetter,
+  pruebas?: ConteoPruebasAlCerrar | null,
 ): Promise<Entrega> {
   const r = await fetch(`/api/v1/entregas/${entregaId}/ejercicio/${orden}`, {
     method: "PATCH",
@@ -1399,9 +1523,13 @@ export async function markEjercicioCompleted(
       completado: true,
       episode_id: episodeId,
       ejercicio_id: ejercicioId,
+      pruebas_pasadas: pruebas?.pasadas ?? null,
+      pruebas_total: pruebas?.total ?? null,
     }),
   })
-  if (!r.ok) throw new Error(`mark ejercicio completed failed: ${r.status}`)
+  // HU-071: con el status, para que la pantalla de cierre distinga el 409 (la
+  // entrega ya no esta en draft/returned: el TP ya fue entregado).
+  if (!r.ok) throw await apiErrorDe("mark ejercicio completed", r)
   return (await r.json()) as Entrega
 }
 
@@ -1445,7 +1573,9 @@ export async function reabrirEjercicio(
       ejercicio_id: ejercicioId,
     }),
   })
-  if (!r.ok) throw new Error(`reabrir ejercicio failed: ${r.status}`)
+  // ApiError con `detail`: el 409 por plazo vencido (HU-020) trae un texto
+  // para el alumno que `mensajeAlReabrir` muestra tal cual.
+  if (!r.ok) throw await apiErrorDe("reabrir ejercicio", r)
   return (await r.json()) as Entrega
 }
 
