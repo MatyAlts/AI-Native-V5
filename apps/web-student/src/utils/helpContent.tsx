@@ -65,8 +65,9 @@ export const helpContent: HelpContentMap = {
         </li>
         <li>
           <strong>Errores de la plataforma:</strong> Si la plataforma falla (no carga, Probar no
-          responde, algo se rompe), usa el boton &quot;Errores de la plataforma&quot;: le llega a tu
-          docente con el ejercicio adjunto. Las dudas sobre el ejercicio preguntaselas al tutor.
+          responde, algo se rompe), usa el boton &quot;Errores de la plataforma&quot;: le llega a
+          los desarrolladores con el ejercicio adjunto, para que la plataforma siga mejorando. Las
+          dudas sobre el ejercicio preguntaselas al tutor.
         </li>
         <li>
           <strong>Cambiar TP:</strong> Cierra el episodio actual y volves al selector. No perdes lo

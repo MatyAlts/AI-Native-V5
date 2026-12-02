@@ -150,13 +150,14 @@ export function PedirAyudaModal({
     <Modal isOpen={isOpen} onClose={onClose} title="Errores de la plataforma" size="sm">
       <div className="space-y-4" data-testid="pedir-ayuda-modal">
         <p className="text-xs text-muted leading-relaxed">
-          Contale a tu docente qué falló en la plataforma: le llega con el ejercicio y el episodio
-          adjuntos. Las dudas sobre el ejercicio preguntáselas al tutor.
+          Este mensaje les llega a los desarrolladores de la plataforma, con el ejercicio y el
+          episodio adjuntos. Sirve para avisar de los errores que encuentres, así la plataforma
+          sigue mejorando. Las dudas sobre el ejercicio preguntáselas al tutor.
         </p>
 
         {enviado ? (
           <output className="block rounded-md border border-success/40 bg-success-soft px-3 py-2 text-sm text-success">
-            Tu reporte le llegó a tu docente.
+            ¡Gracias! Tu reporte llegó a los desarrolladores de la plataforma.
           </output>
         ) : (
           <>
