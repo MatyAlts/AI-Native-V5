@@ -18,8 +18,12 @@ import { DiagramaFlujo, Modal } from "@platform/ui"
  * PSeInt (HU-030) también corre en el navegador, con el intérprete propio de
  * `@platform/pseint` (no carga Pyodide). Su `Leer` pide el dato en un campo
  * de la consola ("Dato para Leer", HU-042), sin `window.prompt`: el intérprete
- * es asíncrono y puede esperar sin congelar la página. Python sigue con
- * `window.prompt` porque Pyodide corre `input()` de forma síncrona.
+ * es asíncrono y puede esperar sin congelar la página. Python tampoco usa
+ * `window.prompt` (HU-083): Pyodide corre `input()` de forma síncrona y no
+ * puede esperar, así que «Ejecutar» corre el programa con los datos ya
+ * escritos (`lib/entradaPython.ts`); si pide uno más, muestra el campo
+ * "Dato para input" en la consola y vuelve a correr desde el principio con
+ * ese dato, con la misma semilla de `random`.
  *
  * Pyodide corre Python completo en el navegador vía WebAssembly. Se
  * carga desde CDN la primera vez (~6 MB) y queda cacheado.
@@ -75,6 +79,7 @@ import {
 import { salidaCoincide } from "../lib/comparacionSalida"
 import { mensajeDeCorrida } from "../lib/corridaRemota"
 import { type PasteOrigen, resolverEdicionPendiente } from "../lib/edicionPendiente"
+import { type CorridaConEntradas, ENTRADA_PYTHON } from "../lib/entradaPython"
 import { armarMensajeDeInput } from "../lib/inputDialogo"
 import { parseJavaError } from "../lib/javaError"
 import { registerJavaSnippets } from "../lib/javaSnippets"
@@ -114,7 +119,9 @@ const RUNTIME_PSEINT = `pseint-ts-${PSEINT_VERSION}`
 const PYODIDE_URL = `https://cdn.jsdelivr.net/pyodide/v${PYODIDE_VERSION}/full/`
 
 // Fix plataforma 2026-06-10 #1: presupuesto de ejecución del código del
-// alumno. Pasado este tiempo, el watchdog Python (sys.settrace) aborta la
+// alumno. Desde HU-083 Ejecutar lo aplica en `lib/entradaPython.ts` a cada
+// pasada (cada pasada corre de nuevo, sin esperas humanas adentro). Pasado
+// este tiempo, el watchdog Python (sys.settrace) aborta la
 // corrida con TimeoutError — protege contra bucles infinitos sin mover
 // Pyodide a un Web Worker (que rompería input() vía window.prompt y
 // exigiría COOP/COEP para SharedArrayBuffer).
@@ -448,6 +455,9 @@ export function CodeEditor({
   const leerPendienteRef = useRef<((valor: string | null) => void) | null>(null)
   const [pidiendoDato, setPidiendoDato] = useState(false)
   const [datoLeer, setDatoLeer] = useState("")
+  // HU-083: el mismo campo pide el dato de `input()` en Ejecutar de Python;
+  // cambia solo el rotulo. El paso a paso de Python sigue con "Dato para Leer".
+  const [rotuloDato, setRotuloDato] = useState("Dato para Leer")
   const campoLeerRef = useRef<HTMLInputElement | null>(null)
   const responderLeer = (valor: string | null) => {
     const responder = leerPendienteRef.current
@@ -1125,6 +1135,10 @@ export function CodeEditor({
       // no llega a la ventanita a tiempo. Para no depender de stdout,
       // interceptamos input() en Python (override de builtins.input) y recibimos
       // el texto del prompt como argumento, explícito.
+      //
+      // HU-083: «Ejecutar» ya no pasa por acá (usa `__tutor_correr_con_entradas`
+      // de `lib/entradaPython.ts`, sin `window.prompt`). Esto queda para el
+      // `sys.stdin` crudo fuera de Ejecutar (setStdin, abajo).
       const askForInput = (promptText: string): string | null => {
         const raw = promptText ?? ""
         const inline = raw.trim()
@@ -1494,6 +1508,9 @@ def __tutor_run_tests(student_code, cases_json):
       // HU-056: trazador del Paso a paso de Python. Autocontenido: no usa el
       // watchdog ni el input() de arriba (lee los datos de una lista).
       await py.runPythonAsync(TRAZADOR_PYTHON)
+      // HU-083: Ejecutar de Python. Corre con los datos ya escritos y avisa
+      // cuando falta uno, en vez de abrir `window.prompt`.
+      await py.runPythonAsync(ENTRADA_PYTHON)
 
       pyodideRef.current = py
       setLoading(false)
@@ -1778,32 +1795,22 @@ def __tutor_run_tests(student_code, cases_json):
     clearErrorMarkers() // ED-4: limpiar markers de la corrida anterior
     const started = performance.now()
 
-    try {
-      // La corrida pasa por el watchdog Python (deadline de
-      // EXECUTION_TIMEOUT_SECONDS). El código viaja por globals para no
-      // tener que escapar el string dentro de un literal Python.
-      pyodideRef.current.globals.set("__tutor_student_code", code)
-      await pyodideRef.current.runPythonAsync("__tutor_run_student_code(__tutor_student_code)")
+    const py = pyodideRef.current
+    // HU-083: sin `window.prompt`. El programa corre con los datos ya
+    // escritos; si pide uno mas, se muestra el campo "Dato para input" en la
+    // consola y se vuelve a correr desde el principio con ese dato. La semilla
+    // de `random` es la misma en cada pasada de esta corrida (la repeticion
+    // muestra lo mismo) y nueva al apretar Ejecutar otra vez.
+    const semilla = Math.floor(Math.random() * 2 ** 31)
+    const entradas: string[] = []
+    const mostrar = (texto: string) => {
+      outputBufferRef.current = texto
+      outputMostradoRef.current = texto.length
+      setOutput(texto)
+    }
+    const terminar = (errMsg: string | null) => {
       const elapsed = performance.now() - started
-      // outputBufferRef (no el state `output`, que es stale por el closure)
-      // tiene la salida real acumulada que viaja en el evento CTR codigo_ejecutado.
-      pushRunHistory(true, elapsed, outputBufferRef.current, null)
-      onCodeExecuted?.({
-        code,
-        output: outputBufferRef.current,
-        error: null,
-        durationMs: elapsed,
-        runtime: RUNTIME_PYODIDE,
-      })
-    } catch (e) {
-      // Mostramos SOLO la última línea de excepción del traceback (ver
-      // extractPyodideErrorLine), nunca el stack completo de Pyodide. El CTR
-      // registra lo mismo que ve el alumno (errMsg viaja al evento de abajo).
-      const errMsg = extractPyodideErrorLine(String(e))
-      setError(errMsg)
-      setErrorMarker(String(e), errMsg) // ED-4: marca la linea del traceback
-      const elapsed = performance.now() - started
-      pushRunHistory(false, elapsed, outputBufferRef.current, errMsg)
+      pushRunHistory(errMsg === null, elapsed, outputBufferRef.current, errMsg)
       onCodeExecuted?.({
         code,
         output: outputBufferRef.current,
@@ -1811,7 +1818,77 @@ def __tutor_run_tests(student_code, cases_json):
         durationMs: elapsed,
         runtime: RUNTIME_PYODIDE,
       })
+    }
+
+    try {
+      for (;;) {
+        // El código viaja por globals para no escaparlo dentro de un literal
+        // Python. Cada pasada corre en un namespace nuevo, con su propio
+        // limite de tiempo (EXECUTION_TIMEOUT_SECONDS).
+        py.globals.set("__tutor_entrada_codigo", code)
+        py.globals.set("__tutor_entrada_datos", JSON.stringify(entradas))
+        py.globals.set("__tutor_entrada_semilla", semilla)
+        py.globals.set("__tutor_entrada_max", EXECUTION_TIMEOUT_SECONDS)
+        const crudo = await py.runPythonAsync(
+          "__tutor_correr_con_entradas(__tutor_entrada_codigo, __tutor_entrada_datos, __tutor_entrada_semilla, __tutor_entrada_max)",
+        )
+        let r: CorridaConEntradas
+        try {
+          r = JSON.parse(String(crudo)) as CorridaConEntradas
+        } catch {
+          throw new Error(`Respuesta inesperada del entorno de Python: ${String(crudo)}`)
+        }
+
+        if (r.estado === "pide_dato") {
+          // Salida parcial + el prompt pendiente, y el campo debajo. No se
+          // avisa la corrida (onCodeExecuted) mientras espera.
+          mostrar(`${r.salida}${r.prompt ?? ""}`)
+          setViewingRunId(null)
+          setOutputTab("consola")
+          const valor = await new Promise<string | null>((resolve) => {
+            leerPendienteRef.current?.(null)
+            leerPendienteRef.current = resolve
+            setDatoLeer("")
+            setRotuloDato("Dato para input")
+            setPidiendoDato(true)
+          })
+          if (valor === null) {
+            // Escape (o desmontar) corta la corrida, como el cancelar de antes.
+            mostrar(
+              `${r.salida}${r.prompt ?? ""}\n[Cancelaste el pedido de dato. La ejecución se detuvo.]\n`,
+            )
+            const errMsg =
+              "KeyboardInterrupt: Cancelaste el pedido de dato, asi que la ejecucion se detuvo. " +
+              "Volve a apretar Ejecutar cuando quieras correrlo de nuevo."
+            setError(errMsg)
+            terminar(errMsg)
+            return
+          }
+          entradas.push(valor)
+          continue
+        }
+
+        mostrar(r.salida)
+        if (r.estado === "ok") {
+          terminar(null)
+          return
+        }
+        // Mostramos SOLO "Tipo: mensaje" (el timeout con ⏱), nunca un
+        // traceback. El CTR registra lo mismo que ve el alumno.
+        const errMsg = extractPyodideErrorLine(r.mensaje ?? "Error")
+        setError(errMsg)
+        if (r.linea != null) setErrorMarkerAtLine(r.linea, errMsg)
+        else clearErrorMarkers()
+        terminar(errMsg)
+        return
+      }
+    } catch (e) {
+      const errMsg = extractPyodideErrorLine(String(e))
+      setError(errMsg)
+      setErrorMarker(String(e), errMsg) // ED-4: marca la linea del traceback
+      terminar(errMsg)
     } finally {
+      responderLeer(null)
       setRunning(false)
     }
   }
@@ -1859,6 +1936,7 @@ def __tutor_run_tests(student_code, cases_json):
         leerPendienteRef.current?.(null)
         leerPendienteRef.current = resolve
         setDatoLeer("")
+        setRotuloDato("Dato para Leer")
         setPidiendoDato(true)
       })
       if (!vigente()) throw new Error("detenido")
@@ -2662,7 +2740,8 @@ def __tutor_run_tests(student_code, cases_json):
           </div>
 
           {/* Entrada del programa — solo en lenguajes remotos.
-              En Python el `input()` abre una ventanita durante la corrida; acá
+              En Python el `input()` pide el dato en la consola durante la
+              corrida (HU-083); acá
               el contenedor no tiene canal de vuelta, asi que los datos se
               escriben ANTES. Se muestra siempre (no detras de un toggle) para
               que el alumno cuyo `Scanner` "no le pregunta nada" encuentre por
@@ -2726,7 +2805,7 @@ def __tutor_run_tests(student_code, cases_json):
                   <input
                     ref={campoLeerRef}
                     type="text"
-                    aria-label="Dato para Leer"
+                    aria-label={rotuloDato}
                     placeholder="Escribí el dato y apretá Enter"
                     value={datoLeer}
                     onChange={(e) => setDatoLeer(e.target.value)}
