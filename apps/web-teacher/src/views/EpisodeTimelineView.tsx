@@ -1,4 +1,4 @@
-import { Button, Input, Label, PageContainer } from "@platform/ui"
+import { Button, Input, Label, MarkdownRenderer, PageContainer } from "@platform/ui"
 import { Bot, CircleCheck, CircleX, Code2, DoorOpen, Info, NotebookPen } from "lucide-react"
 import { BookOpen, Flag, Lightbulb, MessagesSquare, Play } from "lucide-react"
 import { useCallback, useEffect, useMemo, useState } from "react"
@@ -819,6 +819,27 @@ function Marca({ children, tono }: { children: React.ReactNode; tono: string }) 
   )
 }
 
+/**
+ * Ajustes del markdown del tutor dentro de la burbuja: sin margen de más
+ * arriba y abajo, y un bloque de código sin lenguaje (```) con fondo propio en
+ * vez del estilo de código en línea repetido renglón por renglón.
+ */
+const PROSA_TUTOR = [
+  "[&>*:first-child]:mt-0",
+  "[&>*:last-child]:mb-0",
+  "[&_pre]:my-2",
+  "[&_pre]:overflow-x-auto",
+  "[&_pre]:rounded-lg",
+  "[&_pre]:border",
+  "[&_pre]:border-border-soft",
+  "[&_pre]:bg-surface-alt",
+  "[&_pre]:p-3",
+  "[&_pre]:text-xs",
+  "[&_pre_code]:border-0",
+  "[&_pre_code]:bg-transparent",
+  "[&_pre_code]:p-0",
+].join(" ")
+
 function HitoItem({ hito, cuando }: { hito: Hito; cuando: string }) {
   const hora = <span className="text-[11px] font-mono text-muted-soft">{cuando}</span>
   switch (hito.tipo) {
@@ -850,7 +871,7 @@ function HitoItem({ hito, cuando }: { hito: Hito; cuando: string }) {
           <Marca tono="bg-accent-brand text-white">
             <MessagesSquare className="h-4 w-4" />
           </Marca>
-          <div className="min-w-0 max-w-2xl">
+          <div className="min-w-0 max-w-3xl">
             <div className="mb-1 flex items-center gap-2 text-xs text-muted">
               <span className="font-semibold text-ink">El alumno</span>
               {hora}
@@ -867,14 +888,16 @@ function HitoItem({ hito, cuando }: { hito: Hito; cuando: string }) {
           <Marca tono="bg-ink text-white">
             <Bot className="h-4 w-4" />
           </Marca>
-          <div className="min-w-0 max-w-2xl">
+          <div className="min-w-0 flex-1 max-w-4xl">
             <div className="mb-1 flex items-center gap-2 text-xs text-muted">
               <span className="font-semibold text-ink">El tutor</span>
               {hora}
             </div>
-            <p className="whitespace-pre-wrap rounded-2xl rounded-tl-sm border border-border bg-surface px-4 py-2.5 text-sm text-body">
-              {hito.texto}
-            </p>
+            {/* HU-075 C13: con formato, como lo ve el alumno (negritas, listas,
+                código), no el markdown crudo con sus asteriscos. */}
+            <div className="rounded-2xl rounded-tl-sm border border-border bg-surface px-5 py-3 text-body shadow-sm">
+              <MarkdownRenderer content={hito.texto} className={PROSA_TUTOR} />
+            </div>
           </div>
         </li>
       )
