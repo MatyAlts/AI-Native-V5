@@ -88,6 +88,9 @@ async def run_cases(
 
     cases: list[CaseResult] = []
     correr = getattr(RunnerClient(), _METODO_DEL_RUNNER[ejercicio.language])
+    # HU-079: el reintento por tiempo agotado se usa UNA vez por corrida, no
+    # una por caso (ver abajo).
+    reintento_disponible = True
 
     try:
         for i, tc in enumerate(ejercicio.test_cases):
@@ -103,6 +106,33 @@ async def run_cases(
                 continue
             stdin = tc.code if tc.type == "stdin_stdout" else ""
             crudo = await correr(source_code, stdin)
+            if crudo.timed_out and reintento_disponible:
+                # HU-079. Un caso que se pasa del tiempo se corre UNA vez mas y
+                # vale el segundo resultado. Corrida 07 (02/12/2026): en la
+                # correccion con IA de PSeInt el PRIMER caso publico de cada
+                # ejercicio volvia vacio y fallado. El limite de 10 s cuenta el
+                # `docker run` entero, asi que el arranque del contenedor (o la
+                # imagen bajandose) se comia el presupuesto antes de que el
+                # programa del alumno imprimiera nada. Un bucle infinito de
+                # verdad se pasa las dos veces y queda en error igual (N01).
+                # Un solo reintento: el techo de computo por corrida sube a
+                # lo sumo al doble en el peor caso, no queda abierto.
+                #
+                # No toca la cuota: se cobra una unidad por corrida (POST a
+                # /executions, `quotas.check_and_consume`), no por caso. Y no
+                # toca el ADR-060: un fallo del sandbox en el reintento levanta
+                # la misma excepcion que en el primer intento y sale como
+                # `infrastructure_failure` sin casos ni evento CTR.
+                #
+                # UNA vez por corrida, no por caso: la correccion con IA le da
+                # al sandbox 90 s para TODOS los casos (`_POLL_TIMEOUT_S` en
+                # evaluation-service), y corren en serie. Con un reintento por
+                # caso un bucle infinito costaba 20 s por caso y con 5 casos
+                # la correccion moria con SANDBOX_TIMEOUT en vez de calificar.
+                # El arranque en frio pega en el primer caso que se corre, asi
+                # que un reintento alcanza.
+                reintento_disponible = False
+                crudo = await correr(source_code, stdin)
             result = to_sandbox_result(crudo, tc.expected)
             cases.append(
                 map_case(
