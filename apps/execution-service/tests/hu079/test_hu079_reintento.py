@@ -14,6 +14,8 @@ C01  Primer intento con timeout y segundo bien: el caso pasa con la salida real.
 N01  Si las dos veces se pasa del tiempo, el caso queda en error y se corrió dos
      veces (no hay reintentos infinitos).
 N02  Un caso que falla de verdad (salida distinta, sin timeout) no se reintenta.
+N03  El reintento se usa UNA vez por corrida: un bucle infinito con varios casos
+     no duplica el tiempo de todos (la corrección le da 90 s al sandbox entero).
 """
 
 from __future__ import annotations
@@ -96,3 +98,16 @@ async def test_n02_un_fallo_real_no_se_reintenta(monkeypatch) -> None:
     r = await run_cases(source_code=DOBLE, ejercicio=_ej([_tc(1, "21\n", "42\n")]))
     assert r.cases[0].status == CaseStatus.FAIL
     assert llamadas == ["21\n"]
+
+
+async def test_n03_un_solo_reintento_por_corrida(monkeypatch) -> None:
+    llamadas: list[str] = []
+    guion = [_TIMEOUT] * 6
+    monkeypatch.setattr(executor, "RunnerClient", _runner(guion, llamadas))
+    r = await run_cases(
+        source_code=DOBLE,
+        ejercicio=_ej([_tc(1, "1\n", "2\n"), _tc(2, "2\n", "4\n"), _tc(3, "3\n", "6\n")]),
+    )
+    assert all(c.status != CaseStatus.PASS for c in r.cases)
+    # 1 reintento en total: el primer caso dos veces, los otros una.
+    assert llamadas == ["1\n", "1\n", "2\n", "3\n"]
