@@ -6,6 +6,12 @@ Bitácora de sesiones de trabajo significativas. Lo que vive acá es **changelog
 
 ---
 
+## 2026-12-02 — HU-024 (parte 1): citas con «...» repartidas entre los textos del localizador
+
+En la corrida 07, 5 de 24 episodios quedaron sin veredicto porque el juez unió con «...» frases de dos mensajes del alumno y el verificador exigía todos los pedazos en el MISMO texto. `juez_v2._cita_textual` mantiene ese camino y suma otro: con más de un pedazo, vale si cada pedazo está entero en alguno de los textos del alumno que nombra el localizador de esa dimensión (`_textos_localizados`), en el orden de la traza. Un pedazo de un texto no nombrado o del tutor sigue dando `salida_invalida`. Lo usan el juez v2 y el v3. No cambia el prompt, `PROMPT_VERSION`, la regla MTAC ni `classifier_config_hash`. Aceptación en `apps/classifier-service/tests/aceptacion_hu024/`.
+
+---
+
 ## 2026-11-04 — Estudio de codificación ciega para CIbSE 2027 (change `cibse-codificacion-ciega`, ADR-063)
 
 Change CRITICAL aprobado por Juani el 04/11 (alcance: solo classifier-service y web-teacher; enunciados cargados a mano). Las dos secciones del web-teacher del piloto inter-jueces (Codificación y Entrenamiento-Recalibración) se rehicieron para el estudio del paper: dos profesores codifican a ciegas una muestra fija de 150 episodios contra un codebook versionado, para comparar el juez LLM actual con uno revisado.
