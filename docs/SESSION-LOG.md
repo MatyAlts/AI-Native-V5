@@ -6,6 +6,14 @@ Bitácora de sesiones de trabajo significativas. Lo que vive acá es **changelog
 
 ---
 
+## 2026-12-02 — HU-024 (parte 1): citas con «...» repartidas entre los textos del localizador
+
+En la corrida 07, 5 de 24 episodios quedaron sin veredicto porque el juez unió con «...» frases de dos mensajes del alumno y el verificador exigía todos los pedazos en el MISMO texto. `juez_v2._cita_textual` mantiene ese camino y suma otro: con más de un pedazo, vale si cada pedazo está entero en alguno de los textos del alumno que nombra el localizador de esa dimensión (`_textos_localizados`), en el orden de la traza. Un pedazo de un texto no nombrado o del tutor sigue dando `salida_invalida`. Lo usan el juez v2 y el v3. No cambia el prompt, `PROMPT_VERSION`, la regla MTAC ni `classifier_config_hash`. Aceptación en `apps/classifier-service/tests/aceptacion_hu024/`.
+
+- **Versión del verificador** (fix `be64f64`): cada veredicto persiste `verificador_citas_version = "citas_v2"` en `features['regimen_llm']` (juez v2 y v3). Un veredicto viejo releído queda en `None` = verificador anterior (`citas_v1`): no se le atribuye la regla nueva.
+
+---
+
 ## 2026-12-02 — HU-079: el primer caso PSeInt de la corrección con IA ya no sale vacío
 
 Corrida 07: en la corrección con IA de PSeInt el primer caso público de cada ejercicio volvía vacío y fallado. El `docker run` entero cuenta en el límite de 10 s, y el arranque del contenedor (o la imagen bajándose) se lo comía. Además `_mapear` tiraba el motivo, así que la IA inventaba uno y bajaba la nota.

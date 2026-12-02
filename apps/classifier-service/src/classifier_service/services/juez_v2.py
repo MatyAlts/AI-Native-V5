@@ -18,8 +18,10 @@ Qué cambia respecto del v1:
     Si el modelo propone otro, el resultado es `inconsistente`.
   - Las citas se verifican contra la traza: tienen que ser textuales de algo
     que escribió el alumno (nunca del tutor) y los localizadores tienen que
-    existir. Si no, `salida_invalida`; una dimensión afirmada sin cita,
-    `derivado_evidencia_insuficiente`.
+    existir. Una cita con «...» vale con todos sus pedazos en un mismo texto
+    del alumno o, desde HU-024, repartidos en orden entre los textos que nombra
+    el localizador de esa dimensión. Si no, `salida_invalida`; una dimensión
+    afirmada sin cita, `derivado_evidencia_insuficiente`.
   - Sin proveedor real (ai-gateway en mock) no hay veredicto silencioso:
     `proveedor_no_disponible` con un warning.
 
@@ -59,6 +61,17 @@ JUEZ_VERSION = "v2"
 # el schema, el armado de la traza o la regla: cada veredicto persiste esta
 # versión y dice bajo qué prompt se emitió.
 PROMPT_VERSION_V2 = "mtac_v1_juez_v2.0.0"
+
+# Version del verificador de citas (`_cita_textual`), HU-024. El verificador
+# decide si un veredicto queda en `salida_invalida` o tiene regimen, sin que
+# cambie el prompt: por eso se persiste aparte, en
+# `features['regimen_llm']['verificador_citas_version']`, y cada veredicto
+# dice con que regla de citas se emitio. Ausente (None) en un veredicto
+# persistido = el verificador anterior a HU-024 (`citas_v1`: todos los
+# fragmentos de una cita con "..." en un mismo texto del alumno).
+#   - citas_v2 (HU-024, 02/12/2026): ademas, los fragmentos pueden repartirse
+#     en orden entre los textos que nombra el localizador de la dimension.
+VERIFICADOR_CITAS_VERSION = "citas_v2"
 
 # Con v2 la delegación pasiva también la decide el juez.
 SUBGRUPOS_PASIVA_ETAPA_DURA = frozenset({"dependiente_delegador", "dependiente_sobreuso"})
@@ -175,6 +188,9 @@ class RegimenV2Result(BaseModel):
     model_used: str
     prompt_version: str
     juez_version: Literal["v2"] = "v2"
+    # HU-024. Default None a proposito: al releer un veredicto viejo de la base
+    # tiene que quedar "sin dato" (verificador citas_v1), no la version actual.
+    verificador_citas_version: str | None = None
 
 
 # ── Traza: la misma evidencia ciega que leen los codificadores humanos ─────
@@ -357,18 +373,81 @@ def _textos_del_alumno(elementos: list[dict[str, Any]]) -> list[str]:
     return [_norm(t) for t in textos if t]
 
 
-def _cita_textual(cita: str, textos_alumno: list[str]) -> bool:
+def _textos_localizados(elementos: list[dict[str, Any]], locs: list[str]) -> list[str]:
+    """Textos del alumno que nombran los localizadores, en el orden de la traza.
+
+    Solo cuentan elementos con texto del alumno: mensaje, nota, edición (el
+    snapshot) y ejecución (el código). Una `prueba N` no aporta texto, y una
+    línea del tutor nunca tiene localizador propio.
+    """
+    pedidos = set(locs)
+    textos: list[str] = []
+    for e in elementos:
+        if e["tipo"] not in _LOCALIZADOR or e["k"] is None:
+            continue
+        if _sin_tildes(f"{_LOCALIZADOR[e['tipo']]} {e['k']}") not in pedidos:
+            continue
+        d = e["datos"]
+        if e["tipo"] in ("mensaje_alumno", "nota"):
+            texto = d.get("content") or ""
+        elif e["tipo"] == "codigo":
+            texto = d.get("snapshot") or ""
+        elif e["tipo"] == "ejecucion":
+            texto = d.get("code") or ""
+        else:
+            continue
+        if texto:
+            textos.append(_norm(texto))
+    return textos
+
+
+def _en_orden_repartidos(fragmentos: list[str], textos: list[str]) -> bool:
+    """Cada fragmento entero dentro de un texto, en el orden de `textos`.
+
+    Varios fragmentos pueden caer en el mismo texto (en orden dentro de él).
+    Búsqueda voraz: tomar siempre la aparición más temprana es óptimo para
+    una subsecuencia, así que si esto falla no hay reparto posible.
+    """
+    i, desde = 0, 0
+    for f in fragmentos:
+        while i < len(textos):
+            pos = textos[i].find(f, desde)
+            if pos >= 0:
+                desde = pos + len(f)
+                break
+            i, desde = i + 1, 0
+        else:
+            return False
+    return True
+
+
+def _cita_textual(
+    cita: str, textos_alumno: list[str], textos_localizados: list[str] | None = None
+) -> bool:
     """La cita aparece textual (salvo mayúsculas y espacios) en algo del alumno.
 
     Se toleran comillas alrededor y fragmentos separados por puntos
-    suspensivos; cada fragmento tiene que estar en el MISMO texto.
+    suspensivos. Dos caminos:
+
+      - Todos los fragmentos en el MISMO texto del alumno (regla de HU-001).
+      - HU-024: con más de un fragmento, repartidos entre los textos del
+        alumno que nombra el localizador de la dimensión (`textos_localizados`,
+        en el orden de la traza): cada fragmento entero dentro de uno de esos
+        textos y en el mismo orden que en la traza. Un fragmento que no está
+        en un texto nombrado (de otro mensaje, del tutor) no vale.
     """
     fragmentos = [
         _norm(f).strip(_COMILLAS) for f in re.split(r"\.\.\.|…", cita) if _norm(f).strip(_COMILLAS)
     ]
     if not fragmentos:
         return False
-    return any(all(f in t for f in fragmentos) for t in textos_alumno)
+    if any(all(f in t for f in fragmentos) for t in textos_alumno):
+        return True
+    return (
+        len(fragmentos) > 1
+        and bool(textos_localizados)
+        and _en_orden_repartidos(fragmentos, textos_localizados or [])
+    )
 
 
 def _codigo_del_alumno(elementos: list[dict[str, Any]]) -> list[str]:
@@ -433,7 +512,7 @@ def _verificar_evidencia(  # noqa: PLR0911 — un return por motivo, cada uno co
             )
         if (
             dim.cita.strip()
-            and not _cita_textual(dim.cita, textos)
+            and not _cita_textual(dim.cita, textos, _textos_localizados(elementos, locs))
             and not _cita_de_diff(dim.cita, codigo)
         ):
             return (
@@ -1024,6 +1103,7 @@ async def clasificar_regimen_v2(
             razon=razon,
             model_used=model,
             prompt_version=PROMPT_VERSION_V2,
+            verificador_citas_version=VERIFICADOR_CITAS_VERSION,
         )
 
     return await _juzgar_mtac(

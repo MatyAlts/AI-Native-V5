@@ -127,6 +127,35 @@ def test_fragmentos_de_textos_distintos_no_arman_una_cita():
     assert fallo is not None and fallo[0] == "salida_invalida"
 
 
+@pytest.mark.parametrize(
+    ("localizador", "cita"),
+    [
+        # HU-024: dos pedazos del mismo mensaje nombrado y uno de otro, en orden.
+        ("mensaje 1, mensaje 2", "creo que ... Lo pruebo ... ya está"),
+        # Código de una edición nombrada y un mensaje posterior.
+        ("edición 1, mensaje 2", "range(4) ... ya está"),
+    ],
+)
+def test_pedazos_repartidos_en_textos_nombrados_valen(localizador, cita):
+    raw = _raw(d1_verbalizacion=_dim("presente", localizador, cita))
+    assert _verificar_evidencia(raw, _elementos(_episodio())) is None
+
+
+@pytest.mark.parametrize(
+    ("localizador", "cita"),
+    [
+        # Dentro de un mismo texto también se respeta el orden.
+        ("mensaje 1, mensaje 2", "Lo pruebo ... creo que ... ya está"),
+        # El pedazo está en el mensaje 1, que el localizador no nombra.
+        ("ejecución 1, mensaje 2", "se pasa de largo ... ya está"),
+    ],
+)
+def test_pedazos_repartidos_fuera_de_orden_o_sin_cobertura_no_valen(localizador, cita):
+    raw = _raw(d1_verbalizacion=_dim("presente", localizador, cita))
+    fallo = _verificar_evidencia(raw, _elementos(_episodio()))
+    assert fallo is not None and fallo[0] == "salida_invalida"
+
+
 def test_cita_del_tutor_es_salida_invalida_aunque_la_dimension_sea_ausente():
     raw = _raw(d3_justificacion=_dim("ausente", "", "Revisá el rango del for"))
     fallo = _verificar_evidencia(raw, _elementos(_episodio()))
