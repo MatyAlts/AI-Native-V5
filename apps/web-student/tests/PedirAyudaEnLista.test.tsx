@@ -155,7 +155,7 @@ describe("ExerciseListView: pedir ayuda", () => {
     fireEvent.click(dialogo.getByRole("button", { name: /^Enviar/i }))
 
     await waitFor(() =>
-      expect(dialogo.getByText(/Tu reporte le llegó a tu docente/i)).toBeDefined(),
+      expect(dialogo.getByText(/Tu reporte llegó a los desarrolladores/i)).toBeDefined(),
     )
     const post = llamadas.find((l) => l.method === "POST" && l.url === "/api/v1/pedidos-ayuda")
     expect(post?.body).toMatchObject({

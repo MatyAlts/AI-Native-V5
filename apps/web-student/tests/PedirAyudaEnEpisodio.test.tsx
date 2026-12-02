@@ -141,7 +141,9 @@ describe("header del episodio abierto", () => {
     })
     fireEvent.click(within(vista.getByRole("dialog")).getByRole("button", { name: /^Enviar/i }))
 
-    await waitFor(() => expect(vista.getByText(/Tu reporte le llegó a tu docente/i)).toBeTruthy())
+    await waitFor(() =>
+      expect(vista.getByText(/Tu reporte llegó a los desarrolladores/i)).toBeTruthy(),
+    )
     const post = vi
       .mocked(fetch)
       .mock.calls.find(
@@ -172,7 +174,7 @@ describe("header del episodio abierto", () => {
       target: { value: "No anda" },
     })
     fireEvent.click(within(vista.getByRole("dialog")).getByRole("button", { name: /^Enviar/i }))
-    await waitFor(() => expect(vista.getByText(/Tu reporte le llegó/i)).toBeTruthy())
+    await waitFor(() => expect(vista.getByText(/Tu reporte llegó/i)).toBeTruthy())
 
     const nuevas = urls.slice(antes).map((u) => u.url)
     expect(nuevas.length).toBeGreaterThan(0)
@@ -195,7 +197,9 @@ describe("pantalla 'El ejercicio no terminó de abrirse'", () => {
     })
     fireEvent.click(within(vista.getByRole("dialog")).getByRole("button", { name: /^Enviar/i }))
 
-    await waitFor(() => expect(vista.getByText(/Tu reporte le llegó a tu docente/i)).toBeTruthy())
+    await waitFor(() =>
+      expect(vista.getByText(/Tu reporte llegó a los desarrolladores/i)).toBeTruthy(),
+    )
     const post = vi
       .mocked(fetch)
       .mock.calls.find(

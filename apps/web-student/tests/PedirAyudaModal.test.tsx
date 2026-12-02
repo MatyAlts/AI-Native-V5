@@ -87,11 +87,11 @@ afterEach(() => {
 })
 
 describe("PedirAyudaModal", () => {
-  it("aclara que el reporte le llega al docente (HU-062 C01, HU-076)", () => {
+  it("aclara a quién le llega el reporte (HU-062 C01, HU-076 C05)", () => {
     montar()
-    const aviso = screen.getByText(/^Contale a tu docente/)
+    const aviso = screen.getByText(/^Este mensaje les llega/)
     expect(aviso.textContent?.replace(/\s+/g, " ").trim()).toBe(
-      "Contale a tu docente qué falló en la plataforma: le llega con el ejercicio y el episodio adjuntos. Las dudas sobre el ejercicio preguntáselas al tutor.",
+      "Este mensaje les llega a los desarrolladores de la plataforma, con el ejercicio y el episodio adjuntos. Sirve para avisar de los errores que encuentres, así la plataforma sigue mejorando. Las dudas sobre el ejercicio preguntáselas al tutor.",
     )
   })
 
@@ -120,7 +120,9 @@ describe("PedirAyudaModal", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /^Enviar/i }))
 
-    await waitFor(() => expect(screen.getByText(/Tu reporte le llegó a tu docente/i)).toBeTruthy())
+    await waitFor(() =>
+      expect(screen.getByText(/Tu reporte llegó a los desarrolladores/i)).toBeTruthy(),
+    )
     const post = llamadas.find((l) => l.method === "POST")
     expect(post?.url).toBe("/api/v1/pedidos-ayuda")
     expect(post?.body).toMatchObject({
@@ -176,7 +178,7 @@ describe("PedirAyudaModal", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Enviar/i }))
 
     await waitFor(() => expect(screen.getByText(/Esperá 50 segundos/i)).toBeTruthy())
-    expect(screen.queryByText(/Tu reporte le llegó/i)).toBeNull()
+    expect(screen.queryByText(/Tu reporte llegó/i)).toBeNull()
   })
 
   it("409: muestra el motivo y no da el pedido por enviado", async () => {
@@ -189,7 +191,7 @@ describe("PedirAyudaModal", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Enviar/i }))
 
     await waitFor(() => expect(screen.getByText(/Ya tenés 3 pedidos sin responder/i)).toBeTruthy())
-    expect(screen.queryByText(/Tu reporte le llegó/i)).toBeNull()
+    expect(screen.queryByText(/Tu reporte llegó/i)).toBeNull()
   })
 
   it("403 sin detalle legible: frase generica, no un error crudo", async () => {
@@ -200,14 +202,14 @@ describe("PedirAyudaModal", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Enviar/i }))
 
     await waitFor(() => expect(screen.getByRole("alert").textContent).toMatch(/inscripto|docente/i))
-    expect(screen.queryByText(/Tu reporte le llegó/i)).toBeNull()
+    expect(screen.queryByText(/Tu reporte llegó/i)).toBeNull()
   })
 
   it("despues del exito no se puede enviar de nuevo (evita el doble clic)", async () => {
     montar()
     escribir()
     fireEvent.click(screen.getByRole("button", { name: /^Enviar/i }))
-    await waitFor(() => expect(screen.getByText(/Tu reporte le llegó/i)).toBeTruthy())
+    await waitFor(() => expect(screen.getByText(/Tu reporte llegó/i)).toBeTruthy())
 
     expect(screen.queryByRole("button", { name: /^Enviar/i })).toBeNull()
     expect(llamadas.filter((l) => l.method === "POST")).toHaveLength(1)
