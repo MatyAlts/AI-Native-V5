@@ -6,6 +6,16 @@ Bitácora de sesiones de trabajo significativas. Lo que vive acá es **changelog
 
 ---
 
+## 2026-12-02 — HU-079: el primer caso PSeInt de la corrección con IA ya no sale vacío
+
+Corrida 07: en la corrección con IA de PSeInt el primer caso público de cada ejercicio volvía vacío y fallado. El `docker run` entero cuenta en el límite de 10 s, y el arranque del contenedor (o la imagen bajándose) se lo comía. Además `_mapear` tiraba el motivo, así que la IA inventaba uno y bajaba la nota.
+
+- **execution-service** (`executor.run_cases`): un caso con `timed_out` se corre una vez más y vale el segundo resultado. Un solo reintento; un fallo sin timeout no se reintenta. La cuota no cambia (se cobra por corrida, no por caso) y un fallo del sandbox en el reintento sigue saliendo como `infrastructure_failure` sin evento CTR (ADR-060).
+- **evaluation-service** (`correccion_pre_ejecucion._mapear`): cada caso lleva `estado` (`pass`/`fail`/`error`) y, si es `error` y público, `error` con el texto del sandbox recortado a 300 caracteres. Un oculto no lleva el texto. El armado del mensaje del motor `nativa` (`_casos_para_el_prompt`) pasa los dos campos; el prompt versionado no cambió.
+- **Aceptación**: `apps/execution-service/tests/hu079/` y `apps/evaluation-service/tests/hu079/` (SHA `017ed43`).
+
+---
+
 ## 2026-11-04 — Estudio de codificación ciega para CIbSE 2027 (change `cibse-codificacion-ciega`, ADR-063)
 
 Change CRITICAL aprobado por Juani el 04/11 (alcance: solo classifier-service y web-teacher; enunciados cargados a mano). Las dos secciones del web-teacher del piloto inter-jueces (Codificación y Entrenamiento-Recalibración) se rehicieron para el estudio del paper: dos profesores codifican a ciegas una muestra fija de 150 episodios contra un codebook versionado, para comparar el juez LLM actual con uno revisado.
