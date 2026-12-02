@@ -801,8 +801,8 @@ export const helpContent: HelpContentMap = {
           ~61). Suma los criterios antes de dar el numero por bueno.
         </li>
         <li>
-          <strong>"Completar criterios desde la IA" no espera a que esten todas.</strong> Carga
-          los puntos de los ejercicios que ya tienen correccion y te dice cuantos completo y de cual
+          <strong>"Completar criterios desde la IA" no espera a que esten todas.</strong> Carga los
+          puntos de los ejercicios que ya tienen correccion y te dice cuantos completo y de cual
           falta. Solo llena casilleros vacios: no pisa lo que escribiste, no toca la nota final y no
           guarda nada hasta que apretes "Calificar". Al re-calificar, los puntajes ya guardados
           cuentan como escritos: el aviso dice cuantos ya tenian valor, y si queres reemplazarlos
@@ -816,8 +816,8 @@ export const helpContent: HelpContentMap = {
           alumno no lo hizo.
         </li>
         <li>
-          <strong>El desglose de la IA se muestra tal cual vino</strong>, aparte de tu rubrica.
-          Solo pasa a tus casilleros un criterio que coincide en nombre y maximo: uno que se llama
+          <strong>El desglose de la IA se muestra tal cual vino</strong>, aparte de tu rubrica. Solo
+          pasa a tus casilleros un criterio que coincide en nombre y maximo: uno que se llama
           parecido no se completa, porque pondria el puntaje de un criterio en otro y eso no se ve.
         </li>
       </ul>

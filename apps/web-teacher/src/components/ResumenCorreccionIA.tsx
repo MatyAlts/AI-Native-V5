@@ -169,7 +169,6 @@ export function ResumenCorreccionIA({
         El aviso de suma solo verifica que los criterios sumen el total. Que el desglose cierre no
         prueba que la nota sea correcta: leé el código antes de aceptar.
       </p>
-
     </section>
   )
 }
