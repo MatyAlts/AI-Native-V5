@@ -8,7 +8,7 @@
  *
  * Honestidad técnica:
  * - el endpoint /comisiones/mis devuelve solo IDs y código; los KPIs de
- *   progression, alertas, entregas sin corregir y pedidos de ayuda se enriquecen
+ *   progression, alertas, entregas sin corregir y errores de la plataforma se enriquecen
  *   en paralelo (best-effort). Desde HU-075 la portada no muestra adversos.
  * - KPI "alertas" usa GET /api/v1/analytics/cohort/{id}/alerts-summary
  *   (ADR-022). Cohortes con N<5 estudiantes con slope computable → null
@@ -87,7 +87,7 @@ export function HomeView({ getToken }: Props) {
     })),
   })
 
-  // Pedidos de ayuda pendientes por comisión (change alumno-pide-ayuda-al-docente).
+  // Errores de la plataforma sin responder por comisión (endpoint /pedidos-ayuda, HU-076).
   // Query aparte y FUERA de `metricsPending`: es un aviso, no un KPI; si falla o
   // tarda, la card se pinta igual sin el contador.
   const pedidosAyudaQueries = useQueries({
@@ -152,7 +152,7 @@ export function HomeView({ getToken }: Props) {
           </h1>
           <p className="text-sm text-muted leading-relaxed mt-1.5 max-w-xl">
             Lo que te espera hoy y cómo viene cada comisión: alumnos, entregas por corregir y
-            pedidos de ayuda.
+            errores de la plataforma.
           </p>
         </div>
         <HelpButton title="Tus comisiones" content={helpContent.home} />
@@ -236,7 +236,7 @@ export function HomeView({ getToken }: Props) {
 
 /**
  * HU-075 (C02): lo que conviene mirar hoy, sumando todas las comisiones.
- * Pedidos de ayuda abiertos y entregas sin corregir, cada uno con su puerta.
+ * Errores de la plataforma sin responder y entregas sin corregir, cada uno con su puerta.
  * El desánimo por comisión no tiene endpoint todavía: no se inventa.
  */
 function ParaAtenderHoy({ items }: { items: ComisionWithKpis[] }) {
@@ -261,7 +261,7 @@ function ParaAtenderHoy({ items }: { items: ComisionWithKpis[] }) {
       {nada ? (
         <p className="mt-3 flex items-center gap-2 text-sm text-muted">
           <CheckCircle2 className="h-4 w-4 text-success" aria-hidden="true" />
-          No hay pedidos de ayuda abiertos ni entregas esperando corrección.
+          No hay errores de la plataforma sin responder ni entregas esperando corrección.
         </p>
       ) : (
         <ul className="mt-5 grid gap-4 sm:grid-cols-2">
@@ -276,7 +276,10 @@ function ParaAtenderHoy({ items }: { items: ComisionWithKpis[] }) {
                     {totalPedidos}
                   </span>{" "}
                   <span className="mt-1.5 block text-sm font-medium">
-                    {totalPedidos === 1 ? "pedido de ayuda" : "pedidos de ayuda"} sin responder
+                    {totalPedidos === 1 ? "error" : "errores"} sin responder
+                    <span className="block text-xs font-normal text-muted">
+                      de la plataforma, que te reportaron tus alumnos
+                    </span>
                   </span>
                 </p>
                 <ul className="mt-2 space-y-0.5">
