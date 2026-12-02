@@ -26,6 +26,7 @@ import {
   Sparkles,
 } from "lucide-react"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { ChipVeredicto } from "../components/ChipVeredicto"
 import { CorreccionIAPanel } from "../components/CorreccionIAPanel"
 import { CorregirTodoIA } from "../components/CorregirTodoIA"
 import { ResumenCorreccionIA } from "../components/ResumenCorreccionIA"
@@ -1716,7 +1717,7 @@ function GradingFormView({
       )}
 
       {/* Cabecera de la entrega */}
-      <div className="rounded-2xl border border-border bg-surface p-5 shadow-[0_2px_8px_-2px_rgba(0,0,0,0.05)] animate-fade-in-up">
+      <div className="rounded-2xl border border-border bg-surface p-6 shadow-[0_1px_3px_0_rgba(15,23,42,0.04)] animate-fade-in-up">
         <div className="flex items-start justify-between gap-4 flex-wrap">
           <div className="min-w-0">
             {tarea && (
@@ -1829,9 +1830,16 @@ function GradingFormView({
       )}
 
       {/* ═══ Paso 1 · La IA corrige ═══ */}
-      <p className="flex items-center gap-2 text-xs font-semibold uppercase tracking-[0.1em] text-muted">
-        <Sparkles className="h-3.5 w-3.5 text-accent-brand" aria-hidden="true" />1 · La IA corrige
-      </p>
+      <h2 className="flex items-center gap-3 pt-2 text-lg font-semibold tracking-tight text-ink">
+        <span
+          aria-hidden="true"
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-accent-brand-soft text-sm font-semibold text-accent-brand-deep"
+        >
+          1
+        </span>
+        La IA corrige
+        <Sparkles className="h-4 w-4 text-accent-brand" aria-hidden="true" />
+      </h2>
       {/* "Corregir todo con IA" (change corregir-todo-ia): un clic, una vista
           previa con el costo y el estado de cada ejercicio a la vista. */}
       <CorregirTodoIA
@@ -1912,9 +1920,15 @@ function GradingFormView({
           del alumno + la rubrica de ESE ejercicio + su subtotal, juntos. */}
       {ejercicioGrupos.length > 0 && (
         <div className="space-y-3">
-          <p className="text-xs font-semibold uppercase tracking-[0.1em] text-muted">
-            2 · Vos revisás, ejercicio por ejercicio
-          </p>
+          <h2 className="flex items-center gap-3 pt-2 text-lg font-semibold tracking-tight text-ink">
+            <span
+              aria-hidden="true"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-accent-brand-soft text-sm font-semibold text-accent-brand-deep"
+            >
+              2
+            </span>
+            Vos revisás, ejercicio por ejercicio
+          </h2>
           {episodeResolveError && (
             <div
               className="rounded-lg border border-warning/30 bg-warning-soft p-3 text-xs text-warning"
@@ -1948,7 +1962,7 @@ function GradingFormView({
                     onClick={() => toggleGrupo(grupo.id, idx)}
                     aria-expanded={open}
                     aria-controls={panelId}
-                    className="w-full flex items-center gap-3 px-4 py-3 text-left hover:bg-surface-alt transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-brand"
+                    className="w-full flex items-center gap-3 px-5 py-4 text-left hover:bg-surface-alt transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-brand"
                   >
                     <span
                       className={`flex-shrink-0 w-7 h-7 rounded-full flex items-center justify-center text-xs font-semibold ${
@@ -1981,22 +1995,7 @@ function GradingFormView({
                             {grupo.pruebas.pasaron} de {grupo.pruebas.total} pruebas
                           </span>
                         )}
-                        {veredicto && (
-                          <span
-                            className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium text-ink"
-                            style={{
-                              backgroundColor: `color-mix(in oklch, ${veredicto.color} 18%, white)`,
-                            }}
-                            title={veredicto.frase}
-                          >
-                            <span
-                              aria-hidden="true"
-                              className="inline-block h-1.5 w-1.5 rounded-full"
-                              style={{ backgroundColor: veredicto.color }}
-                            />
-                            {veredicto.nombre}
-                          </span>
-                        )}
+                        {veredicto && <ChipVeredicto v={veredicto} tamano="sm" />}
                         {desanimo.length > 0 && (
                           <span
                             className="rounded-full bg-warning-soft px-2 py-0.5 text-[11px] font-medium text-warning"
@@ -2195,14 +2194,22 @@ function GradingFormView({
       )}
 
       {/* Formulario de calificacion (paso 3 · Publicás) */}
-      <div className="rounded-2xl border border-border bg-surface p-5 shadow-[0_2px_8px_-2px_rgba(0,0,0,0.05)]">
-        <p className="text-xs font-semibold uppercase tracking-[0.1em] text-muted mb-4">
+      <div className="rounded-2xl border border-border bg-surface p-6 shadow-[0_1px_3px_0_rgba(15,23,42,0.04)]">
+        <h2 className="mb-5 flex items-center gap-3 text-lg font-semibold tracking-tight text-ink">
+          {!reediting && !(yaCalificada && !loadingCalificacion) && (
+            <span
+              aria-hidden="true"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-accent-brand-soft text-sm font-semibold text-accent-brand-deep"
+            >
+              3
+            </span>
+          )}
           {reediting
             ? "Volver a calificar"
             : yaCalificada && !loadingCalificacion
               ? "Calificación"
-              : "3 · Publicás la nota"}
-        </p>
+              : "Publicás la nota"}
+        </h2>
 
         {loadingCalificacion && (
           <div className="flex items-center justify-center py-6">

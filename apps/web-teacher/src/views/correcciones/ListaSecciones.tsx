@@ -283,7 +283,7 @@ export function ListaSecciones({ comisionId, getToken, onSelectEntrega, onStartB
       <nav
         aria-label="Resumen por sección"
         data-tour="correcciones:secciones"
-        className="grid grid-cols-2 gap-2.5 lg:grid-cols-4"
+        className="grid grid-cols-2 gap-3 lg:grid-cols-4"
       >
         {SECCIONES.map((s) => (
           <button
@@ -291,18 +291,18 @@ export function ListaSecciones({ comisionId, getToken, onSelectEntrega, onStartB
             type="button"
             onClick={() => irASeccion(s.key)}
             data-testid={`resumen-${s.key}`}
-            className={`press-shrink flex items-center gap-3 rounded-xl border ${s.tono.resumen} bg-surface px-3.5 py-3 text-left shadow-[0_1px_2px_0_rgba(0,0,0,0.04)] transition-colors hover:bg-surface-alt`}
+            className={`press-shrink flex items-center gap-4 rounded-2xl border ${s.tono.resumen} bg-surface px-5 py-4 text-left shadow-[0_1px_3px_0_rgba(15,23,42,0.04)] transition-colors hover:bg-surface-alt`}
           >
             <span
-              className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full ${s.tono.icono}`}
+              className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${s.tono.icono}`}
             >
-              <s.Icono className="h-4 w-4" aria-hidden="true" />
+              <s.Icono className="h-5 w-5" aria-hidden="true" />
             </span>
             <span className="min-w-0">
-              <span className="block font-mono text-xl font-semibold leading-none tabular-nums text-ink">
+              <span className="block text-3xl font-semibold leading-none tracking-tight tabular-nums text-ink">
                 <Total valor={totalDe(s)} />
               </span>
-              <span className="mt-1 block text-xs text-muted">{s.corto}</span>
+              <span className="mt-1.5 block text-xs text-muted">{s.corto}</span>
             </span>
           </button>
         ))}
@@ -317,9 +317,7 @@ export function ListaSecciones({ comisionId, getToken, onSelectEntrega, onStartB
       {/* Toolbar: TP + busqueda por alumno */}
       <div className="flex flex-wrap items-end gap-3">
         <label className="flex w-full flex-col gap-1 sm:w-auto">
-          <span className="text-[11px] font-medium uppercase tracking-wide text-muted">
-            Trabajo práctico
-          </span>
+          <span className="text-xs font-medium text-muted">Trabajo práctico</span>
           <select
             // "Filtro por TP" es el contrato de aceptacion de HU-012; la etiqueta
             // visible ("Trabajo practico") es la del mockup.
@@ -388,7 +386,7 @@ export function ListaSecciones({ comisionId, getToken, onSelectEntrega, onStartB
         </p>
       )}
 
-      <div className="space-y-3" data-tour="correcciones:lista">
+      <div className="space-y-4" data-tour="correcciones:lista">
         {SECCIONES.map((s) => {
           const query = queries[s.key]
           const abierta = abiertas[s.key]
@@ -409,9 +407,9 @@ export function ListaSecciones({ comisionId, getToken, onSelectEntrega, onStartB
               }}
               data-testid={`seccion-${s.key}`}
               data-abierta={abierta}
-              className="scroll-mt-4 overflow-hidden rounded-xl border border-border bg-surface shadow-[0_1px_2px_0_rgba(0,0,0,0.04)]"
+              className="scroll-mt-4 overflow-hidden rounded-2xl border border-border bg-surface shadow-[0_1px_3px_0_rgba(15,23,42,0.04)]"
             >
-              <div className={`flex flex-wrap items-start gap-3 p-4 ${s.tono.cabecera}`}>
+              <div className={`flex flex-wrap items-start gap-3 px-5 py-4 ${s.tono.cabecera}`}>
                 <button
                   type="button"
                   aria-expanded={abierta}
@@ -425,7 +423,7 @@ export function ListaSecciones({ comisionId, getToken, onSelectEntrega, onStartB
                     <s.Icono className="h-[18px] w-[18px]" aria-hidden="true" />
                   </span>
                   <span className="min-w-0 flex-1">
-                    <h2 className="flex items-center gap-2 text-[15px] font-semibold text-ink">
+                    <h2 className="flex items-center gap-2 text-base font-semibold tracking-tight text-ink">
                       {s.titulo}
                       <span
                         className={`rounded-full px-2.5 py-0.5 text-xs font-semibold tabular-nums ${s.tono.icono}`}
@@ -698,7 +696,7 @@ function Fila({
         type="button"
         data-testid="entrega-drill-btn"
         onClick={onClick}
-        className="group grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 px-4 py-3 text-left transition-colors hover:bg-surface-alt sm:grid-cols-[minmax(150px,1.1fr)_minmax(180px,1.6fr)_minmax(150px,1.2fr)_auto]"
+        className="group grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1 px-5 py-3.5 text-left transition-colors hover:bg-surface-alt sm:grid-cols-[minmax(150px,1.1fr)_minmax(180px,1.6fr)_minmax(150px,1.2fr)_auto]"
       >
         <span className="flex min-w-0 flex-col items-start gap-1">
           <span

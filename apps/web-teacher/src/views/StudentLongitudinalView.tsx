@@ -16,6 +16,7 @@ import { Badge, PageContainer } from "@platform/ui"
 import { Link } from "@tanstack/react-router"
 import { ChevronDown, ChevronRight, TriangleAlert } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
+import { ChipVeredicto } from "../components/ChipVeredicto"
 import { useStudentProfiles } from "../hooks/useStudentProfiles"
 import {
   type CIIEvolutionLongitudinal,
@@ -566,17 +567,8 @@ function ResumenAlumno({
       {conteo.length > 0 && (
         <ul className="mt-3 flex flex-wrap gap-2" aria-label="Cómo le fue">
           {conteo.map((c) => (
-            <li
-              key={c.v.caso}
-              className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium text-ink"
-              style={{ backgroundColor: `color-mix(in oklch, ${colorDeCaso(c.v)} 18%, white)` }}
-            >
-              <span
-                aria-hidden="true"
-                className="inline-block h-2 w-2 rounded-full"
-                style={{ backgroundColor: colorDeCaso(c.v) }}
-              />
-              {c.n} {c.v.nombre}
+            <li key={c.v.caso}>
+              <ChipVeredicto v={{ ...c.v, color: colorDeCaso(c.v) }} prefijo={String(c.n)} />
             </li>
           ))}
         </ul>
@@ -739,31 +731,6 @@ const TONO_ESTADO: Record<ReturnType<typeof estadoEpisodio>["tono"], string> = {
   cortado: "bg-surface-alt text-muted",
 }
 
-function ChipVeredicto({ v }: { v: Veredicto }) {
-  const motivo =
-    v.caso === "sin_poder_evaluar"
-      ? v.motivo === "el juez no pudo decidir"
-        ? "sin veredicto del juez"
-        : v.motivo
-      : null
-  return (
-    <span className="inline-flex flex-col items-end shrink-0">
-      <span
-        className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold text-ink"
-        style={{ backgroundColor: `color-mix(in oklch, ${v.color} 18%, white)` }}
-      >
-        <span
-          aria-hidden="true"
-          className="inline-block h-2 w-2 rounded-full"
-          style={{ backgroundColor: v.color }}
-        />
-        {v.nombre}
-      </span>
-      {motivo && <span className="mt-0.5 text-[11px] text-muted">{motivo}</span>}
-    </span>
-  )
-}
-
 function ResumenTp({ episodes }: { episodes: StudentEpisode[] }) {
   const terminados = episodes.filter((e) => e.estado === "closed").length
   const enPausa = episodes.filter((e) => e.estado === "paused").length
@@ -891,7 +858,7 @@ function TrabajosPracticos({
                           </span>
                         )}
                       </span>
-                      {v && <ChipVeredicto v={v} />}
+                      {v && <ChipVeredicto v={v} conMotivo />}
                       <ChevronRight
                         aria-hidden="true"
                         className="h-4 w-4 shrink-0 text-border-strong group-hover:text-ink"

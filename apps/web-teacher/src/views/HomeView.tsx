@@ -203,11 +203,14 @@ export function HomeView({ getToken }: Props) {
       {items && items.length > 0 && (
         <section aria-label="Lista de comisiones">
           <div className="flex items-baseline justify-between mb-4">
-            <h2 className="text-[11px] uppercase tracking-[0.12em] font-semibold text-muted">
-              Tus comisiones ({items.length})
+            <h2 className="text-lg font-semibold tracking-tight text-ink">
+              Tus comisiones{" "}
+              <span className="ml-1 text-sm font-normal text-muted tabular-nums">
+                {items.length}
+              </span>
             </h2>
           </div>
-          <ul className="grid grid-cols-1 lg:grid-cols-2 gap-4" data-testid="comisiones-list">
+          <ul className="grid grid-cols-1 lg:grid-cols-2 gap-5" data-testid="comisiones-list">
             {items.map((entry, idx) => (
               <li
                 key={entry.comision.id}
@@ -234,7 +237,7 @@ export function HomeView({ getToken }: Props) {
           className="pt-2 animate-fade-in-up animate-delay-300"
           aria-label="Herramientas transversales"
         >
-          <h2 className="text-[11px] uppercase tracking-[0.12em] font-semibold text-muted mb-4">
+          <h2 className="mb-4 text-lg font-semibold tracking-tight text-ink">
             Herramientas transversales
           </h2>
           <ul className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -273,13 +276,13 @@ function ParaAtenderHoy({ items }: { items: ComisionWithKpis[] }) {
   return (
     <section
       aria-labelledby="para-atender-hoy"
-      className="relative overflow-hidden rounded-2xl border border-border bg-surface p-6 shadow-[0_2px_8px_-2px_rgba(0,0,0,0.05)] animate-fade-in-up animate-delay-100"
+      className="relative overflow-hidden rounded-2xl border border-border bg-surface p-7 shadow-[0_1px_3px_0_rgba(15,23,42,0.04)] animate-fade-in-up animate-delay-100"
     >
       <div
         aria-hidden="true"
         className="absolute left-0 top-0 bottom-0 w-1 bg-gradient-to-b from-accent-brand via-accent-brand to-accent-brand/40"
       />
-      <h2 id="para-atender-hoy" className="text-base font-semibold text-ink">
+      <h2 id="para-atender-hoy" className="text-lg font-semibold tracking-tight text-ink">
         Para atender hoy
       </h2>
       <p className="mt-0.5 text-xs text-muted">Lo más urgente, sumando todas tus comisiones.</p>
@@ -289,18 +292,22 @@ function ParaAtenderHoy({ items }: { items: ComisionWithKpis[] }) {
           No hay pedidos de ayuda abiertos ni entregas esperando corrección.
         </p>
       ) : (
-        <ul className="mt-4 grid gap-3 sm:grid-cols-2">
+        <ul className="mt-5 grid gap-4 sm:grid-cols-2">
           {totalPedidos > 0 && (
-            <li className="flex items-start gap-3 rounded-xl border border-warning/30 bg-warning-soft/60 p-4">
-              <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-warning-soft text-warning">
-                <LifeBuoy className="h-4 w-4" aria-hidden="true" />
+            <li className="flex items-start gap-4 rounded-2xl border border-warning/30 bg-warning-soft/60 p-5">
+              <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-surface text-warning shadow-sm">
+                <LifeBuoy className="h-5 w-5" aria-hidden="true" />
               </span>
               <div className="min-w-0">
-                <p className="text-sm font-semibold text-ink">
-                  {totalPedidos} {totalPedidos === 1 ? "pedido de ayuda" : "pedidos de ayuda"} sin
-                  responder
+                <p className="text-ink">
+                  <span className="block text-4xl font-semibold leading-none tracking-tight tabular-nums">
+                    {totalPedidos}
+                  </span>{" "}
+                  <span className="mt-1.5 block text-sm font-medium">
+                    {totalPedidos === 1 ? "pedido de ayuda" : "pedidos de ayuda"} sin responder
+                  </span>
                 </p>
-                <ul className="mt-1 space-y-0.5">
+                <ul className="mt-2 space-y-0.5">
                   {conPedidos.map((e) => (
                     <li key={e.comision.id}>
                       <Link
@@ -317,15 +324,20 @@ function ParaAtenderHoy({ items }: { items: ComisionWithKpis[] }) {
             </li>
           )}
           {totalEntregas > 0 && (
-            <li className="flex items-start gap-3 rounded-xl border border-accent-brand/20 bg-accent-brand-soft/60 p-4">
-              <span className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-accent-brand-soft text-accent-brand-deep">
-                <ClipboardCheck className="h-4 w-4" aria-hidden="true" />
+            <li className="flex items-start gap-4 rounded-2xl border border-accent-brand/20 bg-accent-brand-soft/60 p-5">
+              <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-surface text-accent-brand-deep shadow-sm">
+                <ClipboardCheck className="h-5 w-5" aria-hidden="true" />
               </span>
               <div className="min-w-0">
-                <p className="text-sm font-semibold text-ink">
-                  {totalEntregas} {totalEntregas === 1 ? "entrega" : "entregas"} sin corregir
+                <p className="text-ink">
+                  <span className="block text-4xl font-semibold leading-none tracking-tight tabular-nums">
+                    {totalEntregas}
+                  </span>{" "}
+                  <span className="mt-1.5 block text-sm font-medium">
+                    {totalEntregas === 1 ? "entrega" : "entregas"} sin corregir
+                  </span>
                 </p>
-                <ul className="mt-1 space-y-0.5">
+                <ul className="mt-2 space-y-0.5">
                   {conEntregas.map((e) => (
                     <li key={e.comision.id}>
                       <Link
@@ -422,9 +434,7 @@ function PedagogicalSignalsSection({ items }: { items: ComisionWithKpis[] }) {
       aria-label="Señales de acompañamiento por comisión"
     >
       <div className="flex items-baseline justify-between mb-1.5">
-        <h2 className="text-[11px] uppercase tracking-[0.12em] font-semibold text-muted">
-          Señales de acompañamiento
-        </h2>
+        <h2 className="text-lg font-semibold tracking-tight text-ink">Señales de acompañamiento</h2>
         {withSignals.length > 0 && (
           <span className="text-[11px] text-muted">
             {withSignals.length} {withSignals.length === 1 ? "cohorte" : "cohortes"} a mirar

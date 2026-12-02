@@ -52,7 +52,7 @@ export function ComisionDelDocenteCard({
     <article
       data-testid="comision-card"
       data-comision-id={comision.id}
-      className="hover-lift group relative overflow-hidden rounded-xl border border-border bg-surface flex flex-col h-full"
+      className="hover-lift group relative overflow-hidden rounded-2xl border border-border bg-surface shadow-[0_1px_3px_0_rgba(15,23,42,0.04)] flex flex-col h-full"
     >
       {/* Acento vertical brand a la izquierda */}
       <div
@@ -60,9 +60,9 @@ export function ComisionDelDocenteCard({
         className="absolute left-0 top-0 bottom-0 w-1 bg-accent-brand/0 group-hover:bg-accent-brand transition-colors duration-200"
       />
 
-      <div className="p-5 flex-1">
+      <div className="p-6 flex-1">
         {/* ═══ Kicker ═══ */}
-        <div className="flex items-start justify-between gap-3 mb-3">
+        <div className="flex items-start justify-between gap-3 mb-4">
           <div className="flex items-center gap-2 min-w-0">
             <span
               className="font-mono text-[11px] uppercase tracking-wider text-muted px-2 py-0.5 rounded bg-surface-alt border border-border-soft"
@@ -93,12 +93,15 @@ export function ComisionDelDocenteCard({
         </div>
 
         {/* ═══ Headline ═══ */}
-        <h3 className="text-[17px] font-semibold text-ink leading-tight tracking-tight mb-4">
+        <h3 className="text-lg font-semibold text-ink leading-snug tracking-tight mb-6">
           {displayName}
         </h3>
 
         {/* ═══ KPIs grid 2x2 ═══ */}
-        <dl className="grid grid-cols-4 gap-3 mb-1" data-testid="comision-card-kpis">
+        <dl
+          className="grid grid-cols-2 gap-x-4 gap-y-5 sm:grid-cols-4 mb-1"
+          data-testid="comision-card-kpis"
+        >
           <KpiCell value={kpis.alumnos} label="alumnos" tone="default" />
           <KpiCell
             value={kpis.sinCorregir ?? null}
@@ -125,7 +128,7 @@ export function ComisionDelDocenteCard({
           to="/pedidos-ayuda"
           search={{ comisionId: comision.id }}
           data-testid="comision-card-pedidos-ayuda"
-          className="press-shrink inline-flex items-center gap-2 border-t border-border-soft bg-warning-soft px-5 py-2.5 text-sm font-medium text-warning hover:underline"
+          className="press-shrink inline-flex items-center gap-2 border-t border-border-soft bg-warning-soft px-6 py-3 text-sm font-medium text-warning hover:underline"
         >
           <LifeBuoy className="h-4 w-4" aria-hidden="true" />
           {kpis.pedidosAyudaPendientes}{" "}
@@ -140,7 +143,7 @@ export function ComisionDelDocenteCard({
           to="/progression"
           search={{ comisionId: comision.id }}
           data-testid="comision-card-cohort-link"
-          className="press-shrink flex-1 inline-flex items-center justify-center gap-2 px-4 py-3 text-sm font-medium text-ink hover:bg-accent-brand-soft hover:text-accent-brand-deep transition-colors"
+          className="press-shrink flex-1 inline-flex items-center justify-center gap-2 px-4 py-3.5 text-sm font-medium text-ink hover:bg-accent-brand-soft hover:text-accent-brand-deep transition-colors"
         >
           <Users className="h-4 w-4" />
           Ver cohorte
@@ -150,7 +153,7 @@ export function ComisionDelDocenteCard({
           to="/correcciones"
           search={{ comisionId: comision.id }}
           data-testid="comision-card-corregir-link"
-          className="press-shrink flex-1 inline-flex items-center justify-center gap-2 px-4 py-3 text-sm font-medium border-l border-border-soft text-ink hover:bg-accent-brand-soft hover:text-accent-brand-deep transition-colors"
+          className="press-shrink flex-1 inline-flex items-center justify-center gap-2 px-4 py-3.5 text-sm font-medium border-l border-border-soft text-ink hover:bg-accent-brand-soft hover:text-accent-brand-deep transition-colors"
         >
           <ClipboardCheck className="h-4 w-4" />
           Corregir
@@ -189,14 +192,17 @@ function KpiCell({
 
   return (
     <div
-      className="flex flex-col gap-0.5 min-w-0"
+      className="flex flex-col gap-1.5 min-w-0"
       {...(title ? { title } : {})}
       {...(testId ? { "data-testid": testId } : {})}
     >
-      <span className={`font-mono text-xl font-semibold leading-none tracking-tight ${valueColor}`}>
+      {/* D02: números grandes, en la tipografía del panel, con cifras de ancho fijo. */}
+      <span
+        className={`text-4xl font-semibold leading-none tracking-tight tabular-nums ${valueColor}`}
+      >
         {value !== null ? value : "—"}
       </span>
-      <span className="text-[10px] uppercase tracking-wider text-muted truncate">
+      <span className="text-xs text-muted truncate">
         {label}
         {sublabel && <span className="text-muted-soft"> {sublabel}</span>}
       </span>
