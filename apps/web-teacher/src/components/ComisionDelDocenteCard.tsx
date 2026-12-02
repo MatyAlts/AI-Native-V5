@@ -21,7 +21,7 @@ export interface ComisionKpis {
    * Opcional: sin el dato la celda muestra «—».
    */
   sinCorregir?: number | null
-  /** Pedidos de ayuda pendientes de los alumnos (null/0 = no se muestra nada). */
+  /** Errores de la plataforma sin responder (HU-076; null/0 = no se muestra nada). */
   pedidosAyudaPendientes?: number | null
   // Breakdown opcional para tooltip del KPI alertas (ADR-022). Cuando es
   // `insufficient_data=true` la card muestra "—" + tooltip explicando
@@ -122,7 +122,7 @@ export function ComisionDelDocenteCard({
         </dl>
       </div>
 
-      {/* ═══ Pedidos de ayuda pendientes (solo si hay) ═══ */}
+      {/* ═══ Errores de la plataforma sin responder (solo si hay) ═══ */}
       {kpis.pedidosAyudaPendientes != null && kpis.pedidosAyudaPendientes > 0 && (
         <Link
           to="/pedidos-ayuda"
@@ -132,7 +132,9 @@ export function ComisionDelDocenteCard({
         >
           <LifeBuoy className="h-4 w-4" aria-hidden="true" />
           {kpis.pedidosAyudaPendientes}{" "}
-          {kpis.pedidosAyudaPendientes === 1 ? "pedido de ayuda" : "pedidos de ayuda"}
+          {kpis.pedidosAyudaPendientes === 1
+            ? "error de la plataforma sin responder"
+            : "errores de la plataforma sin responder"}
           <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
         </Link>
       )}

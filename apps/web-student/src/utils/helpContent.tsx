@@ -64,9 +64,10 @@ export const helpContent: HelpContentMap = {
           devolucion sobre como trabajaste.
         </li>
         <li>
-          <strong>Pedir ayuda a tu docente:</strong> Si algo no anda o te trabaste, usa el boton
-          &quot;Pedir ayuda a tu docente&quot;: le llega a tu docente con el ejercicio adjunto. No
-          es una pista; el tutor sigue siendo tu ayuda para resolver.
+          <strong>Errores de la plataforma:</strong> Si la plataforma falla (no carga, Probar no
+          responde, algo se rompe), usa el boton &quot;Errores de la plataforma&quot;: le llega a
+          los desarrolladores con el ejercicio adjunto, para que la plataforma siga mejorando. Las
+          dudas sobre el ejercicio preguntaselas al tutor.
         </li>
         <li>
           <strong>Cambiar TP:</strong> Cierra el episodio actual y volves al selector. No perdes lo

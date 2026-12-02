@@ -8,10 +8,10 @@ export const helpContent: HelpContentMap = {
     <div className="space-y-4 text-sidebar-text-muted">
       <p className="text-lg font-medium text-[var(--text-inverse)]">Tus comisiones</p>
       <p>
-        Arriba, "Para atender hoy": los pedidos de ayuda sin responder y las entregas sin corregir
-        de todas tus comisiones, cada uno con su link. Abajo, una card por comision con 4 KPIs
-        (alumnos, entregas sin corregir, episodios cerrados esta semana, alertas). "Ver cohorte"
-        abre como avanza la clase; "Corregir" abre Correcciones.
+        Arriba, "Para atender hoy": los errores de la plataforma sin responder y las entregas sin
+        corregir de todas tus comisiones, cada uno con su link. Abajo, una card por comision con 4
+        KPIs (alumnos, entregas sin corregir, episodios cerrados esta semana, alertas). "Ver
+        cohorte" abre como avanza la clase; "Corregir" abre Correcciones.
       </p>
       <ul className="list-disc list-inside space-y-2 ml-4">
         <li>
@@ -673,16 +673,18 @@ export const helpContent: HelpContentMap = {
 
   pedidosAyuda: (
     <div className="space-y-4 text-sidebar-text-muted">
-      <p className="text-lg font-medium text-[var(--text-inverse)]">Pedidos de ayuda</p>
+      <p className="text-lg font-medium text-[var(--text-inverse)]">Errores de la plataforma</p>
       <p>
-        Lista lo que los alumnos de la comision te pidieron con el boton "Pedir ayuda a tu docente".
-        Cada pedido llega con el dato que normalmente falta: el trabajo, el ejercicio, el episodio y
-        la hora.
+        Lista los errores de la plataforma que te reportaron los alumnos de la comision con el boton
+        "Errores de la plataforma". Cada reporte llega con el dato que normalmente falta: el
+        trabajo, el ejercicio, el episodio y la hora. Las dudas sobre el ejercicio no llegan aca: se
+        las preguntan al tutor.
       </p>
       <ul className="list-disc list-inside space-y-2 ml-4">
         <li>
-          <strong>Categoria:</strong> el alumno elige entre "No puedo avanzar", "Error de la
-          plataforma", "Duda sobre la consigna" y "Otro".
+          <strong>Categoria:</strong> los reportes nuevos son siempre "Error de la plataforma". Los
+          pedidos viejos se siguen viendo con su motivo ("No puedo avanzar", "Duda sobre la
+          consigna" u "Otro").
         </li>
         <li>
           <strong>Ver episodio:</strong> abre la linea de tiempo del episodio. Aparece solo si el
@@ -690,9 +692,9 @@ export const helpContent: HelpContentMap = {
           un dato para diagnosticar.
         </li>
         <li>
-          <strong>Marcar resuelto:</strong> el alumno ve el pedido como "Resuelto". No hay respuesta
-          escrita en esta version: contestale como siempre (en clase o por Moodle) y despues
-          marcalo.
+          <strong>Marcar resuelto:</strong> el alumno ve el reporte como "Resuelto". No hay
+          respuesta escrita en esta version: contestale como siempre (en clase o por Moodle) y
+          despues marcalo.
         </li>
         <li>
           <strong>Sin aviso automatico:</strong> no llega mail ni notificacion. Entra a esta
@@ -702,8 +704,8 @@ export const helpContent: HelpContentMap = {
       <div className="bg-sidebar-bg-edge p-4 rounded-lg mt-2">
         <p className="text-warning font-medium">Importante:</p>
         <p className="text-sm mt-1">
-          Este pedido es ayuda humana fuera del tutor: no queda en la cadena del episodio, pero
-          queda registrado con el episodio y la hora.
+          Este reporte va fuera del tutor: no queda en la cadena del episodio, pero queda registrado
+          con el episodio y la hora.
         </p>
       </div>
     </div>

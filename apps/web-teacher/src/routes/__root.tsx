@@ -128,8 +128,9 @@ export const NAV_GROUPS: GrupoMenu[] = [
       { id: "/ejercicios", label: "Banco de ejercicios", icon: BookOpen },
       { id: "/tareas-practicas", label: "Trabajos Prácticos", icon: ClipboardList },
       { id: "/correcciones", label: "Correcciones", icon: CheckSquare },
-      // Ayuda HUMANA: lo que los alumnos le piden al docente desde el ejercicio.
-      { id: "/pedidos-ayuda", label: "Pedidos de ayuda", icon: LifeBuoy },
+      // HU-076: los errores de la plataforma que reportan los alumnos (la ruta
+      // y el endpoint siguen siendo /pedidos-ayuda).
+      { id: "/pedidos-ayuda", label: "Errores de la plataforma", icon: LifeBuoy },
     ],
   },
   {
