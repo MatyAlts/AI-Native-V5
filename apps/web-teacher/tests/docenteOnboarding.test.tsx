@@ -184,7 +184,6 @@ const RUTAS_REGISTRADAS = [
   "/kappa",
   "/progression",
   "/tareas-practicas",
-  "/materiales",
   "/unidades",
   "/export",
   "/correcciones",
@@ -197,7 +196,6 @@ const RUTAS_REGISTRADAS = [
   "/instrumentos-cohorte",
   "/interrater",
   "/interrater-admin",
-  "/uso-ia",
 ]
 
 /* ========================================================================== */
