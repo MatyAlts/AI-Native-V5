@@ -1,7 +1,10 @@
 /**
- * "Pedir ayuda a tu docente" (change alumno-pide-ayuda-al-docente).
+ * "Errores de la plataforma" (change alumno-pide-ayuda-al-docente, HU-076).
  *
- * Ayuda HUMANA fuera del tutor: el pedido le llega a los docentes de la
+ * Canal alumno -> docente SOLO para reportar errores de la plataforma: las
+ * dudas del ejercicio van al tutor. Siempre se manda con categoria
+ * `error_plataforma` al endpoint de siempre (`/api/v1/pedidos-ayuda`); el
+ * alumno no elige motivo. El reporte le llega a los docentes de la
  * comision con el ejercicio y el episodio adjuntos. NO emite nada al CTR y NO
  * toca el episodio: abrir el modal es una superposicion, el alumno sigue en el
  * ejercicio (no se pausa, no se cierra, no se abandona).
@@ -25,13 +28,10 @@ import {
 
 export type PantallaPedido = "episodio" | "episodio_error" | "lista_ejercicios"
 
-const CATEGORIAS: { value: PedidoAyudaCategoria; label: string }[] = [
-  { value: "no_puedo_avanzar", label: "No puedo avanzar" },
-  { value: "error_plataforma", label: "Error de la plataforma" },
-  { value: "duda_consigna", label: "Duda sobre la consigna" },
-  { value: "otro", label: "Otro" },
-]
+/** Los reportes nuevos van siempre con esta categoria (HU-076). */
+const CATEGORIA_REPORTE: PedidoAyudaCategoria = "error_plataforma"
 
+/** Etiquetas de todas las categorias: los pedidos viejos se siguen listando con su motivo. */
 const CATEGORIA_LABEL: Record<PedidoAyudaCategoria, string> = {
   no_puedo_avanzar: "No puedo avanzar",
   error_plataforma: "Error de la plataforma",
@@ -66,10 +66,10 @@ function motivoDelRechazo(e: unknown): string {
     if (e.status === 403) {
       return "No estás inscripto en la comisión de este trabajo. Hablá con tu docente."
     }
-    if (e.status === 429) return "Esperá un momento antes de mandar otro pedido."
-    if (e.status === 409) return "Ya tenés pedidos sin responder en este trabajo."
+    if (e.status === 429) return "Esperá un momento antes de mandar otro reporte."
+    if (e.status === 409) return "Ya tenés reportes sin responder en este trabajo."
   }
-  return "No pudimos enviar tu pedido. Probá de nuevo en unos segundos."
+  return "No pudimos enviar tu reporte. Probá de nuevo en unos segundos."
 }
 
 function cuando(iso: string): string {
@@ -91,7 +91,6 @@ export function PedirAyudaModal({
   ejercicios,
   getToken,
 }: PedirAyudaModalProps) {
-  const [categoria, setCategoria] = useState<PedidoAyudaCategoria | null>(null)
   const [mensaje, setMensaje] = useState("")
   const [ordenElegido, setOrdenElegido] = useState<string>("")
   const [enviando, setEnviando] = useState(false)
@@ -105,8 +104,7 @@ export function PedirAyudaModal({
 
   useEffect(() => {
     if (!isOpen) return
-    // Al reabrir arranca limpio: el pedido anterior ya salio.
-    setCategoria(null)
+    // Al reabrir arranca limpio: el reporte anterior ya salio.
     setMensaje("")
     setOrdenElegido("")
     setEnviado(false)
@@ -117,14 +115,14 @@ export function PedirAyudaModal({
   const ofreceSelector = ejercicioOrden === undefined && (ejercicios?.length ?? 0) > 0
 
   async function enviar() {
-    if (!categoria || enviando || enviado) return
+    const texto = mensaje.trim()
+    if (!texto || enviando || enviado) return
     setEnviando(true)
     setError(null)
     const orden = ejercicioOrden ?? (ordenElegido ? Number(ordenElegido) : undefined)
-    const texto = mensaje.trim()
     const payload: PedidoAyudaCreate = {
       tarea_practica_id: tareaPracticaId,
-      categoria,
+      categoria: CATEGORIA_REPORTE,
       contexto: {
         pantalla,
         ...(errorVisible ? { error_visible: errorVisible.slice(0, 300) } : {}),
@@ -132,7 +130,7 @@ export function PedirAyudaModal({
           ? { user_agent: navigator.userAgent.slice(0, 300) }
           : {}),
       },
-      ...(texto ? { mensaje: texto } : {}),
+      mensaje: texto,
       ...(orden !== undefined ? { ejercicio_orden: orden } : {}),
       ...(episodeId ? { episode_id: episodeId } : {}),
       ...(entregaId ? { entrega_id: entregaId } : {}),
@@ -149,35 +147,19 @@ export function PedirAyudaModal({
   }
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Pedir ayuda a tu docente" size="sm">
+    <Modal isOpen={isOpen} onClose={onClose} title="Errores de la plataforma" size="sm">
       <div className="space-y-4" data-testid="pedir-ayuda-modal">
         <p className="text-xs text-muted leading-relaxed">
-          Esto le llega a tu docente. No es una pista: el tutor sigue siendo tu ayuda para resolver
-          el ejercicio.
+          Contale a tu docente qué falló en la plataforma: le llega con el ejercicio y el episodio
+          adjuntos. Las dudas sobre el ejercicio preguntáselas al tutor.
         </p>
 
         {enviado ? (
           <output className="block rounded-md border border-success/40 bg-success-soft px-3 py-2 text-sm text-success">
-            Tu pedido le llegó a tu docente.
+            Tu reporte le llegó a tu docente.
           </output>
         ) : (
           <>
-            <fieldset className="space-y-1.5">
-              <legend className="text-sm font-medium text-ink mb-1">¿Qué te pasa?</legend>
-              {CATEGORIAS.map((c) => (
-                <label key={c.value} className="flex items-center gap-2 text-sm text-body">
-                  <input
-                    type="radio"
-                    name="pedido-ayuda-categoria"
-                    value={c.value}
-                    checked={categoria === c.value}
-                    onChange={() => setCategoria(c.value)}
-                  />
-                  {c.label}
-                </label>
-              ))}
-            </fieldset>
-
             {ofreceSelector && (
               <div>
                 <label htmlFor="pedido-ayuda-ejercicio" className="block text-sm text-ink mb-1">
@@ -201,13 +183,14 @@ export function PedirAyudaModal({
 
             <div>
               <label htmlFor="pedido-ayuda-mensaje" className="block text-sm text-ink mb-1">
-                Mensaje (opcional)
+                ¿Qué falló?
               </label>
               <textarea
                 id="pedido-ayuda-mensaje"
                 value={mensaje}
                 maxLength={MAX_MENSAJE}
                 rows={4}
+                placeholder="Por ejemplo: apreté Probar y no pasó nada."
                 onChange={(e) => setMensaje(e.target.value)}
                 className="w-full rounded border border-border bg-surface px-2 py-1.5 text-sm"
               />
@@ -225,7 +208,7 @@ export function PedirAyudaModal({
             <button
               type="button"
               onClick={() => void enviar()}
-              disabled={!categoria || enviando}
+              disabled={!mensaje.trim() || enviando}
               className="w-full rounded px-4 py-2 text-sm font-medium text-white disabled:opacity-50 disabled:cursor-not-allowed"
               style={{ backgroundColor: "var(--color-accent-brand)" }}
             >
@@ -236,10 +219,10 @@ export function PedirAyudaModal({
 
         {mios.length > 0 && (
           <section
-            aria-label="Tus pedidos en este trabajo"
+            aria-label="Tus reportes en este trabajo"
             className="border-t border-border-soft pt-3"
           >
-            <h3 className="text-sm font-medium text-ink mb-2">Tus pedidos en este trabajo</h3>
+            <h3 className="text-sm font-medium text-ink mb-2">Tus reportes en este trabajo</h3>
             <ul className="space-y-1.5">
               {mios.map((p) => (
                 <li key={p.id} className="flex items-start justify-between gap-2 text-xs text-body">
@@ -284,7 +267,7 @@ export function PedirAyudaBoton(props: PedirAyudaContexto & { className?: string
         }
       >
         <LifeBuoy className="h-3.5 w-3.5" aria-hidden="true" />
-        Pedir ayuda a tu docente
+        Errores de la plataforma
       </button>
       <PedirAyudaModal isOpen={abierto} onClose={() => setAbierto(false)} {...contexto} />
     </>

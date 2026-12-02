@@ -114,7 +114,7 @@ export interface EjercicioContext {
   entregaId: string
   ejercicioId: string
   ejercicioOrden: number
-  /** TP del ejercicio. Opcional: lo usa "Pedir ayuda" cuando la TP aun no se cargo (pantalla de error). */
+  /** TP del ejercicio. Opcional: lo usa "Errores de la plataforma" cuando la TP aun no se cargo (pantalla de error). */
   tareaId?: string
 }
 
@@ -1152,7 +1152,7 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
               Reintentar
             </button>
           )}
-          {/* Pedir ayuda a una PERSONA cuando el ejercicio no abrio. Sin la TP
+          {/* Reportar el error a una PERSONA cuando el ejercicio no abrio. Sin la TP
               (TP monolitica tras un F5, sin contexto) no hay a que adjuntarlo:
               el boton no se muestra y queda "Volver". No toca el episodio. */}
           {error === EPISODIO_NO_SE_ABRIO && ejercicioContext?.tareaId && (
