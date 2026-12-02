@@ -307,14 +307,16 @@ describe("N01 · Ejecutar y Probar en Python no cambian", () => {
     { id: "c1", name: "caso 1", type: "stdin_stdout", code: "", expected: "ok", is_public: true },
   ]
 
-  it("Ejecutar sigue corriendo __tutor_run_student_code y avisando la corrida", async () => {
+  // HU-083 (02/12): Ejecutar de Python pasó a `__tutor_correr_con_entradas` (input()
+  // sin window.prompt). Lo que fija esta prueba sigue igual: no usa el trazador.
+  it("Ejecutar corre el programa (sin el trazador) y avisa la corrida", async () => {
     const onCodeExecuted = vi.fn()
     await renderPython("print('ok')\n", { onCodeExecuted })
     await act(async () => {
       screen.getByRole("button", { name: /^Ejecutar codigo/ }).click()
     })
     await waitFor(() => expect(onCodeExecuted).toHaveBeenCalledTimes(1))
-    expect(llamo("__tutor_run_student_code")).toBe(true)
+    expect(llamo("__tutor_correr_con_entradas")).toBe(true)
     expect(llamo("__tutor_trazar")).toBe(false)
   })
 

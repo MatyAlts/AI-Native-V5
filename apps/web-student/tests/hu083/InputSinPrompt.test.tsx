@@ -59,12 +59,12 @@ beforeEach(() => {
     setStdin: () => {},
     globals: { set: () => {}, get: () => undefined },
   }
-  window.loadPyodide = (async () => api) as unknown as typeof window.loadPyodide
+  window.loadPyodide = (async () => api) as unknown as NonNullable<typeof window.loadPyodide>
 })
 
 afterEach(() => {
   window.prompt = promptOriginal
-  window.loadPyodide = anteriorLoad
+  window.loadPyodide = anteriorLoad as NonNullable<typeof window.loadPyodide>
 })
 
 describe("HU-083 C03 · Ejecutar Python pide el input() en la consola, sin window.prompt", () => {
