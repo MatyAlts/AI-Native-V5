@@ -2865,6 +2865,23 @@ export async function listarCorreccionesIA(
   return body.correcciones
 }
 
+/**
+ * HU-088. Borrador de la «Devolucion para el alumno», escrito por la IA a
+ * partir de las correcciones terminadas. No guarda nada: el docente lo revisa
+ * y lo manda recien al calificar. 409 si no hay correcciones terminadas.
+ */
+export async function proponerDevolucion(
+  entregaId: string,
+  getToken?: TokenGetter,
+): Promise<{ texto: string }> {
+  const r = await fetch(`/api/v1/entregas/${entregaId}/devolucion-propuesta`, {
+    method: "POST",
+    headers: await authHeaders(getToken),
+  })
+  await throwIfNotOk(r)
+  return r.json()
+}
+
 export async function getCorreccionIA(
   entregaId: string,
   correccionId: string,

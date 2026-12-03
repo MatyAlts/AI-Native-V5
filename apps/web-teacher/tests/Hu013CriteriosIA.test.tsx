@@ -180,7 +180,10 @@ describe("HU-013 · completar criterios aunque falten correcciones", () => {
     await waitFor(() => expect(input).toHaveValue(3))
     fireEvent.change(input, { target: { value: "5" } })
     expect(input).toHaveValue(5)
-    expect(urls.some((u) => u.method !== "GET")).toBe(false)
+    // HU-088: pedir la propuesta de devolución es un POST que no guarda nada.
+    expect(urls.some((u) => u.method !== "GET" && !u.url.includes("/devolucion-propuesta"))).toBe(
+      false,
+    )
   })
 
   it("sin ninguna correccion terminada no aparece el boton", async () => {

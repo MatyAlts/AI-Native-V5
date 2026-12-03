@@ -90,7 +90,7 @@ import {
   type TrazaPython,
   crearDepuradorPython,
 } from "../lib/pasoAPasoPython"
-import { describirDiferencia, primeraDiferencia } from "../lib/primeraDiferencia"
+import { explicarDiferencia } from "../lib/primeraDiferencia"
 import { registerPseintSnippets, registrarLenguajePseint } from "../lib/pseintSnippets"
 import { extractPyodideErrorLine, extractPyodideErrorLineNumber } from "../lib/pyodideError"
 import { registerPythonSnippets } from "../lib/pythonSnippets"
@@ -2992,12 +2992,13 @@ function TestResultsView({
 
 function TestResultCard({ result, index }: { result: TestCaseResult; index: number }): ReactNode {
   const r = result
-  // HU-009 C11: "º" contra "°" se ven iguales. Si falla y hubo salida, se
-  // marca el primer carácter distinto con su código. Sin salida, ya lo dice
-  // "tu programa no imprimio nada".
+  // HU-009 C11 + HU-084: si falla y hubo salida, se explica en palabras
+  // simples qué es distinto («pusiste «h» minúscula y va «H» mayúscula»). Los
+  // códigos U+ quedan sólo para lo que se ve igual («º» contra «°»). Sin
+  // salida, ya lo dice "tu programa no imprimio nada".
   const diferencia =
     r.type === "stdin_stdout" && !r.passed && r.comparacion !== ""
-      ? primeraDiferencia(r.expected ?? "", r.comparacion)
+      ? explicarDiferencia(r.expected ?? "", r.comparacion)
       : null
   return (
     <li
@@ -3065,9 +3066,7 @@ function TestResultCard({ result, index }: { result: TestCaseResult; index: numb
               <dt className="text-[10px] uppercase tracking-wider text-muted-soft pt-0.5">
                 Diferencia
               </dt>
-              <dd className="min-w-0 break-words text-amber-300">
-                {describirDiferencia(diferencia)}
-              </dd>
+              <dd className="min-w-0 break-words text-amber-300">{diferencia}</dd>
             </div>
           )}
         </dl>

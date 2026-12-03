@@ -132,19 +132,16 @@ export const ejerciciosTour: TourFlow = {
       id: "ejercicios-acciones",
       anchor: "ejercicios:acciones",
       placement: "bottom",
-      title: "Tres puertas de entrada, un solo formulario",
+      title: "Dos puertas de entrada, un solo formulario",
       body: (
         <>
           <p>
-            <strong className="text-ink">Crear con IA</strong> arma un borrador completo a partir de
-            una consigna escrita en lenguaje natural.{" "}
             <strong className="text-ink">Crear manual</strong> abre el formulario vacio.{" "}
             <strong className="text-ink">Importar JSON</strong> toma un ejercicio armado por fuera
             de la plataforma.
           </p>
           <p className="text-muted">
-            Las tres terminan en el mismo formulario. El borrador de la IA es un punto de partida,
-            no un ejercicio aprobado: se revisa antes de guardarlo.
+            Las dos terminan en el mismo formulario: se revisa antes de guardarlo.
           </p>
         </>
       ),

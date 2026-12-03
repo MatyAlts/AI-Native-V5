@@ -482,12 +482,6 @@ export const helpContent: HelpContentMap = {
       </p>
       <ul className="list-disc list-inside space-y-2 ml-4">
         <li>
-          <strong>Crear con IA:</strong> describis el ejercicio en lenguaje natural, eligis unidad y
-          dificultad, y el wizard genera un borrador completo con enunciado, tests, rubrica, banco
-          socratico N1-N4, misconceptions, anti-patrones y heuristica de cierre. Revisas, editas y
-          guardas.
-        </li>
-        <li>
           <strong>Crear manual:</strong> form completo con secciones colapsables (datos basicos,
           tests, rubrica, pedagogia). Los campos pedagogicos avanzados se editan como JSON tipado.
         </li>
@@ -794,6 +788,12 @@ export const helpContent: HelpContentMap = {
           mandarla, la siguiente mientras revisas. No lanza la cola entera: se quedaria sin cuota y
           la mayoria fallaria esperando turno. Si se termina la cuota, se apaga sola y seguis a
           mano.
+        </li>
+        <li>
+          <strong>La IA tambien propone la devolucion para el alumno.</strong> Cuando hay al menos
+          un ejercicio corregido y la devolucion esta vacia, la escribe a partir de esas
+          correcciones. Es un borrador: revisala y cambiala antes de calificar. "Volver a proponer"
+          pide otra y reemplaza el texto; si ya escribiste la tuya, la propuesta no la pisa.
         </li>
         <li>
           <strong>El promedio muestra el calculo.</strong> Cada ejercicio pondera por su
