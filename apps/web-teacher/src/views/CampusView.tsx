@@ -26,6 +26,7 @@ import {
   aplicarPlantillaCampus,
   getBienvenida,
   guardarPlantillaCampus,
+  listDeclaracionesUnidad,
   listPlantillasCampus,
   listUnidades,
   putBienvenida,
@@ -53,6 +54,23 @@ interface Borrador {
   introduccion: string
   fecha: string
   resumen: string
+  /** HU-085: una declaracion por renglon. */
+  declaraciones: string
+}
+
+/** HU-085: el textarea (una por renglon) a la lista que guarda el backend. */
+export function declaracionesDeTexto(texto: string): string[] {
+  return texto
+    .split("\n")
+    .map((d) => d.trim())
+    .filter((d) => d !== "")
+}
+
+/** HU-085: "Ningun alumno declaro todavia", "1 alumno ya declaro", "N alumnos ya declararon". */
+export function textoDeclararon(n: number): string {
+  if (n === 0) return "Ningún alumno declaró todavía."
+  if (n === 1) return "1 alumno ya declaró."
+  return `${n} alumnos ya declararon.`
 }
 
 export const ESTRUCTURA_SUGERIDA = [
@@ -324,7 +342,15 @@ export function CampusView({ comisionId, getToken, hoy }: CampusViewProps) {
   const [errorCarga, setErrorCarga] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [editando, setEditando] = useState<Unidad | null>(null)
-  const [borrador, setBorrador] = useState<Borrador>({ introduccion: "", fecha: "", resumen: "" })
+  const [borrador, setBorrador] = useState<Borrador>({
+    introduccion: "",
+    fecha: "",
+    resumen: "",
+    declaraciones: "",
+  })
+  // HU-085: cuantos alumnos ya confirmaron «¿Estás listo para el TP?» en la
+  // unidad que se edita (null = cargando o no se pudo saber).
+  const [declararon, setDeclararon] = useState<number | null>(null)
   const [estadoUnidad, setEstadoUnidad] = useState<Estado>({ kind: "idle" })
   // HU-043: el editor se abre debajo de la lista de unidades, fuera de la vista.
   // Cada "Editar" sube este contador y el efecto lleva el bloque del editor a la
@@ -363,6 +389,23 @@ export function CampusView({ comisionId, getToken, hoy }: CampusViewProps) {
     }
   }
 
+  const idEditando = editando?.id ?? null
+  useEffect(() => {
+    if (idEditando === null) return
+    let vigente = true
+    setDeclararon(null)
+    listDeclaracionesUnidad(idEditando, getToken)
+      .then((ds) => {
+        if (vigente) setDeclararon(ds.length)
+      })
+      .catch(() => {
+        if (vigente) setDeclararon(null)
+      })
+    return () => {
+      vigente = false
+    }
+  }, [idEditando, getToken])
+
   function abrirEditor(u: Unidad) {
     setEditando(u)
     setPedidoScroll((n) => n + 1)
@@ -371,6 +414,7 @@ export function CampusView({ comisionId, getToken, hoy }: CampusViewProps) {
       introduccion: u.introduccion_html ?? "",
       fecha: u.fecha_apertura ?? "",
       resumen: u.descripcion ?? "",
+      declaraciones: (u.declaraciones ?? []).join("\n"),
     })
   }
 
@@ -390,6 +434,12 @@ export function CampusView({ comisionId, getToken, hoy }: CampusViewProps) {
   async function guardarUnidad() {
     if (!editando) return
     setEstadoUnidad({ kind: "saving" })
+    // HU-085: las declaraciones viajan solo si cambiaron (PATCH semantico);
+    // vaciar el campo manda `[]`, que es "sin declaracion".
+    const declaraciones = declaracionesDeTexto(borrador.declaraciones)
+    const antes = editando.declaraciones ?? []
+    const cambiaron =
+      declaraciones.length !== antes.length || declaraciones.some((d, i) => d !== antes[i])
     try {
       const actualizada = await updateUnidad(
         editando.id,
@@ -397,6 +447,7 @@ export function CampusView({ comisionId, getToken, hoy }: CampusViewProps) {
           introduccion_html: borrador.introduccion === "" ? null : borrador.introduccion,
           fecha_apertura: borrador.fecha === "" ? null : borrador.fecha,
           descripcion: borrador.resumen === "" ? null : borrador.resumen,
+          ...(cambiaron ? { declaraciones } : {}),
         },
         getToken,
       )
@@ -576,6 +627,31 @@ export function CampusView({ comisionId, getToken, hoy }: CampusViewProps) {
                     }}
                   />
                 </div>
+              </div>
+              <div className="space-y-1">
+                <label htmlFor="campus-declaraciones" className="text-xs text-muted">
+                  Antes del TP, el alumno declara que sabe… (una por renglón)
+                </label>
+                <textarea
+                  id="campus-declaraciones"
+                  rows={4}
+                  className="block w-full rounded-lg border border-border bg-surface p-3 text-sm text-ink"
+                  placeholder={"Sé declarar variables con Definir\nSé usar Si-Entonces-SiNo"}
+                  value={borrador.declaraciones}
+                  onChange={(e) => {
+                    const v = e.target.value
+                    setBorrador((b) => ({ ...b, declaraciones: v }))
+                    setEstadoUnidad({ kind: "idle" })
+                  }}
+                />
+                <p className="text-xs text-muted">
+                  El alumno las ve al final de la introducción como «¿Estás listo para el TP?» y
+                  tiene que marcarlas todas para que se le habiliten los TP de la unidad. Vacío, los
+                  TP se habilitan como siempre. Quien ya empezó un TP lo sigue igual.
+                </p>
+                {declararon !== null && (
+                  <p className="text-xs text-body">{textoDeclararon(declararon)}</p>
+                )}
               </div>
               <div className="flex flex-wrap items-center gap-3">
                 <button

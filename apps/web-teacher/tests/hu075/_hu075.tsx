@@ -19,6 +19,8 @@ import { routeTree } from "../../src/routeTree.gen"
 
 /** Rutas (sin query) de los endpoints que ya existían. `{}` = un segmento. */
 export const ENDPOINTS_EXISTENTES: readonly string[] = [
+  // HU-085 (03/12/2026): endpoint nuevo autorizado, quién declaró antes del TP.
+  "/api/v1/unidades/{}/declaraciones",
   // HU-088 (03/12/2026): endpoint nuevo autorizado, propone la devolución sin persistir.
   "/api/v1/entregas/{}/devolucion-propuesta",
   "/api/v1/activeia/credenciales",

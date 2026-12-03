@@ -546,6 +546,13 @@ export const helpContent: HelpContentMap = {
           unidad.
         </li>
         <li>
+          <strong>Antes del TP, el alumno declara que sabe...:</strong> una frase por renglon (por
+          ejemplo "Se declarar variables con Definir"). El alumno las ve al final de la introduccion
+          como "Estas listo para el TP?" y tiene que marcarlas todas para que se le habiliten los
+          TPs de la unidad. Vacio, los TPs se habilitan como siempre. Abajo se ve cuantos alumnos ya
+          declararon.
+        </li>
+        <li>
           <strong>Plantillas:</strong> "Guardar como plantilla" guarda una copia de este campus
           (bienvenida, unidades con su introduccion y los TPs vigentes de cada una) para la materia.
           Otro docente de la misma materia la elige en "Plantilla para aplicar" y con "Aplicar
