@@ -16,7 +16,7 @@ import { z } from "zod"
 import { InstrumentosCohorteView } from "../views/InstrumentosCohorteView"
 
 const searchSchema = z.object({
-  comisionId: z.string().uuid().optional(),
+  comisionId: z.guid().optional(),
 })
 
 export const Route = createFileRoute("/instrumentos-cohorte")({

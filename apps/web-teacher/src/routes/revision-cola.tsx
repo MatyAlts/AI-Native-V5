@@ -8,7 +8,7 @@ import { RevisionColaView } from "../views/RevisionColaView"
 // pantalla no redirige al home si falta: sin comision, muestra la cola
 // entera del tenant.
 const searchSchema = z.object({
-  comisionId: z.string().uuid().optional(),
+  comisionId: z.guid().optional(),
 })
 
 export const Route = createFileRoute("/revision-cola")({
