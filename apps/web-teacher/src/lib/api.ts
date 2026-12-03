@@ -1081,6 +1081,9 @@ export interface Unidad {
   introduccion_html?: string | null
   /** HU-033: fecha sin hora ("2027-03-09"); null = abierta. No pasarla por `new Date`. */
   fecha_apertura?: string | null
+  /** HU-085: «¿Estás listo para el TP?», lo que el alumno declara saber antes
+   * del TP. Null o vacia = sin declaracion (los TP se habilitan como siempre). */
+  declaraciones?: string[] | null
   created_by: string
   created_at: string
   updated_at: string
@@ -1099,6 +1102,8 @@ export interface UnidadUpdate {
   orden?: number
   introduccion_html?: string | null
   fecha_apertura?: string | null
+  /** HU-085: `[]` = sin declaracion. */
+  declaraciones?: string[]
 }
 
 export interface UnidadReorderItem {
@@ -1142,6 +1147,25 @@ export async function updateUnidad(
   })
   await throwIfNotOk(r)
   return r.json()
+}
+
+/** HU-085: un alumno que ya confirmo «¿Estás listo para el TP?». */
+export interface DeclaracionAlumno {
+  student_pseudonym: string
+  declarada_at: string
+}
+
+/** HU-085: quienes declararon en la unidad (solo staff de la comision). */
+export async function listDeclaracionesUnidad(
+  unidadId: string,
+  getToken?: TokenGetter,
+): Promise<DeclaracionAlumno[]> {
+  const r = await fetch(`/api/v1/unidades/${unidadId}/declaraciones`, {
+    headers: await authHeaders(getToken),
+  })
+  await throwIfNotOk(r)
+  const body = (await r.json()) as { data: DeclaracionAlumno[] }
+  return body.data
 }
 
 export async function deleteUnidad(id: string, getToken?: TokenGetter): Promise<void> {

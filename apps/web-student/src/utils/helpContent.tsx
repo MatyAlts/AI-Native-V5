@@ -198,6 +198,11 @@ export const helpContent: HelpContentMap = {
           estado, cuando vence y cuantos ejercicios llevas hechos. Hace click en uno para trabajarlo
           con el tutor, como siempre.
         </li>
+        <li>
+          <strong>Estas listo para el TP?:</strong> si tu docente lo armo, al final de la
+          introduccion hay una lista de cosas que tenes que saber hacer. Marcalas todas y confirma
+          para habilitar los TPs de la unidad. Si ya habias empezado un TP, lo seguis igual.
+        </li>
       </ul>
       <div className="bg-sidebar-bg-edge p-4 rounded-lg mt-2">
         <p className="text-warning font-medium">Que significa cada estado?</p>

@@ -899,6 +899,41 @@ export interface Unidad {
   introduccion_html?: string | null
   /** "YYYY-MM-DD" o null (abierta siempre). Ver `lib/fechaCampus.ts`. */
   fecha_apertura?: string | null
+  /** HU-085: lo que el alumno declara saber antes del TP («¿Estás listo para
+   * el TP?»). Null o vacia = sin declaracion. Ver `lib/declaracionUnidad.ts`. */
+  declaraciones?: string[] | null
+}
+
+/** HU-085: la declaracion del alumno en una unidad. */
+export interface DeclaracionUnidad {
+  declarada: boolean
+  declarada_at: string | null
+}
+
+export async function getDeclaracionUnidad(
+  unidadId: string,
+  getToken?: TokenGetter,
+): Promise<DeclaracionUnidad> {
+  const r = await fetch(`/api/v1/unidades/${encodeURIComponent(unidadId)}/declaracion`, {
+    headers: await authHeaders(getToken),
+  })
+  if (!r.ok) throw await apiErrorDe("get declaracion", r)
+  return (await r.json()) as DeclaracionUnidad
+}
+
+/** Declara que marco todas (422 si falta alguna). Idempotente. */
+export async function declararUnidad(
+  unidadId: string,
+  marcadas: string[],
+  getToken?: TokenGetter,
+): Promise<DeclaracionUnidad> {
+  const r = await fetch(`/api/v1/unidades/${encodeURIComponent(unidadId)}/declaracion`, {
+    method: "POST",
+    headers: await authHeaders(getToken),
+    body: JSON.stringify({ marcadas }),
+  })
+  if (!r.ok) throw await apiErrorDe("declarar unidad", r)
+  return (await r.json()) as DeclaracionUnidad
 }
 
 export async function listUnidades(comisionId: string, getToken?: TokenGetter): Promise<Unidad[]> {
