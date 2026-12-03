@@ -54,7 +54,9 @@ const COM = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
 const MAT = "99999999-9999-9999-9999-999999999999"
 const U = "22222222-2222-2222-2222-222222222222"
 const HOY = "2027-03-10"
-const DECL = ["Sé declarar variables con Definir", "Sé usar Si-Entonces-SiNo"]
+const D0 = "Sé declarar variables con Definir"
+const D1 = "Sé usar Si-Entonces-SiNo"
+const DECL = [D0, D1]
 
 const curso = {
   materia_id: MAT,
@@ -189,9 +191,9 @@ describe("HU-085 · la declaración «¿Estás listo para el TP?» habilita los 
     expect(casillas).toHaveLength(2)
     const confirmar = screen.getByRole("button", { name: /Confirmar/ }) as HTMLButtonElement
     expect(confirmar.disabled).toBe(true)
-    fireEvent.click(screen.getByRole("checkbox", { name: DECL[0] }))
+    fireEvent.click(screen.getByRole("checkbox", { name: D0 }))
     expect(confirmar.disabled).toBe(true)
-    fireEvent.click(screen.getByRole("checkbox", { name: DECL[1] }))
+    fireEvent.click(screen.getByRole("checkbox", { name: D1 }))
     expect(confirmar.disabled).toBe(false)
     fireEvent.click(confirmar)
     await waitFor(() => expect(posts).toHaveLength(1))
