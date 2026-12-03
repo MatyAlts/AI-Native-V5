@@ -3,7 +3,7 @@ import { z } from "zod"
 import { EpisodeNLevelView } from "../views/EpisodeNLevelView"
 
 const searchSchema = z.object({
-  episodeId: z.string().uuid().optional(),
+  episodeId: z.guid().optional(),
 })
 
 export const Route = createFileRoute("/episode-n-level")({

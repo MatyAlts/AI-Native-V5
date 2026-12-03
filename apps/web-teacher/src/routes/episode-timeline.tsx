@@ -3,7 +3,7 @@ import { z } from "zod"
 import { EpisodeTimelineView } from "../views/EpisodeTimelineView"
 
 const searchSchema = z.object({
-  episodeId: z.string().uuid().optional(),
+  episodeId: z.guid().optional(),
 })
 
 export const Route = createFileRoute("/episode-timeline")({

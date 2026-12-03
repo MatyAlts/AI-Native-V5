@@ -3,7 +3,7 @@ import { z } from "zod"
 import { CampusView } from "../views/CampusView"
 
 const searchSchema = z.object({
-  comisionId: z.string().uuid().optional(),
+  comisionId: z.guid().optional(),
 })
 
 export const Route = createFileRoute("/campus")({
