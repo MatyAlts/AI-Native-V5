@@ -395,3 +395,92 @@ async def obtener_correccion(
     if c is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Corrección no existe")
     return _out(c)
+
+
+async def _titulos_y_materia(
+    db: AsyncSession, ejercicio_ids: list[UUID]
+) -> tuple[dict[UUID, str], UUID | None]:
+    """Título de cada ejercicio y la materia (para el scope BYOK del gateway).
+
+    Por SQL, como `correccion_nativa.leer_ejercicio`: la tabla es de otro
+    servicio.
+    """
+    if not ejercicio_ids:
+        return {}, None
+    rows = await db.execute(
+        text("SELECT id, titulo, materia_id FROM ejercicios WHERE id = ANY(:ids)"),
+        {"ids": [str(i) for i in ejercicio_ids]},
+    )
+    titulos: dict[UUID, str] = {}
+    materia_id: UUID | None = None
+    for r in rows.all():
+        titulos[r[0]] = r[1] or ""
+        materia_id = materia_id or r[2]
+    return titulos, materia_id
+
+
+@router.post("/{entrega_id}/devolucion-propuesta")
+async def proponer_devolucion_endpoint(
+    entrega_id: UUID,
+    user: User = Depends(require_correccion_ia),
+    db: AsyncSession = Depends(get_db),
+) -> dict[str, str]:
+    """HU-088. Un BORRADOR de la «Devolución para el alumno», escrito por la IA
+    a partir de las correcciones `done` vigentes de la entrega.
+
+    Mismo control de acceso que `POST .../correccion-ia` (404 y no 403 fuera
+    de la comisión). **No persiste nada**: el texto va al campo de la pantalla
+    y el docente lo edita; se guarda recién al calificar.
+
+    - Sin correcciones terminadas: 409 (no se llama a la IA).
+    - La IA falla: 502 con el motivo.
+    """
+    from evaluation_service.services.devolucion_propuesta import proponer_devolucion
+
+    entrega = await _entrega_de_mi_comision(db, entrega_id, user)
+    rows = await db.execute(
+        select(CorreccionIA)
+        .where(and_(CorreccionIA.entrega_id == entrega.id, CorreccionIA.estado == "done"))
+        .order_by(CorreccionIA.orden, CorreccionIA.created_at.desc())
+    )
+    # La última terminada por ejercicio: un reintento posterior reemplaza a la
+    # anterior, igual que en la pantalla.
+    vigentes: dict[int, CorreccionIA] = {}
+    for c in rows.scalars().all():
+        vigentes.setdefault(c.orden, c)
+    if not vigentes:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="La entrega no tiene correcciones de la IA terminadas.",
+        )
+
+    titulos, materia_id = await _titulos_y_materia(
+        db, [c.tp_ejercicio_id for c in vigentes.values() if c.tp_ejercicio_id is not None]
+    )
+    ejercicios = [
+        {
+            "orden": c.orden,
+            "titulo": titulos.get(c.tp_ejercicio_id, "") if c.tp_ejercicio_id else "",
+            "nota_100": float(c.nota_100) if c.nota_100 is not None else None,
+            "desglose": c.desglose or [],
+        }
+        for c in vigentes.values()
+    ]
+
+    r = await proponer_devolucion(
+        tenant_id=user.tenant_id, materia_id=materia_id, ejercicios=ejercicios
+    )
+    if "texto" not in r:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=f"No se pudo proponer la devolución: {r.get('error_detail') or r.get('error_code')}",
+        )
+    structlog.get_logger().info(
+        "devolucion_propuesta",
+        entrega_id=str(entrega.id),
+        pedido_por=str(user.id),
+        ejercicios=len(ejercicios),
+        prompt_version=r.get("prompt_version"),
+        modelo=r.get("modelo"),
+    )
+    return {"texto": r["texto"]}

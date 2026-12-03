@@ -230,6 +230,8 @@ active:
     tutor: v1.13.0
     classifier: v1.0.0
     correccion: v1.0.0
+    # HU-088: borrador de la devolucion para el alumno (lo pide el panel docente).
+    devolucion: v1.0.0
     reflection: v1.0.0
     tp_generator: v1.0.0
     ejercicio_generator: v1.0.0

@@ -485,7 +485,10 @@ describe("HU-075 C04b · tres pasos visibles", () => {
     fireEvent.click(aceptar[0] as HTMLElement)
     await waitFor(() => expect(document.body.textContent).toMatch(/Revisaste\s+1\s+de\s+2/))
     // Aceptar no publica nada.
-    expect(pedidos.filter((p) => p.method !== "GET")).toEqual([])
+    // HU-088: la propuesta de devolución es un POST que no guarda nada.
+    expect(
+      pedidos.filter((p) => p.method !== "GET" && !p.url.includes("/devolucion-propuesta")),
+    ).toEqual([])
   })
 
   it("C04b con los dos aceptados el paso actual es «Publicás»", async () => {
