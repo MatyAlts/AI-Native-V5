@@ -38,11 +38,12 @@ members = [
 # `uv sync` instala el grupo `dev` por default, asi que no hace falta flag extra.
 dev = [
     "ruff>=0.15.12,<0.18",
-    # `<2` a proposito: mypy 2.x endurece reglas y encuentra 29 errores nuevos
-    # sobre este codigo (verificado 2026-07-20 con 2.3.0). Sin el pin, el CI
-    # correria una version distinta a la verificada en local y fallaria por
-    # razones que nadie introdujo. Subir a 2.x es un trabajo aparte: arreglar
-    # los 29 y recien ahi mover el techo.
+    # Techo `<3`. Hasta el 02/12/2026 era `<2`: mypy 2.3.0 encontraba 29
+    # errores nuevos sobre este codigo (verificado 2026-07-20). Re-verificado
+    # el 2026-12-02 con mypy 2.4.1 (`mypy --no-incremental .`, 387 archivos):
+    # 0 errores, asi que el techo se movio. La version que corre el CI es la
+    # que fija `uv.lock` (hoy 1.20.2); pasar el lock a 2.x es un
+    # `uv lock --upgrade-package mypy` con el uv del CI, sin trabajo de tipos.
     "mypy>=1.20.2,<3",
 ]
 
