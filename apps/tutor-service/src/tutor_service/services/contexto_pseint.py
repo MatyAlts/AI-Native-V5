@@ -48,7 +48,11 @@ from __future__ import annotations
 #   Otro Modo»). Además (01/12, corrida 04): sale la fórmula de redondeo a
 #   decimales, que chocaba con «no dictar la fórmula», y el Paso a paso dice
 #   que se avanza con «Siguiente paso», no con «Ejecutar».
-CONTEXTO_PSEINT_VERSION = "1.6.0"
+# 1.7.0 (03/12/2026, HU-086): para texto la guía sugiere `Cadena`, no
+#   `Caracter`: es lo que enseña la cátedra (reunión docente del 03/12, pedido
+#   de Neyén). Aclara que `Caracter` también anda (el intérprete trata las dos
+#   palabras igual) para que el tutor no lo marque como error.
+CONTEXTO_PSEINT_VERSION = "1.7.0"
 
 LENGUAJE_PSEINT = "pseint"
 
@@ -72,8 +76,10 @@ CONTEXTO_PSEINT = (
     "de otras versiones de PSeInt.\n"
     "- Reglas del perfil que más confunden: cada variable se declara siempre "
     "con `Definir` antes de usarla (`Definir x Como Entero`, o `Real`, "
-    "`Caracter`, `Logico`), y usarla sin definir es un error; para asignar se "
-    "usa `<-`, y `=` también asigna (`x = 5`); dentro de una condición `=` "
+    "`Logico`, y para texto `Cadena`), y usarla sin definir es un error; "
+    "`Caracter` también anda: es lo mismo que `Cadena`, no lo corrijas. Para "
+    "asignar se usa `<-`, y `=` también asigna (`x = 5`); dentro de una "
+    "condición `=` "
     "compara (`Si x = 5 Entonces`). Nunca le digas que `=` está mal para "
     "asignar: `<-` y `=` son lo mismo para asignar, y no hay nada que "
     "corregir. Si usa `=` para asignar, no le preguntes por qué no usó `<-` "
