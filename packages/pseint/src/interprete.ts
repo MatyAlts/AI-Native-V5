@@ -126,7 +126,7 @@ export interface PuntoDePaso {
 const NOMBRE_TIPO: Record<Tipo, string> = {
   entero: "Entero",
   real: "Real",
-  caracter: "Caracter",
+  caracter: "Cadena",
   logico: "Logico",
 }
 
@@ -251,7 +251,7 @@ export class Interprete {
     if (c?.definida) return
     this.error(
       linea,
-      `La variable ${nombre} se usa sin definir. Antes declarala con Definir ${nombre} Como Entero (o Real, Caracter, Logico).`,
+      `La variable ${nombre} se usa sin definir. Antes declarala con Definir ${nombre} Como Entero (o Real, Cadena, Logico).`,
     )
   }
 

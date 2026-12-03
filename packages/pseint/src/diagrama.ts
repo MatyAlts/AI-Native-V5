@@ -178,7 +178,7 @@ function texto(e: Expr): string {
 const NOMBRE_TIPO: Record<string, string> = {
   entero: "Entero",
   real: "Real",
-  caracter: "Caracter",
+  caracter: "Cadena",
   logico: "Logico",
 }
 
