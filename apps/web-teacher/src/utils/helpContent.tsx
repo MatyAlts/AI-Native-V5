@@ -789,6 +789,12 @@ export const helpContent: HelpContentMap = {
           mano.
         </li>
         <li>
+          <strong>La IA tambien propone la devolucion para el alumno.</strong> Cuando hay al menos
+          un ejercicio corregido y la devolucion esta vacia, la escribe a partir de esas
+          correcciones. Es un borrador: revisala y cambiala antes de calificar. "Volver a proponer"
+          pide otra y reemplaza el texto; si ya escribiste la tuya, la propuesta no la pisa.
+        </li>
+        <li>
           <strong>El promedio muestra el calculo.</strong> Cada ejercicio pondera por su
           `peso_en_tp`. Si falta la correccion de alguno, NO se promedia: un promedio sobre 3 de 4
           se lee como la nota del TP y no lo es.

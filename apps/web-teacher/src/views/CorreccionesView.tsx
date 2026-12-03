@@ -43,6 +43,7 @@ import {
   type CorreccionIA,
   listarCorreccionesIA,
   pedirCorreccionIA,
+  proponerDevolucion,
 } from "../lib/api"
 import {
   type Calificacion,
@@ -1083,6 +1084,49 @@ function GradingFormView({
       cancelled = true
     }
   }, [fetchCorrecciones])
+
+  // HU-088: la IA propone la «Devolucion para el alumno» a partir de las
+  // correcciones terminadas. Es un borrador: no se guarda ni califica nada.
+  // UNA peticion automatica por apertura de entrega (`propuestaAutoDe` guarda
+  // para que entrega ya se pidio), y la respuesta automatica no pisa lo que el
+  // docente haya tipeado mientras tanto (`feedbackRef`). «Volver a proponer»
+  // si reemplaza: lo pide el docente.
+  const [propuesta, setPropuesta] = useState<"idle" | "cargando" | "lista" | "error">("idle")
+  const feedbackRef = useRef(feedback)
+  feedbackRef.current = feedback
+  const propuestaAutoDe = useRef<string | null>(null)
+  const propuestaSeq = useRef(0)
+  const hayCorreccionTerminada = correccionesIA.some((c) => c.estado === "done")
+
+  const pedirPropuesta = useCallback(
+    (manual: boolean) => {
+      const seq = ++propuestaSeq.current
+      setPropuesta("cargando")
+      proponerDevolucion(entrega.id, getToken)
+        .then(({ texto }) => {
+          if (seq !== propuestaSeq.current) return
+          if (manual || !feedbackRef.current.trim()) {
+            setFeedback(texto)
+            setPropuesta("lista")
+          } else {
+            // El docente ya escribio la suya: se respeta.
+            setPropuesta("idle")
+          }
+        })
+        .catch(() => {
+          if (seq === propuestaSeq.current) setPropuesta("error")
+        })
+    },
+    [entrega.id, getToken],
+  )
+
+  useEffect(() => {
+    if (yaCalificada || !hayCorreccionTerminada) return
+    if (propuestaAutoDe.current === entrega.id) return
+    if (feedbackRef.current.trim()) return
+    propuestaAutoDe.current = entrega.id
+    pedirPropuesta(false)
+  }, [entrega.id, yaCalificada, hayCorreccionTerminada, pedirPropuesta])
 
   // Lo que la cola va sabiendo de esta entrega llega al resumen sin desplegar
   // ningun ejercicio (change corregir-todo-ia, D4). Se reemplaza por id, igual
@@ -2308,6 +2352,31 @@ function GradingFormView({
                 className="w-full border border-border rounded px-3 py-2 text-sm text-ink bg-surface focus:outline-none focus:ring-1 focus:ring-ink disabled:bg-surface-alt disabled:text-muted resize-none"
                 placeholder="Qué le salió bien y qué tiene que mejorar..."
               />
+              {hayCorreccionTerminada && (!yaCalificada || reediting) && (
+                <div
+                  className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted"
+                  data-testid="devolucion-propuesta"
+                >
+                  {propuesta === "cargando" && <span>Pidiendo una propuesta de la IA...</span>}
+                  {propuesta === "lista" && (
+                    <span>Propuesta de la IA: revisala antes de calificar.</span>
+                  )}
+                  {propuesta === "error" && (
+                    <span className="text-danger">
+                      No se pudo pedir la propuesta de la IA. Podés escribirla vos.
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => pedirPropuesta(true)}
+                    disabled={propuesta === "cargando"}
+                    data-testid="volver-a-proponer-btn"
+                    className="underline hover:text-ink disabled:opacity-50"
+                  >
+                    {propuesta === "lista" ? "Volver a proponer" : "Proponer con la IA"}
+                  </button>
+                </div>
+              )}
             </div>
 
             {/* La rubrica por criterio (F4) vive ahora agrupada por ejercicio en
