@@ -16,8 +16,28 @@ Corrige la inversión del motor viejo (alumnos autónomos sin tutor marcados com
 `edicion_codigo.origin` ∈ {student_typed, pasted_external} (no existe copied_from_tutor;
 `snippet_expanded` se agregó después y NO cuenta como pegada — un snippet de ceremonia
 del editor no es delegación, así que no baja la autonomía),
-`anotacion_creada` = 0, `resolvió` = última ejecución limpia (stdout sin stderr),
-sin `tests_ejecutados`/`tp_entregada` en el CTR.
+`anotacion_creada` = 0, `resolvió` = última ejecución limpia (stdout sin stderr).
+
+HU-009 (tree_version v4.2.0): Probar (`tests_ejecutados`) cuenta como ejecución.
+Cuando se calibró, Probar no emitía evento; hoy lo emite el execution-service, y
+un alumno que solo usaba Probar y pasaba todo caía en "poco trabajo"
+(`desenganchado` / `autonomo_desenganchado`). Ahora suma al conteo de
+ejecuciones y el último Probar que pasa todo (`test_count_failed == 0` y
+`test_count_total > 0`) cuenta como resuelto. Ejecutar sigue contando igual.
+
+HU-010 (tree_version v4.3.0): quien Probó y pasó todo NO trabajó poco. La regla
+de "poco trabajo" (menos de `EDIT_MIN` ediciones y menos de `TRABADO_MIN_EJEC`
+ejecuciones) no miraba si el alumno había resuelto, así que el que escribía la
+solución de una y la Probaba una sola vez, pasando todo, salía `desenganchado`
+("Quedó a mitad de camino", prueba como alumno del 21/11/2026). Ahora, si el
+ÚLTIMO Probar pasó todos sus casos (`_probar_paso_todo`), el episodio nunca es
+"poco trabajo". La excepción mira SOLO Probar, no `_resolvio` entero: un único
+Ejecutar que imprime algo sin error (un `print("hola")`) no compara contra lo
+esperado y no prueba que resolvió, así que sigue siendo poco trabajo. Vale en
+los dos brazos:
+sin tutor sale `autonomo_competente`; con tutor sigue el árbol, y el sobreuso y
+la delegación por solicitud directa se siguen chequeando ANTES (el que pidió la
+solución sigue siendo `dependiente_delegador` aunque después Probar pase todo).
 """
 
 from __future__ import annotations
@@ -173,17 +193,37 @@ def dim_foco(events: list[dict]) -> float:
     return 1.0 / (1.0 + distr / FOCUS_SCALE)
 
 
-def _resolvio(events: list[dict]) -> bool:
-    """La ÚLTIMA ejecución terminó limpia (stdout no vacío, sin stderr)."""
-    ejec = [
-        e
-        for e in sorted(events, key=lambda e: e.get("seq", 0))
-        if e.get("event_type") == "codigo_ejecutado"
+def _ultimo(events: list[dict], et: str) -> dict | None:
+    del_tipo = [
+        e for e in sorted(events, key=lambda e: e.get("seq", 0)) if e.get("event_type") == et
     ]
-    if not ejec:
+    return del_tipo[-1] if del_tipo else None
+
+
+def _probar_paso_todo(events: list[dict]) -> bool:
+    """El ÚLTIMO Probar pasó todos sus casos (`test_count_total > 0` y
+    `test_count_failed == 0`). Es la única señal que compara contra lo esperado."""
+    probar = _ultimo(events, "tests_ejecutados")
+    if probar is None:
         return False
-    p = ejec[-1].get("payload") or {}
-    return (p.get("stdout") or "") != "" and (p.get("stderr") or "") == ""
+    p = probar.get("payload") or {}
+    return (p.get("test_count_total") or 0) > 0 and p.get("test_count_failed") == 0
+
+
+def _resolvio(events: list[dict]) -> bool:
+    """La ÚLTIMA ejecución terminó limpia (stdout no vacío, sin stderr), o el
+    ÚLTIMO Probar pasó todos sus casos (HU-009).
+
+    Son dos señales independientes y alcanza con una: Probar pasa todo y
+    después un Ejecutar sin datos de entrada termina en error de `input()` es
+    un patrón común, y no deshace lo que Probar ya verificó.
+    """
+    ejec = _ultimo(events, "codigo_ejecutado")
+    if ejec is not None:
+        p = ejec.get("payload") or {}
+        if (p.get("stdout") or "") != "" and (p.get("stderr") or "") == "":
+            return True
+    return _probar_paso_todo(events)
 
 
 def _verbaliza(events: list[dict]) -> bool:
@@ -204,7 +244,8 @@ def clasificar_subgrupo(events: list[dict]) -> Subgrupo:  # noqa: PLR0911
         return INDETERMINADO
 
     prompts = _count(events, "prompt_enviado")
-    ejec = _count(events, "codigo_ejecutado")
+    # Ejecutar y Probar cuentan como ejecución (HU-009, tree_version v4.2.0).
+    ejec = _count(events, "codigo_ejecutado") + _count(events, "tests_ejecutados")
     ediciones = _count(events, "edicion_codigo")
     exp = dim_experimentacion(events)
     sol_directa = sum(
@@ -212,7 +253,11 @@ def clasificar_subgrupo(events: list[dict]) -> Subgrupo:  # noqa: PLR0911
         for e in events
         if e.get("event_type") == "prompt_enviado" and _kind(e) == "solicitud_directa"
     )
-    poco_trabajo = ediciones < EDIT_MIN and ejec < TRABADO_MIN_EJEC
+    # Quien Probó y pasó todo no trabajó poco, aunque lo haya hecho de una
+    # (HU-010, v4.3.0). Solo Probar: un Ejecutar limpio no alcanza (N03).
+    poco_trabajo = (
+        ediciones < EDIT_MIN and ejec < TRABADO_MIN_EJEC and not _probar_paso_todo(events)
+    )
     overuse = sum(
         1
         for e in events

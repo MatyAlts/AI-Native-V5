@@ -7,10 +7,13 @@ superficie de ataque entra en una pantalla.
 
 ## La propiedad que sostiene
 
-El caller manda **unicamente** `{source_code, stdin}`. No puede elegir la
-imagen, ni las banderas, ni los limites, ni montar nada: todo eso esta fijo en
+El caller manda **unicamente** `{source_code, stdin, language}`. `language` es
+`java`, `python` o `pseint` y elige entre comandos fijos; no puede elegir la imagen,
+ni las banderas, ni los limites, ni montar nada: todo eso esta fijo en
 `docker_runner.py`. Comprometer al `execution-service` permite, como maximo,
-pedir que se ejecute un Java — que es lo mismo que ya puede hacer un alumno.
+pedir que se ejecute un Java, un Python o un PSeInt — lo mismo que ya puede
+hacer un alumno. Python y PSeInt se ejecutan aca SOLO para la correccion con
+IA (HU-015, HU-030); el "Probar" del alumno sigue en el navegador.
 
 Esto es lo que un socket-proxy NO da: permitir `POST /containers/create` implica
 permitir `Privileged: true` y `Binds: ["/:/host"]`, porque esos proxies filtran
@@ -24,7 +27,10 @@ por ruta y no por cuerpo del pedido.
     unico cliente legitimo es el execution-service. Es lo unico de los tres
     controles que el codigo no puede garantizar solo — se verifica sobre el
     despliegue con `scripts/verificar-despliegue-ejecucion.sh`.
-  - `RUNNER_TOKEN` compartido entre ambos, e imagen pineada por digest. Fuera de
+  - `RUNNER_TOKEN` compartido entre ambos, e imagenes (`JAVA_IMAGE`,
+    `PYTHON_IMAGE`) pineadas por digest. `PSEINT_IMAGE` es OPCIONAL (HU-030,
+    N06): vacia, el runner arranca y responde 503 `lenguaje_no_disponible` a
+    las corridas de PSeInt; si esta, tambien va por digest. Fuera de
     desarrollo los dos son OBLIGATORIOS: sin ellos el proceso **no arranca**
     (ver `verificar_configuracion_segura`). Antes fallaban abiertos, que es
     justo el modo de falla que el ADR-060 no puede permitirse.
@@ -38,12 +44,13 @@ import logging
 import re
 import secrets
 from collections.abc import AsyncIterator
+from typing import Literal
 
 from fastapi import FastAPI, Header, HTTPException, status
 from pydantic import BaseModel, Field
 
 from execution_service.config import settings
-from execution_service.services.docker_runner import run_java
+from execution_service.services.docker_runner import run_java, run_pseint, run_python
 
 logger = logging.getLogger(__name__)
 
@@ -53,7 +60,19 @@ _WARMUP_PULL_TIMEOUT_SECONDS = 600.0
 
 
 async def _warmup_image() -> None:
-    """Baja la imagen del sandbox al arrancar, para que no la baje una corrida.
+    """Baja las imagenes del sandbox (Java, Python y PSeInt) al arrancar.
+
+    Una por vez y cada una best-effort: que falle la de Python no impide
+    precalentar la de Java, ni al reves. Una imagen vacia (PSeInt sin
+    configurar, HU-030 N06) se saltea.
+    """
+    for imagen in (settings.java_image, settings.python_image, settings.pseint_image):
+        if imagen:
+            await _pull(imagen)
+
+
+async def _pull(imagen: str) -> None:
+    """Baja una imagen del sandbox al arrancar, para que no la baje una corrida.
 
     `docker_runner.py` aplica el wall-time limit (10s) sobre el `docker run`
     ENTERO. Si la imagen no esta local, ese `docker run` incluye la descarga, y
@@ -69,7 +88,6 @@ async def _warmup_image() -> None:
     presupuesto de preparacion del contenedor del de ejecucion del codigo, que
     es un cambio de comportamiento del sandbox y va aparte.
     """
-    imagen = settings.java_image
     try:
         proc = await asyncio.create_subprocess_exec(
             "docker",
@@ -145,25 +163,43 @@ def verificar_configuracion_segura() -> list[str]:
     # sandbox que ejecuta codigo de terceros, el digest es lo que hace
     # reproducible QUE se corrio — y es parte de la defensa de la tesis, no
     # solo higiene operativa.
-    if "@sha256:" not in settings.java_image:
-        problemas.append(
-            f"JAVA_IMAGE por tag mutable ({settings.java_image}): pinear por digest. "
-            "Obtenerlo con `docker inspect --format='{{index .RepoDigests 0}}' <imagen>`."
-        )
-    else:
-        # El digest se valida ENTERO. Preguntar solo por el substring `@sha256:`
-        # dejaba pasar un digest cortado: el 2026-08-05 produccion corria con 55
-        # de 64 caracteres, el runner arrancaba sin chistar y toda corrida moria
-        # despues, en el `docker run`. Un control que un valor roto satisface no
-        # es un control — y este el ADR-060 lo declara falla-cerrado.
-        digest = settings.java_image.split("@sha256:", 1)[1]
-        if not re.fullmatch(r"[0-9a-f]{64}", digest):
-            problemas.append(
-                f"JAVA_IMAGE con digest mal formado ({len(digest)} chars, deberian ser 64 "
-                "hex): se corta al pegarlo. Verificar con `docker images --digests <imagen>`."
-            )
+    for variable, imagen in (
+        ("JAVA_IMAGE", settings.java_image),
+        ("PYTHON_IMAGE", settings.python_image),
+    ):
+        problema = _problema_de_imagen(variable, imagen)
+        if problema:
+            problemas.append(problema)
+    # PSeInt es opcional (HU-030, N06): vacia no es un problema, el runner
+    # arranca sin ese lenguaje. Pero si se configura, va por digest como las
+    # otras: una imagen por tag es el mismo agujero con otro nombre.
+    if settings.pseint_image:
+        problema = _problema_de_imagen("PSEINT_IMAGE", settings.pseint_image)
+        if problema:
+            problemas.append(problema)
 
     return problemas
+
+
+def _problema_de_imagen(variable: str, imagen: str) -> str | None:
+    """Control C1 para una imagen del sandbox. `None` = pineada bien."""
+    if "@sha256:" not in imagen:
+        return (
+            f"{variable} por tag mutable ({imagen}): pinear por digest. "
+            "Obtenerlo con `docker inspect --format='{{index .RepoDigests 0}}' <imagen>`."
+        )
+    # El digest se valida ENTERO. Preguntar solo por el substring `@sha256:`
+    # dejaba pasar un digest cortado: el 2026-08-05 produccion corria con 55
+    # de 64 caracteres, el runner arrancaba sin chistar y toda corrida moria
+    # despues, en el `docker run`. Un control que un valor roto satisface no
+    # es un control — y este el ADR-060 lo declara falla-cerrado.
+    digest = imagen.split("@sha256:", 1)[1]
+    if not re.fullmatch(r"[0-9a-f]{64}", digest):
+        return (
+            f"{variable} con digest mal formado ({len(digest)} chars, deberian ser 64 "
+            "hex): se corta al pegarlo. Verificar con `docker images --digests <imagen>`."
+        )
+    return None
 
 
 @contextlib.asynccontextmanager
@@ -184,6 +220,12 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
             "runner_configuracion_insegura entorno=%s (tolerado fuera de produccion):\n%s",
             settings.environment,
             detalle,
+        )
+
+    if not settings.pseint_image:
+        logger.warning(
+            "runner_sin_pseint: PSEINT_IMAGE vacia. Java y Python andan; las correcciones "
+            "de PSeInt salen sin ejecutar (lenguaje_no_disponible) hasta configurarla."
         )
 
     tarea = asyncio.create_task(_warmup_image())
@@ -212,6 +254,22 @@ class RunRequest(BaseModel):
 
     source_code: str = Field(min_length=1, max_length=100_000)
     stdin: str = Field(default="", max_length=100_000)
+    # Elige entre comandos FIJOS de `docker_runner`. No es una imagen ni un
+    # comando: un valor fuera del Literal es 422. Default "java" para que un
+    # execution-service viejo (que no manda el campo) siga andando igual.
+    language: Literal["java", "python", "pseint"] = "java"
+
+
+# Comando fijo de `docker_runner` por lenguaje.
+_CORREDORES = {"java": run_java, "python": run_python, "pseint": run_pseint}
+
+
+def lenguajes_disponibles() -> list[str]:
+    """Lenguajes que este runner puede ejecutar: PSeInt solo si tiene imagen."""
+    disponibles = ["java", "python"]
+    if settings.pseint_image:
+        disponibles.append("pseint")
+    return disponibles
 
 
 def _check_token(token: str | None) -> None:
@@ -239,7 +297,15 @@ async def run(
     x_runner_token: str | None = Header(default=None),
 ) -> dict[str, object]:
     _check_token(x_runner_token)
-    result = await run_java(req.source_code, req.stdin)
+    if req.language not in lenguajes_disponibles():
+        # HU-030, N06: sin `PSEINT_IMAGE` no se lanza docker con una imagen
+        # vacia. El cliente lo traduce a `LenguajeNoDisponibleError` y la
+        # corrida sale "sin ejecutar", no como fallo de infraestructura.
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="lenguaje_no_disponible",
+        )
+    result = await _CORREDORES[req.language](req.source_code, req.stdin)
     return {
         "exit_code": result.exit_code,
         "stdout": result.stdout,
@@ -250,5 +316,6 @@ async def run(
 
 
 @app.get("/health/live")
-async def live() -> dict[str, str]:
-    return {"status": "alive"}
+async def live() -> dict[str, object]:
+    # `lenguajes` deja ver desde afuera si el runner tiene PSeInt (HU-030, N06).
+    return {"status": "alive", "lenguajes": lenguajes_disponibles()}

@@ -143,15 +143,22 @@ class SessionState:
     # se pudo resolver o la TP no tiene rubrica).
     rubrica_context: str | None = None
     # 2026-05-21 — código actual del editor del alumno. Se actualiza con cada
-    # evento `edicion_codigo` que llega al CTR. Se inyecta como `system`
-    # message en el siguiente prompt al tutor para que pueda referirse a
-    # líneas específicas ("en la línea 7 estás haciendo X"). None = el alumno
+    # evento `edicion_codigo` que llega al CTR. Se inyecta dentro del último
+    # mensaje `user` del siguiente turno (HU-042, `contexto_codigo.py`) para
+    # que el tutor pueda referirse a líneas específicas ("en la línea 7 estás haciendo X"). None = el alumno
     # no escribió nada todavía en este episodio.
     current_code: str | None = None
     # tutor-ve-salida-de-ejecucion: salida de la ULTIMA ejecucion del alumno,
     # ya truncada (stdout/stderr/duration_ms/code_sha256). Ver
     # services/contexto_ejecucion.py. None = no ejecuto nada todavia.
     last_execution: dict | None = None
+    # HU-009 C07: resultado del ULTIMO Probar (conteos, sin casos). Se reemplaza
+    # en cada Probar. Ver services/contexto_ejecucion.py. None = no probo todavia.
+    last_probar: dict | None = None
+    # HU-060: notas del alumno («Mis notas») de ESTE episodio, en orden de
+    # escritura, sólo las últimas. Ver services/contexto_notas.py. Lista vacía =
+    # no anotó nada todavía.
+    notas: list[str] = field(default_factory=list)
 
 
 class SessionManager:
@@ -196,6 +203,10 @@ class SessionManager:
             current_code=data.get("current_code"),
             # Sesiones legacy no tienen last_execution — default None.
             last_execution=data.get("last_execution"),
+            # Sesiones previas a HU-009 no tienen last_probar — default None.
+            last_probar=data.get("last_probar"),
+            # Sesiones previas a HU-060 no tienen notas — default lista vacía.
+            notas=data.get("notas") or [],
         )
 
     async def set(self, state: SessionState) -> None:
@@ -223,6 +234,8 @@ class SessionManager:
             "rubrica_context": state.rubrica_context,
             "current_code": state.current_code,
             "last_execution": state.last_execution,
+            "last_probar": state.last_probar,
+            "notas": state.notas,
         }
         await self.redis.setex(self._key(state.episode_id), SESSION_TTL, json.dumps(data))
 

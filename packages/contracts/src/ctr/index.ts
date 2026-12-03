@@ -13,7 +13,7 @@
 import { z } from "zod"
 
 const Sha256 = z.string().regex(/^[a-f0-9]{64}$/)
-const Uuid = z.string().uuid()
+const Uuid = z.guid()
 
 export const PromptKind = z.enum([
   "solicitud_directa",

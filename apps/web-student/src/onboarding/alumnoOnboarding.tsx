@@ -135,7 +135,7 @@ export const alumnoOnboarding: OnboardingFlow<EstadoAlumno> = {
       countsTowardProgress: false,
     },
 
-    /* ── Ayuda humana, dentro del episodio ────────────────────────────────
+    /* ── Errores de la plataforma, dentro del episodio ────────────────────────────────
        Explica, no pide accion: no cuenta para el progreso. Misma ruta y
        mismas condiciones que los dos de arriba. Sin tildes (encoding). */
     {
@@ -143,14 +143,14 @@ export const alumnoOnboarding: OnboardingFlow<EstadoAlumno> = {
       route: "/episodio",
       anchor: "pedir-ayuda",
       placement: "bottom",
-      title: "Si algo no anda, pedile ayuda a tu docente",
+      title: "Si la plataforma falla, avisale a tu docente",
       body: (
         <>
           <p>
-            Este boton le manda un aviso a tu docente con el ejercicio y el episodio adjuntos. Sirve
-            si te trabaste o si la plataforma fallo.
+            Este boton le manda un reporte a tu docente con el ejercicio y el episodio adjuntos.
+            Sirve solo para errores de la plataforma.
           </p>
-          <p>No es una pista: para resolver el ejercicio, el tutor sigue siendo tu ayuda.</p>
+          <p>Las dudas sobre el ejercicio preguntaselas al tutor.</p>
         </>
       ),
       unlockWhen: cuando((e) => e.tieneInscripcion),

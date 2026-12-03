@@ -7,11 +7,15 @@ GET  /api/v1/classifications/aggregated        estadísticas agregadas por comis
 
 from __future__ import annotations
 
+import functools
 import logging
+from dataclasses import dataclass
 from uuid import UUID
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi.responses import JSONResponse
+from platform_ops import pasiva_por_sobreuso, sin_veredicto
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -24,6 +28,7 @@ from classifier_service.auth import (
     require_gateway_auth,
     require_role,
 )
+from classifier_service.auth.acceso import assert_puede_ver_clasificacion
 from classifier_service.config import settings
 from classifier_service.db import tenant_session
 from classifier_service.models import Classification
@@ -35,6 +40,14 @@ from classifier_service.services import (
 )
 from classifier_service.services.aggregation import aggregate_by_comision
 from classifier_service.services.clients import AIGatewayClient
+from classifier_service.services.juez_v2 import (
+    REGIMEN_V2_TO_APPROPRIATION,
+    SUBGRUPOS_JUZGADOS_POR_JUEZ_V2,
+    SUBGRUPOS_PASIVA_ETAPA_DURA,
+    clasificar_regimen_v2,
+)
+from classifier_service.services.juez_v3 import clasificar_regimen_v3
+from classifier_service.services.pendientes import anotar_pendiente, registrar_tenant
 from classifier_service.services.regimen_llm import (
     REGIMEN_TO_APPROPRIATION,
     SUBGRUPOS_JUZGADOS_POR_JUEZ,
@@ -78,6 +91,25 @@ class ClassificationOut(BaseModel):
     # traza insuficiente), se conserva el proxy conductual y el episodio queda
     # marcado `needs_review` (ver features).
     regimen_llm: dict | None = None
+    # HU-007: pasiva que vino SOLO de la regla de sobreuso y que nadie confirmó
+    # (ni revisión humana ni juez con veredicto `ok`). La calcula
+    # `platform_ops.pasiva_por_sobreuso`, único lugar de la regla; los
+    # frontends usan este booleano y no la recalculan. Lo completan el GET y el
+    # POST (HU-009 C01: antes solo el GET, y la pantalla de cierre del alumno,
+    # que usa el POST, recibia `false` para un sobreuso).
+    pasiva_por_sobreuso: bool = False
+    # HU-009 C12: cantidad de consultas al tutor (`prompt_enviado`) sobre las
+    # que se calcularon las metricas CII (`compute_cii`). La pantalla de cierre
+    # no da el consejo de CII con menos de 3. None en clasificaciones previas a
+    # HU-009, que no lo persistieron: el front no muestra el consejo.
+    cii_iteraciones: int | None = None
+    # HU-068: el juez no decidió y ningún docente lo revisó, así que
+    # `appropriation` es la etiqueta del proxy conductual y no un veredicto. La
+    # calcula `platform_ops.sin_veredicto`, único lugar de la regla; la pantalla
+    # del episodio dice «Sin veredicto» en vez de mostrar la etiqueta.
+    sin_veredicto: bool = False
+    # Motivo crudo por el que el episodio quedó en revisión (`features`), o None.
+    needs_review_reason: str | None = None
 
     class Config:
         from_attributes = True
@@ -100,16 +132,65 @@ async def _fetch_episode_from_ctr(episode_id: UUID, user: User) -> dict:
         return r.json()
 
 
+# Roles que reciben una clasificación ya hecha sin pasar por el CTR (HU-017):
+# el worker de reclasificación (`reclassify_all.py`, `reclassify-legacy-106.py`)
+# y el oversight del tenant.
+_LECTURA_SIN_CTR = frozenset({"classifier_worker", "superadmin", "docente_admin"})
+
+
+def _error_de_acceso_del_ctr(e: httpx.HTTPStatusError) -> HTTPException:
+    """Traduce la respuesta de error del CTR al pedir un episodio.
+
+    403/404/503 son respuestas de acceso (no es tuyo, no existe, el CTR no
+    pudo decidir) y se devuelven tal cual. Cualquier otro codigo es una falla
+    real del CTR: 502. Lo usan los dos caminos que piden el episodio (HU-022:
+    antes el que clasifica de cero convertia un 403 en 502).
+    """
+    code = e.response.status_code
+    if code in (
+        status.HTTP_403_FORBIDDEN,
+        status.HTTP_404_NOT_FOUND,
+        status.HTTP_503_SERVICE_UNAVAILABLE,
+    ):
+        return HTTPException(status_code=code, detail="No tenes acceso a este episodio.")
+    return HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail="CTR error")
+
+
+async def _exigir_lectura_en_ctr(episode_id: UUID, user: User) -> None:
+    """HU-017: devolver una clasificación ya hecha es una LECTURA del episodio.
+
+    Con Clerk toda cuenta trae `docente` (está en `CLASSIFY_ROLES`), así que
+    sin esto un alumno obtenía con un POST la clasificación de un episodio
+    ajeno. El que decide es el ctr-service: se le pide el episodio con la
+    identidad del usuario, como en el camino que clasifica de cero, y el CTR
+    deja pasar al dueño, a los miembros de la comisión y al oversight (y falla
+    cerrado sin base académica). Su 403/404/503 se devuelve tal cual; un error
+    de red es 503: sin poder preguntar, no se entrega.
+    """
+    try:
+        await _fetch_episode_from_ctr(episode_id, user)
+    except httpx.HTTPStatusError as e:
+        raise _error_de_acceso_del_ctr(e) from None
+    except httpx.HTTPError:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="No se pudo verificar el acceso al episodio.",
+        ) from None
+
+
 async def _find_current_classification(
     session: AsyncSession,
     episode_id: UUID,
     classifier_config_hash: str,
 ) -> Classification | None:
-    """SELECT defensivo: ¿existe ya una clasificación con este hash?
+    """SELECT defensivo: la última clasificación con este hash, si hay.
 
-    Usado por el handler como pre-check de idempotencia ANTES de pegarle al
-    CTR. Si ya existe, evitamos la roundtrip HTTP completa al ctr-service y
-    devolvemos la fila tal cual con 200 (no-op idempotente).
+    Usado por el handler como pre-check de idempotencia. Desde la HU-050 puede
+    haber varias filas con el mismo hash (una por cada recálculo con más
+    eventos del CTR, ver migración 20261126_0008): se devuelve la última por
+    `id`, que es la que vio más eventos. Si no tiene `eventos_vistos` (fila
+    previa a la HU) el handler la devuelve sin pegarle al CTR; si lo tiene,
+    el handler trae la traza y compara la cantidad de eventos.
 
     NOTA: `persist_classification` también hace este SELECT internamente —
     duplicarlo acá es intencional para (1) cortar temprano y (2) tener un
@@ -132,12 +213,64 @@ async def _find_current_classification(
     filtro viejo tampoco la habría encontrado ahí.
     """
     result = await session.execute(
-        select(Classification).where(
+        select(Classification)
+        .where(
             Classification.episode_id == episode_id,
             Classification.classifier_config_hash == classifier_config_hash,
         )
+        .order_by(Classification.id.desc())
+        .limit(1)
     )
     return result.scalar_one_or_none()
+
+
+# HU-050: respuesta del POST cuando el CTR todavía no guardó el cierre.
+TRAZA_INCOMPLETA = "traza incompleta: el cierre del episodio todavia no esta guardado en el CTR"
+
+
+def _eventos_vistos(c: Classification) -> int | None:
+    """`features['eventos_vistos']` de una fila, o None si es previa a la HU-050."""
+    v = (c.features or {}).get("eventos_vistos")
+    return v if isinstance(v, int) and not isinstance(v, bool) else None
+
+
+def _traza_completa(events: list[dict]) -> bool:
+    """HU-050 C01: la traza está completa cuando el CTR ya guardó el cierre.
+
+    La cola del CTR persiste los eventos de forma asíncrona y en orden de
+    `seq`, y el `episodio_cerrado` es el último: si está, están todos los
+    anteriores. Sin él, clasificar dejaría una etiqueta calculada a medias.
+    """
+    return any(e.get("event_type") == "episodio_cerrado" for e in events)
+
+
+def _eventos_hasta_el_cierre(events: list[dict]) -> int:
+    """HU-066: cuántos eventos cuentan para la clasificación.
+
+    Los eventos hasta el `episodio_cerrado` inclusive, por `seq`. Lo que llega
+    después del cierre (`reflexion_completada`, ADR-035; `tp_entregada`,
+    `tp_calificada`) no cambia nada de lo clasificado (`pipeline.py`,
+    `_EXCLUDED_FROM_FEATURES`): si contara, cada reflexión recalcularía y
+    volvería a llamar al juez, que no es determinista, y la etiqueta oficial
+    podría cambiar sin que cambie nada. Un evento anterior al cierre que la
+    cola guardó tarde (seq menor que el del cierre) sí cuenta (HU-050 C03).
+
+    Es la única cuenta: la usan tanto `eventos_vistos` como la comparación
+    «¿hay más eventos que los vistos?». Sin cierre, cuentan todos. Un evento
+    sin `seq` entero toma su posición en la lista.
+    """
+
+    def _seq(i: int, e: dict) -> int:
+        s = e.get("seq")
+        return s if isinstance(s, int) and not isinstance(s, bool) else i
+
+    cierres = [
+        _seq(i, e) for i, e in enumerate(events) if e.get("event_type") == "episodio_cerrado"
+    ]
+    if not cierres:
+        return len(events)
+    tope = min(cierres)
+    return sum(1 for i, e in enumerate(events) if _seq(i, e) <= tope)
 
 
 def _marcar_para_revision(features: dict, result: object, razon: str) -> None:
@@ -175,8 +308,16 @@ async def _aplicar_juez_eje_fino(
     NUNCA toca `appropriation` de delegación pasiva ni del eje autónomo: esos
     subgrupos no entran a `SUBGRUPOS_JUZGADOS_POR_JUEZ` y salen por el gate de arriba.
     Cerrar el episodio jamás puede fallar por el LLM — todo error degrada a fallback.
+
+    Todo lo anterior describe el juez v1 (`eje_fino_juez_version == "v1"`, el
+    default). Con "v2" o "v3" delega en `_aplicar_juez_mtac`, que sí juzga la pasiva.
     """
     if not settings.eje_fino_llm_enabled:
+        return
+    if settings.eje_fino_juez_version in ("v2", "v3"):
+        await _aplicar_juez_mtac(
+            result, events, episode_id, episode, tenant_id, settings.eje_fino_juez_version
+        )
         return
     features = getattr(result, "features", None) or {}
     sg = features.get("subgrupo") or {}
@@ -233,30 +374,241 @@ async def _aplicar_juez_eje_fino(
         )
 
 
+async def _aplicar_juez_mtac(
+    result: object,
+    events: list[dict],
+    episode_id: UUID,
+    episode: dict,
+    tenant_id: UUID,
+    version: str,
+) -> None:
+    """Jueces MTAC: v2 (HU-001, codebook MTAC v1) y v3 (HU-005, codebook MTAC v2).
+
+    Los dos se enrutan igual; solo cambia la función que juzga (`version`).
+
+    Diferencias con el v1:
+      - juzga también la delegación pasiva de la etapa dura
+        (`SUBGRUPOS_PASIVA_ETAPA_DURA`): con v2 la pasiva sale del juez, que
+        exige evidencia positiva de transferencia;
+      - con `ok` la etiqueta sale de `REGIMEN_V2_TO_APPROPRIATION` (incluye PASIVA);
+      - sin `ok`, un ex-pasiva de la etapa dura NO vuelve a `delegacion_pasiva`:
+        queda `sin_clasificar` + needs_review (la regla de cantidad de mensajes
+        que lo puso ahí es justo la que el juez reemplaza). El resto conserva el
+        proxy conductual + needs_review, igual que el v1.
+    El eje autónomo y el indeterminado no pasan por el juez.
+    """
+    features = getattr(result, "features", None) or {}
+    sg_key = (features.get("subgrupo") or {}).get("key")
+    if sg_key not in SUBGRUPOS_JUZGADOS_POR_JUEZ_V2:
+        return
+    # El v2 tiene un solo prompt; el v3 recibe la versión elegida (HU-009, N03).
+    juzgar = (
+        functools.partial(clasificar_regimen_v3, prompt_version=settings.eje_fino_juez_v3_prompt)
+        if version == "v3"
+        else clasificar_regimen_v2
+    )
+    etiqueta = f"juez_{version}"
+
+    def _sin_veredicto(razon: str) -> None:
+        if sg_key in SUBGRUPOS_PASIVA_ETAPA_DURA:
+            result.appropriation = "sin_clasificar"  # type: ignore[attr-defined]
+        _marcar_para_revision(features, result, razon)
+
+    try:
+        materia = episode.get("materia_id")
+        client = AIGatewayClient(base_url=settings.ai_gateway_url)
+        res = await juzgar(
+            events=events,
+            enunciado=episode.get("enunciado", "") or "",
+            episode_id=str(episode_id),
+            complete=client.complete,
+            model=settings.eje_fino_model,
+            tenant_id=tenant_id,
+            materia_id=UUID(materia) if materia else None,
+            max_tokens=settings.eje_fino_max_tokens,
+        )
+    except Exception as exc:
+        _sin_veredicto(f"{etiqueta}_error_gateway: {exc}")
+        logger.warning(
+            f"{etiqueta}_fallback_gateway",
+            extra={"episode_id": str(episode_id), "error": str(exc)},
+        )
+        return
+
+    features["regimen_llm"] = res.model_dump(mode="json")
+
+    if res.estado == "ok" and res.regimen is not None:
+        appropriation = REGIMEN_V2_TO_APPROPRIATION[res.regimen]
+        result.appropriation = appropriation  # type: ignore[attr-defined]
+        result.reason = (  # type: ignore[attr-defined]
+            f"Juez {version} (MTAC) gobierna: regimen {res.regimen} -> {appropriation}. {res.razon}"
+        )
+        result.features = features  # type: ignore[attr-defined]
+        logger.info(
+            f"{etiqueta}_gobierna",
+            extra={
+                "episode_id": str(episode_id),
+                "regimen": res.regimen,
+                "appropriation": appropriation,
+            },
+        )
+    else:
+        _sin_veredicto(f"{etiqueta}_{res.estado}: {res.razon}")
+        logger.info(
+            f"{etiqueta}_fallback",
+            extra={"episode_id": str(episode_id), "estado": res.estado, "subgrupo": sg_key},
+        )
+
+
+def _salida(c: Classification) -> ClassificationOut:
+    """`ClassificationOut` con los campos derivados de `features`.
+
+    Unico armado de la respuesta para el GET y las tres salidas del POST
+    (nueva, ya existente y carrera). Antes el POST devolvia solo las columnas,
+    sin `subgrupo`, `regimen_llm` ni `pasiva_por_sobreuso`, y la pantalla de
+    cierre del alumno (que usa el POST) mostraba el mensaje equivocado
+    (HU-009 C01, bug del PR #139).
+    """
+    out = ClassificationOut.model_validate(c)
+    feats = c.features or {}
+    out.subgrupo = feats.get("subgrupo")
+    # Normalizado en el borde de lectura (bug QA 2026-09-25): sin esto, un
+    # registro juzgado bajo `eje_fino_v1.1.0` con autonomía en su forma legada
+    # (`oraculo`, sin `presente`) llega al cliente sin esa dimensión. Ver
+    # docstring de `normalizar_regimen_llm_persistido`.
+    out.regimen_llm = normalizar_regimen_llm_persistido(feats.get("regimen_llm"))
+    out.pasiva_por_sobreuso = pasiva_por_sobreuso(c.appropriation, c.features)
+    iteraciones = (feats.get("cii") or {}).get("iterations")
+    out.cii_iteraciones = iteraciones if isinstance(iteraciones, int) else None
+    out.sin_veredicto = sin_veredicto(c.features)
+    motivo = feats.get("needs_review_reason")
+    out.needs_review_reason = motivo if isinstance(motivo, str) else None
+    return out
+
+
 @router.post(
     "/classify_episode/{episode_id}",
     response_model=ClassificationOut,
     status_code=status.HTTP_201_CREATED,
+    responses={
+        status.HTTP_202_ACCEPTED: {
+            "description": "Traza incompleta: el CTR todavia no guardo el cierre. "
+            "No se persiste nada; reintentar."
+        }
+    },
 )
 async def classify_episode(
     episode_id: UUID,
     response: Response,
     user: User = Depends(require_role(*CLASSIFY_ROLES)),
-) -> ClassificationOut:
-    """Clasifica un episodio dado (idempotente por classifier_config_hash).
+) -> ClassificationOut | JSONResponse:
+    """Clasifica un episodio dado (idempotente por classifier_config_hash
+    y cantidad de eventos vistos).
 
-    Contrato (deuda QA 2026-05-07):
-      - Episodio nuevo → 201 CREATED + classification recién insertada.
-      - Re-POST con MISMO classifier_config_hash → 200 OK + classification
-        existente (no-op idempotente, NO se viola el UniqueConstraint).
+    Contrato (deuda QA 2026-05-07, HU-050 del 26/11/2026):
+      - Traza sin `episodio_cerrado` (la cola del CTR todavía no guardó el
+        cierre) → 202 ACCEPTED «traza incompleta», sin persistir ninguna
+        clasificación ni llamar al juez. El cliente reintenta, y además
+        (HU-051) el episodio queda anotado en `clasificaciones_pendientes`
+        para que el barrido (`services/barrido.py`) lo clasifique solo cuando
+        el cierre llegue.
+      - Episodio que terminó en `episodio_abandonado` (sin `episodio_cerrado`)
+        → también 202, a propósito: un abandonado puede retomarse (vuelve a
+        `open`) y clasificarlo congelaría una etiqueta a medias. Queda
+        anotado como pendiente y el barrido lo descarta a los 7 días; si el
+        alumno lo retoma y lo cierra, se clasifica entonces.
+      - Episodio nuevo con la traza completa → 201 CREATED + classification
+        recién insertada, con `features['eventos_vistos']` = cantidad de
+        eventos hasta el `episodio_cerrado` inclusive, por `seq` (HU-066,
+        `_eventos_hasta_el_cierre`).
+      - Re-POST con MISMO classifier_config_hash y los mismos eventos → 200
+        OK + classification existente (no-op idempotente, sin juez).
+      - Re-POST con MISMO hash y MÁS eventos hasta el cierre que los vistos
+        por la última fila de ese hash → 201 CREATED + fila nueva (la traza
+        terminó de guardarse después del primer POST); la anterior queda
+        `is_current=false` (append-only ADR-010). Si una revisión humana
+        gobierna, la nueva entra `is_current=false` (`persist_classification`).
+      - Re-POST con MISMO hash y eventos nuevos SÓLO después del cierre
+        (reflexión, entrega, calificación) → 200 OK + la fila existente, sin
+        recalcular ni llamar al juez (HU-066): no cambian nada de lo
+        clasificado y el juez no es determinista.
+      - Fila con ese hash SIN `eventos_vistos` (todas las previas a la
+        HU-050) → 200 OK con esa fila, sin traer la traza: recalcular la
+        historia es una decisión aparte (HU-051).
       - Re-POST con classifier_config_hash DISTINTO (bump LABELER_VERSION o
         profile cambiado) → 201 CREATED + nueva fila; la vieja queda con
         `is_current=false` (append-only ADR-010).
 
+    La lógica vive en `clasificar_episodio`, que comparte con el barrido.
+
     Race condition guard: si dos POSTs concurrentes pasan el pre-SELECT y
-    colisionan en el UniqueConstraint(episode_id, classifier_config_hash) a
-    nivel DB, el perdedor atrapa el IntegrityError, hace rollback y re-SELECT
-    devuelve la fila ganadora con 200 OK.
+    colisionan en el índice único (episode_id, classifier_config_hash,
+    eventos_vistos) a nivel DB, el perdedor atrapa el IntegrityError, hace
+    rollback y re-SELECT devuelve la fila ganadora con 200 OK.
+    """
+    # HU-051: el tenant entra al barrido de este proceso (ver
+    # `services/pendientes.py`: con RLS forzado no se pueden listar tenants
+    # desde la base).
+    registrar_tenant(user.tenant_id)
+    try:
+        res = await clasificar_episodio(episode_id, user, verificar_acceso=True)
+    except httpx.HTTPStatusError as e:
+        raise _error_de_acceso_del_ctr(e) from None
+    if res.clasificacion is None:
+        # HU-051 C01: el clasificador se anota el episodio para reintentarlo
+        # solo. Si la anotación falla (p. ej. la migración 20261126_0009
+        # todavía no corrió) el 202 sale igual: la web del alumno reintenta
+        # como en la HU-050, y la falla queda en el log.
+        comision = (res.episode or {}).get("comision_id")
+        try:
+            async with tenant_session(user.tenant_id) as session:
+                await anotar_pendiente(
+                    session, user.tenant_id, episode_id, UUID(comision) if comision else None
+                )
+        except Exception:
+            logger.exception(
+                "classify_episode_no_se_pudo_anotar_pendiente",
+                extra={"episode_id": str(episode_id)},
+            )
+        return JSONResponse(
+            status_code=status.HTTP_202_ACCEPTED, content={"detail": TRAZA_INCOMPLETA}
+        )
+    if not res.nueva:
+        response.status_code = status.HTTP_200_OK
+    return _salida(res.clasificacion)
+
+
+@dataclass(frozen=True)
+class ResultadoClasificacion:
+    """Lo que devuelve `clasificar_episodio`.
+
+    - `clasificacion is None`: traza incompleta (el CTR no guardó el cierre).
+      Nada se persistió. El POST responde 202.
+    - `nueva=True`: se insertó una fila (201).
+    - `nueva=False`: ya existía (200, no-op idempotente).
+    `episode` es lo que devolvió el CTR, o None si no hizo falta pedirlo.
+    """
+
+    clasificacion: Classification | None
+    nueva: bool
+    episode: dict | None
+
+
+async def clasificar_episodio(
+    episode_id: UUID, user: User, *, verificar_acceso: bool = False
+) -> ResultadoClasificacion:
+    """Camino único de clasificación: el POST y el barrido (HU-051) usan este.
+
+    Pide la traza al CTR con la identidad de `user` por
+    `_fetch_episode_from_ctr` y corre el juez por `_aplicar_juez_eje_fino`,
+    los dos resueltos en tiempo de llamada (las pruebas los doblan en este
+    módulo). Los errores HTTP del CTR se propagan como `httpx.HTTPError`: el
+    POST los traduce y el barrido los registra.
+
+    `verificar_acceso`: el corte temprano de una fila previa a la HU-050 no
+    trae la traza, así que el POST pide igual la lectura al CTR (HU-017). El
+    barrido no lo necesita: usa una cuenta de servicio sobre episodios que ya
+    están en su propia base.
     """
     profile = DEFAULT_REFERENCE_PROFILE
     # B2b (6.6, 2026-09-27): antes pasaba "v4.0.0" hardcodeado acá — un
@@ -268,27 +620,46 @@ async def classify_episode(
     # literal sincronizado a mano en un tercer lugar.
     config_hash = compute_classifier_config_hash(profile)
 
-    # Pre-check idempotencia: si ya existe la classification current con este
-    # hash, devolvemos 200 sin pegarle al ctr-service (ahorro de roundtrip).
+    # Pre-check idempotencia: la última fila con este hash, si hay.
     async with tenant_session(user.tenant_id) as session:
         existing = await _find_current_classification(session, episode_id, config_hash)
-        if existing is not None:
-            response.status_code = status.HTTP_200_OK
-            return ClassificationOut.model_validate(existing)
+    vistos = _eventos_vistos(existing) if existing is not None else None
+    if existing is not None and vistos is None:
+        # HU-050 N04 / HU-051 N02: fila previa a la HU (sin `eventos_vistos`).
+        # Se devuelve como siempre, sin traer la traza ni recalcular.
+        # HU-017: el corte temprano no puede saltear el control de acceso.
+        if (
+            verificar_acceso
+            and not user.roles & _LECTURA_SIN_CTR
+            and settings.enforce_comision_access
+        ):
+            await _exigir_lectura_en_ctr(episode_id, user)
+        return ResultadoClasificacion(existing, nueva=False, episode=None)
 
-    # No existe — flujo normal: fetch eventos del CTR + clasificar + persistir.
-    try:
-        episode = await _fetch_episode_from_ctr(episode_id, user)
-    except httpx.HTTPStatusError as e:
-        if e.response.status_code == 404:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Episode {episode_id} no encontrado en CTR",
-            )
-        raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=f"CTR error: {e}")
+    # Traer la traza del CTR. Con una fila previa también: es la única forma
+    # de saber si la cola guardó eventos después de clasificarla (HU-050 C03).
+    # De paso es el control de acceso (HU-017): el CTR la da solo a quien
+    # puede leer el episodio.
+    episode = await _fetch_episode_from_ctr(episode_id, user)
 
     events = episode.get("events", [])
+    cuenta = _eventos_hasta_el_cierre(events)
+    if existing is not None and vistos is not None and cuenta <= vistos:
+        # HU-050 N02/N03: la fila ya se calculó con esta traza. No cambia.
+        return ResultadoClasificacion(existing, nueva=False, episode=episode)
+    if not _traza_completa(events):
+        # HU-050 C01: el cierre todavía no está guardado. Nada se persiste (una
+        # etiqueta a medias quedaría congelada) y no se llama al juez.
+        logger.info(
+            "classify_episode_traza_incompleta",
+            extra={"episode_id": str(episode_id), "eventos": len(events)},
+        )
+        return ResultadoClasificacion(None, nueva=False, episode=episode)
+
     result = classify_episode_from_events(events, reference_profile=profile)
+    # HU-050 C03: cuántos eventos vio esta clasificación. Un POST posterior que
+    # encuentre más la recalcula. HU-066: sólo hasta el cierre, por `seq`.
+    result.features = {**(result.features or {}), "eventos_vistos": cuenta}
     # Juez LLM del eje fino: GOBIERNA la etiqueta oficial de los con-tutor
     # no-delegación (v4.0.0). No-op si el flag está OFF; degrada a proxy +
     # needs_review si el juez no responde "ok" o el gateway falla.
@@ -323,11 +694,13 @@ async def classify_episode(
                     status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                     detail="Race condition irrecuperable en classify_episode",
                 ) from None
-            response.status_code = status.HTTP_200_OK
-            return ClassificationOut.model_validate(existing)
+            # HU-017: acá no hace falta otro control. El usuario ya leyó el
+            # episodio del CTR con su identidad (arriba), y el CTR solo se lo
+            # dio por ser dueño, miembro u oversight.
+            return ResultadoClasificacion(existing, nueva=False, episode=episode)
 
     # Path normal: classification recién insertada → 201 (default del router).
-    return ClassificationOut.model_validate(persisted)
+    return ResultadoClasificacion(persisted, nueva=True, episode=episode)
 
 
 # ── Agregación por comisión ───────────────────────────────────────────
@@ -428,12 +801,6 @@ async def get_current_classification(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Sin clasificación actual para episodio {episode_id}",
         )
-    out = ClassificationOut.model_validate(c)
-    feats = c.features or {}
-    out.subgrupo = feats.get("subgrupo")
-    # Normalizado en el borde de lectura (bug QA 2026-09-25): sin esto, un
-    # registro juzgado bajo `eje_fino_v1.1.0` con autonomía en su forma legada
-    # (`oraculo`, sin `presente`) llega al cliente sin esa dimensión. Ver
-    # docstring de `normalizar_regimen_llm_persistido`.
-    out.regimen_llm = normalizar_regimen_llm_persistido(feats.get("regimen_llm"))
-    return out
+    # HU-017: dueño del episodio, miembro de la comisión u oversight.
+    await assert_puede_ver_clasificacion(user, episode_id, c.comision_id)
+    return _salida(c)

@@ -102,8 +102,26 @@ class Settings(BaseSettings):
     # v1.10.0 (2026-10-09, QA sobre prod 08/10): regla de primer turno (no
     # preguntar en que ejercicio esta cuando el enunciado llego) y respuesta
     # directa acotada a la forma de lo que el alumno ya sabe que necesita.
+    # v1.11.0 (2026-11-20, HU-009): seccion "Lo que ves de este episodio, y lo
+    # que no" (no finge recordar otros ejercicios, no inventa errores si Probar
+    # paso todo, no sugiere pegar, no dicta la linea, señala el hardcodeo).
+    # v1.12.0 (2026-11-29, HU-054): el tutor mas exacto. Cinco secciones nuevas
+    # (vocabulario primero, pistas graduadas con tope, verificar antes de
+    # afirmar, forma del mensaje y frustracion, y lo que si sabe de la
+    # plataforma). Revision de Ana Garis pendiente.
+    # v1.12.1 (2026-11-30, HU-064, corrida 02 de testing): seis secciones
+    # nuevas (= tambien asigna, codigo de otro lenguaje, preguntas fuera del
+    # ejercicio, vocabulario aunque venga con saludo, contencion y no dictar la
+    # linea). Revision de Ana Garis pendiente.
+    # v1.12.2 (2026-11-30, HU-069, corrida 03 de testing): cinco secciones
+    # nuevas (si quiere dejar va primero, no dictar aunque insista, reglas de
+    # PSeInt solo de la guia, texto exacto de la consigna y la pregunta nueva
+    # primero). Revision de Ana Garis pendiente.
+    # v1.13.0 (2026-12-01, HU-074): reescritura compacta del laboratorio,
+    # ordenada por prioridades; las reglas de PSeInt pasan a la guia 1.6.0.
+    # Revision de Ana Garis pendiente.
     default_prompt_name: str = "tutor"
-    default_prompt_version: str = "v1.10.0"
+    default_prompt_version: str = "v1.13.0"
     # Cambiado 2026-05-19: default a gpt-4o-mini para usar copilot-api proxy
     # (Mistral free tier saturado, ver SESSION-LOG). Restaurar a
     # mistral-small-latest si se vuelve a usar la BYOK key de Mistral.

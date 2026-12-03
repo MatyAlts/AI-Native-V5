@@ -1,5 +1,7 @@
 """classifier-service: clasificación N4 con árbol explicable."""
 
+import asyncio
+import contextlib
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -8,13 +10,37 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from classifier_service.config import settings
 from classifier_service.observability import setup_observability
-from classifier_service.routes import classify_ep, health, interrater, review
+from classifier_service.routes import (
+    classify_ep,
+    estudio,
+    estudio_trabajo,
+    health,
+    interrater,
+    review,
+)
+from classifier_service.services import barrido, pendientes
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     setup_observability(app)
-    yield
+    # HU-051: barrido de pendientes de clasificar. Recibe la lista viva de
+    # tenants de `services/pendientes.py` (los del env + los que hacen POST).
+    tarea: asyncio.Task[None] | None = None
+    if settings.barrido_habilitado:
+        for tenant_id in settings.barrido_tenant_ids:
+            pendientes.registrar_tenant(tenant_id)
+        tarea = asyncio.create_task(
+            barrido.bucle(settings.barrido_intervalo_segundos, pendientes.TENANTS_DEL_BARRIDO),
+            name="classifier.barrido",
+        )
+    try:
+        yield
+    finally:
+        if tarea is not None:
+            tarea.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await tarea
 
 
 app = FastAPI(
@@ -43,6 +69,10 @@ app.include_router(health.config_router)
 app.include_router(review.router)
 app.include_router(classify_ep.router)
 app.include_router(interrater.router)
+# Estudio de codificación ciega (cibse-codificacion-ciega): prefijo propio
+# `/api/v1/interrater/estudios`, ya ruteado por el gateway vía `/api/v1/interrater`.
+app.include_router(estudio.router)
+app.include_router(estudio_trabajo.router)
 
 
 # Marcador de build: bump para forzar rebuild/recreación del container en EasyPanel

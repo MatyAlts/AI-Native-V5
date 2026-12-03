@@ -67,7 +67,7 @@ const DEMO_EPISODES: Episode[] = [
 ]
 
 const searchSchema = z.object({
-  comisionId: z.string().uuid().optional(),
+  comisionId: z.guid().optional(),
 })
 
 export const Route = createFileRoute("/kappa")({

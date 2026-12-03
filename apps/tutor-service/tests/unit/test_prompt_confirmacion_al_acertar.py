@@ -46,7 +46,13 @@ import re
 from pathlib import Path
 
 import pytest
-from tutor_service.config import Settings
+
+# HU-074 (01/12/2026): el prompt activo pasó a v1.13.0, una reescritura
+# compacta con otras frases y sin estas secciones. Este archivo queda como
+# prueba del contenido de v1.12.2, fija y sin aflojar ninguna aserción. Las
+# guardas equivalentes para el prompt activo están en
+# test_hu074_guardas_metodo.py.
+VERSION_AUDITADA = "v1.12.2"
 
 
 def _prompt_activo() -> str:
@@ -62,7 +68,7 @@ def _prompt_activo() -> str:
     este, no donde cae el margen derecho.
     """
     raiz = Path(__file__).resolve().parents[4]
-    version = Settings().default_prompt_version
+    version = VERSION_AUDITADA
     ruta = raiz / "ai-native-prompts/prompts/tutor" / version / "system.md"
     if not ruta.exists():
         pytest.fail(f"el prompt activo ({version}) no existe en {ruta}")
@@ -262,7 +268,7 @@ class TestElDeltaDelMetodoEsElDeclarado:
     @pytest.mark.parametrize("movimiento", ["mayeutica", "elenchos", "aporia"])
     def test_los_tres_movimientos_intactos_son_identicos_a_v140(self, movimiento: str) -> None:
         """Verificado por reversion: si alguien edita uno de estos, esto se cae."""
-        version = Settings().default_prompt_version
+        version = VERSION_AUDITADA
         assert _movimientos(version)[movimiento] == _movimientos(self.PADRE)[movimiento], (
             f"{movimiento} cambio respecto de {self.PADRE}; el manifest declara "
             f"que los tres quedan byte a byte. Actualizar la nota o revertir el cambio."
@@ -275,7 +281,7 @@ class TestElDeltaDelMetodoEsElDeclarado:
         es la condicion nueva— para que un cambio distinto en la ironia tampoco
         pase silencioso.
         """
-        version = Settings().default_prompt_version
+        version = VERSION_AUDITADA
         ironia_nueva = _movimientos(version)["ironia"]
         ironia_vieja = _movimientos(self.PADRE)["ironia"]
         assert ironia_nueva != ironia_vieja, (
@@ -288,7 +294,7 @@ class TestElDeltaDelMetodoEsElDeclarado:
     def test_el_manifest_no_afirma_que_los_cuatro_quedan_intactos(self) -> None:
         """La nota que este fix corrige, para que no vuelva por copiar-y-editar."""
         raiz = Path(__file__).resolve().parents[4]
-        version = Settings().default_prompt_version
+        version = VERSION_AUDITADA
         manifest = raiz / "ai-native-prompts/prompts/tutor" / version / "manifest.yaml"
         texto = re.sub(r"\s+", " ", manifest.read_text(encoding="utf-8")).lower()
         assert "los 4 movimientos socraticos" not in texto or "byte a byte" not in texto, (

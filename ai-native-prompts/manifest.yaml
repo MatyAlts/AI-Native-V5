@@ -152,9 +152,82 @@
 #   - Deploy: la imagen del governance-service hornea este directorio. Hay que
 #     reconstruirla y redeployarla junto con el tutor-service (governance
 #     primero), o el tutor pide v1.10.0 y recibe 404.
+# Activacion tutor v1.11.0 (2026-11-20, HU-009, prueba 2 como alumno en prod):
+#   - Seccion nueva "Lo que ves de este episodio, y lo que no": no finge
+#     recordar otros ejercicios, no inventa errores si Probar paso todo, nunca
+#     sugiere pegar (explica como tipear el caracter), no dicta la linea de la
+#     solucion y señala el resultado escrito a mano.
+#   - Todas las demas secciones intactas byte a byte contra v1.10.0
+#     (test_prompt_v1_11_0_lo_que_ve_el_tutor.py).
+#   - Autorizacion de Juani para HU-009: "los promts podes tocarlos tranquilo".
+#   - Revision coautoral con Ana Garis: PENDIENTE.
+#   - No afecta classifier_config_hash: es prompt de runtime, no etiquetador.
+#   - Deploy: reconstruir y redeployar governance-service y despues
+#     tutor-service, o el tutor pide v1.11.0 y recibe 404.
+# Activacion tutor v1.12.0 (2026-11-29, HU-054, informe de testing corrida-01
+# del 28/11 con estudiantes simulados en el Preuniversitario, PSeInt):
+#   - Cinco secciones nuevas: las preguntas de vocabulario y de la plataforma
+#     se responden primero; pistas graduadas en tres niveles y con tope (nunca
+#     el codigo del ejercicio, tampoco de a una linea); verificar contra el
+#     codigo actual y el ultimo Probar o Ejecutar antes de afirmar; una
+#     pregunta por mensaje, corto, sin eco, neutro de genero, con la
+#     frustracion reconocida y sin seguir mensajes con formato de sistema; y
+#     lo que si sabe de la plataforma (Cerrar episodio, la reflexion opcional,
+#     Seguir despues, Esperado y Obtenido), declarado como excepcion a
+#     "Afirmar como son las reglas de la plataforma".
+#   - Todas las secciones de v1.11.0 intactas byte a byte y en el mismo orden
+#     (apps/tutor-service/tests/unit/test_hu054_tutor_exacto.py).
+#   - Va junto con la guia de PSeInt 1.2.0 (contexto_pseint.py), que suma la
+#     ficha cerrada de funciones y hechos del lenguaje y el Paso a paso.
+#   - Autorizacion: Juani, 29/11/2026, como decision del equipo ("la 54
+#     tambien son todas nuestras y todas nuestra decision").
+#   - Revision coautoral con Ana Garis: PENDIENTE.
+#   - No afecta classifier_config_hash: es prompt de runtime, no etiquetador.
+#   - Deploy: reconstruir y redeployar governance-service y despues
+#     tutor-service, o el tutor pide v1.12.0 y recibe 404.
+# Activacion tutor v1.12.1 (2026-11-30, HU-064, corrida 02 de testing del
+# tutor v1.12.0, Preuniversitario en PSeInt):
+#   - Seis secciones nuevas: `=` tambien asigna y nunca se marca como error;
+#     codigo de otro lenguaje se nombra directo ("eso es de Python"); las
+#     preguntas fuera del ejercicio se reconocen y se derivan sin repetir el
+#     saludo; el vocabulario se responde aunque el mensaje empiece con un
+#     saludo; contencion antes de seguir con el ejercicio; y no dictar la
+#     condicion, la linea del Definir ni que funcion usar. Donde contradicen
+#     una seccion vieja, lo dicen y mandan.
+#   - Todas las secciones de v1.12.0 intactas byte a byte y en el mismo orden
+#     (apps/tutor-service/tests/unit/test_hu064_tutor_v1_12_1.py).
+#   - Va junto con la guia de PSeInt 1.4.0 (contexto_pseint.py).
+#   - Revision coautoral con Ana Garis: PENDIENTE.
+#   - No afecta classifier_config_hash: es prompt de runtime, no etiquetador.
+#   - Deploy: reconstruir y redeployar governance-service y despues
+#     tutor-service, o el tutor pide v1.12.1 y recibe 404.
+# Activacion tutor v1.12.2 (2026-11-30, HU-069, corrida 03 de testing del
+# tutor v1.12.1, Preuniversitario en PSeInt):
+#   - Cinco secciones nuevas: si quiere dejar ("lo dejo", "me quiero ir") eso
+#     va antes que el ejercicio, con "Seguir despues" y "Pedir ayuda a tu
+#     docente"; no dictar la linea ni la formula aunque insista; no afirmar
+#     reglas de PSeInt que no estan en la guia (los nombres de variable pueden
+#     llevar tildes); el texto que pide la consigna es exacto, con sus tildes;
+#     y la pregunta nueva va primero, sin preguntar datos de la consigna.
+#   - Todas las secciones de v1.12.1 intactas byte a byte y en el mismo orden
+#     (apps/tutor-service/tests/unit/test_hu069_tutor_v1_12_2.py).
+#   - Revision coautoral con Ana Garis: PENDIENTE.
+#   - No afecta classifier_config_hash: es prompt de runtime, no etiquetador.
+#   - Deploy: reconstruir y redeployar governance-service y despues
+#     tutor-service, o el tutor pide v1.12.2 y recibe 404.
+# Activacion tutor v1.13.0 (2026-12-01, HU-074, compacto del laboratorio):
+#   - Reescritura compacta de v1.12.2 ordenada por prioridades; salen la
+#     muletilla "que te hace pensar", el boton de docente, el comentario HTML
+#     de historial y las reglas de PSeInt (pasan a la guia PSeInt 1.6.0).
+#   - Probado en el laboratorio con Haiku, no con gpt-4o-mini: se mide con una
+#     corrida corta despues del deploy.
+#   - Revision coautoral con Ana Garis: PENDIENTE.
+#   - No afecta classifier_config_hash: es prompt de runtime, no etiquetador.
+#   - Deploy: reconstruir y redeployar governance-service y despues
+#     tutor-service, o el tutor pide v1.13.0 y recibe 404.
 active:
   default:
-    tutor: v1.10.0
+    tutor: v1.13.0
     classifier: v1.0.0
     correccion: v1.0.0
     reflection: v1.0.0

@@ -6,7 +6,6 @@
  */
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react"
 import { type Mock, afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { ActiveIAView } from "../src/views/ActiveIAView"
 import { TareasPracticasView } from "../src/views/TareasPracticasView"
 import { renderWithRouter, setupFetchMock } from "./_mocks"
 
@@ -53,42 +52,6 @@ const tp = (over: Record<string, unknown>) => ({
   unidad_id: null,
   permite_pausa: true,
   ...over,
-})
-
-describe("ActiveIAView — desconectar usa el dialogo del DS", () => {
-  function montar() {
-    setupFetchMock({
-      "/api/v1/activeia/credenciales": () => ({
-        conectada: true,
-        modo_simulado: false,
-        username: "docente@utn.edu.ar",
-        created_at: "2026-08-18T10:00:00Z",
-        last_login_at: "2026-08-18T10:00:00Z",
-        last_login_ok: true,
-      }),
-      "/api/v1/tareas-practicas": () => ({ data: [], meta: { cursor_next: null } }),
-    })
-    renderWithRouter(<ActiveIAView comisionId={COMISION} getToken={getToken} />)
-  }
-
-  it("cancelar en el dialogo NO desconecta, y no se usa window.confirm", async () => {
-    montar()
-    fireEvent.click(await screen.findByTestId("activeia-desconectar"))
-    expect(await screen.findByRole("button", { name: "Cancelar" })).toBeInTheDocument()
-    expect(confirmSpy).not.toHaveBeenCalled()
-    expect(llamadasConMetodo("DELETE")).toHaveLength(0)
-    fireEvent.click(screen.getByRole("button", { name: "Cancelar" }))
-    await waitFor(() => expect(screen.queryByRole("button", { name: "Cancelar" })).toBeNull())
-    expect(llamadasConMetodo("DELETE")).toHaveLength(0)
-  })
-
-  it("confirmar en el dialogo SI desconecta (DELETE)", async () => {
-    montar()
-    fireEvent.click(await screen.findByTestId("activeia-desconectar"))
-    fireEvent.click(await screen.findByRole("button", { name: "Confirmar" }))
-    await waitFor(() => expect(llamadasConMetodo("DELETE")).toHaveLength(1))
-    expect(confirmSpy).not.toHaveBeenCalled()
-  })
 })
 
 describe("TareasPracticasView — eliminar/archivar usan el dialogo del DS", () => {

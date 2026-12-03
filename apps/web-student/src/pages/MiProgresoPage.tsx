@@ -13,15 +13,15 @@
  *
  * Endpoints (analytics-service, via ROUTE_MAP `/api/v1/analytics`):
  *   - GET /student/me/episodes?comision_id=X          (listStudentEpisodes, ya en api.ts)
- *   - GET /student/{pseudonym}/cii-evolution-longitudinal?comision_id=X  (fetch inline)
- *   - GET /student/{pseudonym}/alerts?comision_id=X                       (fetch inline)
+ *   - GET /student/me/cii-evolution-longitudinal?comision_id=X  (fetch inline)
+ *   - GET /student/me/alerts?comision_id=X                       (fetch inline, HU-018)
  *
- * Pseudonimo del alumno: el backend autoriza estos dos endpoints exigiendo
- * `student_pseudonym == X-User-Id` (rama estudiante de require_student_progress_access).
- * Resolvemos ese id con `getCurrentUserUuid()` (el mismo UUID que el fetch-patch
- * manda como X-User-Id), con fallback al `student_pseudonym` que devuelve
- * `/student/me/episodes` (resuelto server-side desde el header). Asi el path
- * SIEMPRE coincide con la identidad que ve el gateway, en dev y con Clerk.
+ * Los tres son `/me`: el backend toma el pseudonimo del token. Los endpoints
+ * con `{pseudonym}` en el path aplican `require_student_progress_access`, y
+ * con Clerk el alumno trae `estudiante,docente`, cae en la rama de staff y
+ * recibe 403. El pseudonimo (`getCurrentUserUuid()`, con fallback al que
+ * devuelve `/student/me/episodes`) solo queda en las query keys, para que el
+ * cache no mezcle identidades.
  *
  * k-anonymity: si CII devuelve `sufficient_data=false` (todos los grupos con
  * N<3) o alerts trae `cohort_stats.insufficient_data=true` (cohorte N<5), lo
@@ -29,7 +29,7 @@
  */
 import { HelpButton } from "@platform/ui"
 import { useQuery } from "@tanstack/react-query"
-import { useNavigate } from "@tanstack/react-router"
+import { Link, useNavigate } from "@tanstack/react-router"
 import { ArrowLeft, History, Info, Minus, Sparkles, TrendingDown, TrendingUp } from "lucide-react"
 import { type ReactNode, useState } from "react"
 import { getCurrentUserUuid } from "../auth"
@@ -110,9 +110,11 @@ async function fetchCiiEvolution(comisionId: string): Promise<CIIEvolutionLongit
   return (await r.json()) as CIIEvolutionLongitudinal
 }
 
-async function fetchStudentAlerts(pseudonym: string, comisionId: string): Promise<StudentAlerts> {
+async function fetchStudentAlerts(comisionId: string): Promise<StudentAlerts> {
   const qs = new URLSearchParams({ comision_id: comisionId })
-  const r = await fetch(`/api/v1/analytics/student/${pseudonym}/alerts?${qs.toString()}`)
+  // HU-018 (F15): `/me`, mismo motivo que `fetchCiiEvolution` arriba. Ver el
+  // docstring de `get_my_student_alerts` en analytics-service.
+  const r = await fetch(`/api/v1/analytics/student/me/alerts?${qs.toString()}`)
   if (!r.ok) throw new Error(`student alerts failed: ${r.status}`)
   return (await r.json()) as StudentAlerts
 }
@@ -122,24 +124,51 @@ async function fetchStudentAlerts(pseudonym: string, comisionId: string): Promis
 // que usa el panel docente. NO usar `level-n4` (terracota): es el nivel N4, no una
 // categoria de apropiacion. Siguen siendo cualitativos, no un puntaje.
 
-interface ModoApropiacion {
+export interface ModoApropiacion {
   label: string
   short: string
   color: string
 }
 
+// HU-018 C02: `label` y `short` los lee el alumno, sin la jerga del modelo
+// ("apropiacion", "delegacion"). Lo vigila `tests/Hu018TextosAlumno.test.ts`.
 export const MODOS: Record<number, ModoApropiacion> = {
-  0: { label: "Delegacion", short: "Delegacion", color: "var(--color-appropriation-delegacion)" },
+  0: {
+    label: "El tutor hizo gran parte",
+    short: "Lo hizo el tutor",
+    color: "var(--color-appropriation-delegacion)",
+  },
   1: {
-    label: "Apropiacion superficial",
-    short: "Superficial",
+    label: "Resolviste, con poca reflexion",
+    short: "Poca reflexion",
     color: "var(--color-appropriation-superficial)",
   },
   2: {
-    label: "Apropiacion reflexiva",
-    short: "Reflexiva",
+    label: "Pensaste con el tutor",
+    short: "Pensaste con el tutor",
     color: "var(--color-appropriation-reflexiva)",
   },
+}
+
+// sobreuso-no-es-delegacion: la pasiva que vino SOLO de la regla de sobreuso
+// mide frecuencia de consultas, no delegacion. No se le muestra al alumno como
+// "Delegacion": se le muestra como alerta de ritmo, con color de alerta.
+// HU-007: quien decide es el backend (`pasiva_por_sobreuso`); una pasiva que
+// confirmo un docente o decidio el juez llega con `false` y sigue como Delegacion.
+const MODO_SOBREUSO: ModoApropiacion = {
+  label: "Muchas consultas seguidas",
+  short: "Muchas consultas",
+  color: "var(--color-warning)",
+}
+
+// HU-018 R04: el autonomo (sin tutor) es un eje ortogonal, no un punto de la
+// escala: tiene chip propio en la lista de episodios, pero NO entra a
+// `APPROPRIATION_TO_ORDINAL` ni a la trayectoria. Color neutro, como en la
+// lista de TPs (`TareaSelector.appropriationColor`).
+const MODO_AUTONOMO: ModoApropiacion = {
+  label: "Trabajaste sin tutor",
+  short: "Trabajaste sin tutor",
+  color: "var(--color-neutral)",
 }
 
 const APPROPRIATION_TO_ORDINAL: Record<string, number> = {
@@ -150,7 +179,20 @@ const APPROPRIATION_TO_ORDINAL: Record<string, number> = {
 
 // ── Pagina ───────────────────────────────────────────────────────────────
 
-export function MiProgresoPage() {
+/**
+ * Letra chica de la tendencia (HU-020, F23). Antes decia "pendiente ordinal
+ * ... ADR-018": jerga que el alumno no tiene por que conocer.
+ */
+export const NOTA_TENDENCIA =
+  "La tendencia resume como vino cambiando tu forma de trabajar con el tutor en tareas parecidas. Es una mirada general de tu recorrido, no una nota."
+
+export interface MiProgresoPageProps {
+  /** Comision elegida al entrar (HU-035, `/progreso?comisionId=`). Solo se
+   * usa si es una de las comisiones del alumno. */
+  comisionIdInicial?: string
+}
+
+export function MiProgresoPage({ comisionIdInicial }: MiProgresoPageProps = {}) {
   const navigate = useNavigate()
 
   const materiasQuery = useQuery({
@@ -161,20 +203,35 @@ export function MiProgresoPage() {
 
   const materias = materiasQuery.data ?? []
   const [selectedComisionId, setSelectedComisionId] = useState<string | null>(null)
-  const comisionId = selectedComisionId ?? materias[0]?.comision_id ?? null
+  const inicialValida =
+    comisionIdInicial && materias.some((m) => m.comision_id === comisionIdInicial)
+      ? comisionIdInicial
+      : null
+  const comisionId = selectedComisionId ?? inicialValida ?? materias[0]?.comision_id ?? null
 
   return (
-    <div className="page-enter flex-1 overflow-y-auto px-6 py-10">
-      <div className="max-w-3xl mx-auto">
-        <button
-          type="button"
-          onClick={() => navigate({ to: "/" })}
-          className="press-shrink inline-flex items-center gap-1.5 text-xs text-muted hover:text-ink mb-6"
-          data-testid="mi-progreso-back"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-          Volver a mis materias
-        </button>
+    <div className="page-enter flex-1 overflow-y-auto px-4 pt-6 pb-10 sm:px-6 md:px-10 md:pt-8 md:pb-14">
+      <div>
+        {comisionIdInicial ? (
+          <Link
+            to="/curso/$comisionId"
+            params={{ comisionId: comisionIdInicial }}
+            className="press-shrink inline-flex items-center gap-1.5 text-xs text-muted hover:text-ink mb-6"
+            data-testid="mi-progreso-back"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+            Volver al curso
+          </Link>
+        ) : (
+          <Link
+            to="/"
+            className="press-shrink inline-flex items-center gap-1.5 text-xs text-muted hover:text-ink mb-6"
+            data-testid="mi-progreso-back"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+            Volver a Mis cursos
+          </Link>
+        )}
 
         <header className="animate-fade-in-down mb-8 flex items-start justify-between gap-4">
           <div className="min-w-0">
@@ -238,7 +295,7 @@ function ProgresoContent({ comisionId }: { comisionId: string }) {
 
   const alertsQuery = useQuery({
     queryKey: ["mi-progreso", "alerts", comisionId, pseudonym],
-    queryFn: () => fetchStudentAlerts(pseudonym as string, comisionId),
+    queryFn: () => fetchStudentAlerts(comisionId),
     enabled: !!pseudonym,
     staleTime: 60 * 1000,
   })
@@ -298,7 +355,7 @@ function TrayectoriaBody({
   // piloto no tiene templates configurados, caemos a los grupos por unidad.
   const templateGroups = data.evolution_per_template.map((g) => ({
     key: g.template_id,
-    nombre: templateTitles.get(g.template_id) ?? "Problema analogo",
+    nombre: templateTitles.get(g.template_id) ?? "Problema parecido",
     grupo: g as CIIEvolutionGroup,
   }))
   const unidadGroups = data.evolution_per_unidad.map((g) => ({
@@ -359,10 +416,7 @@ function TrayectoriaBody({
         </p>
       )}
 
-      <p className="text-[11px] text-muted-soft leading-relaxed">
-        La tendencia es una lectura conservadora del recorrido (pendiente ordinal sobre los tres
-        modos, ADR-018), no una calificacion.
-      </p>
+      <p className="text-[11px] text-muted-soft leading-relaxed">{NOTA_TENDENCIA}</p>
     </div>
   )
 }
@@ -382,7 +436,7 @@ function TrayectoriaRow({
         <div className="min-w-0">
           <p className="text-sm font-medium text-ink truncate">{nombre}</p>
           <p className="text-xs text-muted mt-0.5">
-            {grupo.n_episodes} episodios analogos
+            {grupo.n_episodes} intentos en tareas parecidas
             {modo && (
               <>
                 <span className="text-muted-soft mx-1.5">·</span>
@@ -536,7 +590,22 @@ function SeñalesSection({
     )
   }
   // Un error en alertas NO debe romper la pagina: es una seccion secundaria.
-  if (query.error || !query.data) return null
+  // HU-018 (F15): tampoco se calla ni muestra el error crudo (un 403 decia
+  // "student alerts failed: 403"); avisa corto y el resto sigue.
+  if (query.error) {
+    return (
+      <section className="animate-fade-in-up">
+        <SectionHeader
+          icon={<Info className="h-4 w-4 text-accent-brand" aria-hidden="true" />}
+          title="Señales para acompañarte"
+        />
+        <p data-testid="mi-progreso-señales-error" className="mt-4 text-sm text-muted">
+          Ahora no pudimos cargar las señales. Proba de nuevo mas tarde.
+        </p>
+      </section>
+    )
+  }
+  if (!query.data) return null
 
   const data = query.data
   const cohortInsufficient = data.cohort_stats?.insufficient_data === true
@@ -649,15 +718,24 @@ function EpisodiosSection({
   )
 }
 
+/** Chip de apropiacion de un episodio; `undefined` = sin clasificar. */
+export function modoDeEpisodio(
+  episode: Pick<StudentEpisode, "appropriation" | "pasiva_por_sobreuso">,
+): ModoApropiacion | undefined {
+  if (episode.pasiva_por_sobreuso === true) return MODO_SOBREUSO
+  if (episode.appropriation === "autonomo") return MODO_AUTONOMO
+  const ordinal =
+    episode.appropriation != null ? APPROPRIATION_TO_ORDINAL[episode.appropriation] : undefined
+  return ordinal != null ? MODOS[ordinal] : undefined
+}
+
 function EpisodioRow({ episode }: { episode: StudentEpisode }) {
   const label =
     episode.tarea_codigo && episode.tarea_titulo
       ? `${episode.tarea_codigo} · ${episode.tarea_titulo}`
       : (episode.tarea_titulo ?? episode.tarea_codigo ?? "Tarea (sin titulo)")
   const fecha = episode.closed_at ?? episode.opened_at
-  const ordinal =
-    episode.appropriation != null ? APPROPRIATION_TO_ORDINAL[episode.appropriation] : undefined
-  const modo = ordinal != null ? MODOS[ordinal] : undefined
+  const modo = modoDeEpisodio(episode)
   const paused = episode.estado === "paused"
 
   return (
@@ -691,7 +769,7 @@ function EpisodioRow({ episode }: { episode: StudentEpisode }) {
           {modo.short}
         </span>
       ) : (
-        <span className="shrink-0 text-[11px] text-muted-soft">sin clasificar</span>
+        <span className="shrink-0 text-[11px] text-muted-soft">Sin datos suficientes</span>
       )}
     </div>
   )
@@ -835,12 +913,13 @@ const progresoHelp: ReactNode = (
     </p>
     <ul className="list-disc list-inside space-y-2 ml-4">
       <li>
-        <strong>Trayectoria:</strong> junta tus episodios de tareas parecidas y marca tu modo de
-        apropiacion en cada uno, del primero al ultimo.
+        <strong>Trayectoria:</strong> junta tus intentos en tareas parecidas y marca como trabajaste
+        en cada uno, del primero al ultimo.
       </li>
       <li>
-        <strong>Tres modos:</strong> delegacion (dejas que el tutor resuelva), apropiacion
-        superficial y apropiacion reflexiva (te apropiaste de la solucion pensandola).
+        <strong>Tres formas de trabajar:</strong> el tutor hizo gran parte (dejaste que el tutor
+        resuelva), resolviste con poca reflexion, y pensaste con el tutor (entendiste la solucion
+        porque la pensaste vos).
       </li>
       <li>
         <strong>Señales:</strong> pistas pedagogicas para acompañarte. Solo aparecen si hay datos
@@ -853,8 +932,8 @@ const progresoHelp: ReactNode = (
     <div className="bg-sidebar-bg-edge p-4 rounded-lg mt-2">
       <p className="text-warning font-medium">Sobre la tendencia</p>
       <p className="text-sm mt-1">
-        "En ascenso", "Estable" o "En descenso" son una lectura conservadora de tu recorrido
-        (ADR-018), no una verdad absoluta ni una calificacion.
+        "En ascenso", "Estable" o "En descenso" son una mirada general de tu recorrido, no una
+        verdad absoluta ni una calificacion.
       </p>
     </div>
   </div>

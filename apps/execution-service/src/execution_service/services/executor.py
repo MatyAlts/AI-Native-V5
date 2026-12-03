@@ -30,13 +30,37 @@ from execution_service.services.result_mapper import (
     infrastructure_failure,
     map_case,
 )
-from execution_service.services.runner_client import RunnerClient
+from execution_service.services.runner_client import LenguajeNoDisponibleError, RunnerClient
 from execution_service.services.sandbox_types import SandboxUnavailableError
 
-# Lenguajes que este servicio sabe ejecutar server-side. Python NO esta acá:
-# sigue corriendo en el navegador con Pyodide (ADR-033), que es instantaneo y
-# gratis. Agregar un lenguaje es una imagen y un comando en `docker_runner`.
-LENGUAJES_SOPORTADOS: frozenset[str] = frozenset({"java"})
+# Lenguajes que este servicio sabe ejecutar server-side. Agregar uno es una
+# imagen y un comando en `docker_runner`.
+#
+# Python esta desde HU-015, y SOLO por la correccion con IA: sin el resultado
+# real de cada caso, el motor leia "fallo todo" sobre codigo correcto. El
+# "Probar" del alumno en Python sigue en el navegador con Pyodide (ADR-033),
+# que es instantaneo y gratis: el web-student no llama a este servicio para
+# Python.
+#
+# PSeInt esta desde HU-030 (ADR-064) con el mismo criterio que Python: el
+# alumno ejecuta y prueba en el navegador con el interprete de
+# `packages/pseint`, y el servidor corre el mismo interprete solo para la
+# correccion con IA. Su imagen es opcional (N06): sin `PSEINT_IMAGE` la
+# corrida sale con todos los casos `skipped`.
+LENGUAJES_SOPORTADOS: frozenset[str] = frozenset({"java", "python", "pseint"})
+
+# Lenguajes que el alumno corre en el NAVEGADOR. Dentro de un episodio el
+# servidor no los ejecuta ni emite `tests_ejecutados` (HU-015 C11, HU-030 C08):
+# el evento que vale es el del navegador.
+LENGUAJES_DE_NAVEGADOR: frozenset[str] = frozenset({"python", "pseint"})
+
+# Metodo del `RunnerClient` por lenguaje. Se resuelve con `getattr` recien al
+# correr, para que un doble que solo implementa un lenguaje siga sirviendo.
+_METODO_DEL_RUNNER: dict[str, str] = {
+    "java": "run_java",
+    "python": "run_python",
+    "pseint": "run_pseint",
+}
 
 # Rotulo generico de un caso oculto. El numero es su posicion entre los ocultos,
 # no su id ni su nombre real: el alumno puede contar cuantos hay sin saber que
@@ -63,12 +87,52 @@ async def run_cases(
         )
 
     cases: list[CaseResult] = []
-    runner = RunnerClient()
+    correr = getattr(RunnerClient(), _METODO_DEL_RUNNER[ejercicio.language])
+    # HU-079: el reintento por tiempo agotado se usa UNA vez por corrida, no
+    # una por caso (ver abajo).
+    reintento_disponible = True
 
     try:
-        for tc in ejercicio.test_cases:
+        for i, tc in enumerate(ejercicio.test_cases):
+            if ejercicio.language in LENGUAJES_DE_NAVEGADOR and tc.type != "stdin_stdout":
+                # HU-015, C09. Un `pytest_assert` es codigo de prueba, no una
+                # entrada: mandarlo como stdin no lo ejecuta, y con `expected`
+                # nulo cualquier programa que termine bien lo "aprobaba". No
+                # hay como correrlo de verdad server-side, asi que queda
+                # `skipped` (la correccion lo muestra como no ejecutado) y no
+                # cuenta en `total`. Java no pasa por aca; PSeInt solo tiene
+                # casos de entrada y salida (HU-030).
+                cases.append(_skipped(tc, i, motivo=_MOTIVO_TIPO_NO_EJECUTABLE))
+                continue
             stdin = tc.code if tc.type == "stdin_stdout" else ""
-            crudo = await runner.run_java(source_code, stdin)
+            crudo = await correr(source_code, stdin)
+            if crudo.timed_out and reintento_disponible:
+                # HU-079. Un caso que se pasa del tiempo se corre UNA vez mas y
+                # vale el segundo resultado. Corrida 07 (02/12/2026): en la
+                # correccion con IA de PSeInt el PRIMER caso publico de cada
+                # ejercicio volvia vacio y fallado. El limite de 10 s cuenta el
+                # `docker run` entero, asi que el arranque del contenedor (o la
+                # imagen bajandose) se comia el presupuesto antes de que el
+                # programa del alumno imprimiera nada. Un bucle infinito de
+                # verdad se pasa las dos veces y queda en error igual (N01).
+                # Un solo reintento: el techo de computo por corrida sube a
+                # lo sumo al doble en el peor caso, no queda abierto.
+                #
+                # No toca la cuota: se cobra una unidad por corrida (POST a
+                # /executions, `quotas.check_and_consume`), no por caso. Y no
+                # toca el ADR-060: un fallo del sandbox en el reintento levanta
+                # la misma excepcion que en el primer intento y sale como
+                # `infrastructure_failure` sin casos ni evento CTR.
+                #
+                # UNA vez por corrida, no por caso: la correccion con IA le da
+                # al sandbox 90 s para TODOS los casos (`_POLL_TIMEOUT_S` en
+                # evaluation-service), y corren en serie. Con un reintento por
+                # caso un bucle infinito costaba 20 s por caso y con 5 casos
+                # la correccion moria con SANDBOX_TIMEOUT en vez de calificar.
+                # El arranque en frio pega en el primer caso que se corre, asi
+                # que un reintento alcanza.
+                reintento_disponible = False
+                crudo = await correr(source_code, stdin)
             result = to_sandbox_result(crudo, tc.expected)
             cases.append(
                 map_case(
@@ -81,6 +145,17 @@ async def run_cases(
                     result=result,
                 )
             )
+    except LenguajeNoDisponibleError:
+        # HU-030, N06. Sin imagen de PSeInt en el runner no es un fallo de
+        # infraestructura: la correccion sigue, con todos los casos "sin
+        # ejecutar" (como un lenguaje sin runtime).
+        return RunResult(
+            outcome=RunOutcome.COMPLETED,
+            cases=[
+                _skipped(tc, i, motivo=_MOTIVO_LENGUAJE_NO_DISPONIBLE)
+                for i, tc in enumerate(ejercicio.test_cases)
+            ],
+        )
     except (SandboxUnavailableError, OSError) as exc:
         # Se descarta lo parcial a proposito: media corrida no es un resultado.
         return infrastructure_failure(str(exc))
@@ -141,7 +216,21 @@ async def run_libre(*, source_code: str, language: str, stdin: str = "") -> Corr
             ejecutado=False,
         )
 
-    crudo = await RunnerClient().run_java(source_code, stdin)
+    # Desde HU-015 Python tambien esta en `LENGUAJES_SOPORTADOS` (y PSeInt
+    # desde HU-030): sin este despacho, un Ejecutar de Python le mandaria el
+    # fuente al comando de Java.
+    correr = getattr(RunnerClient(), _METODO_DEL_RUNNER[language])
+    try:
+        crudo = await correr(source_code, stdin)
+    except LenguajeNoDisponibleError:
+        return CorridaLibre(
+            stdout="",
+            stderr=_MOTIVO_LENGUAJE_NO_DISPONIBLE,
+            exit_code=0,
+            timed_out=False,
+            compile_failed=False,
+            ejecutado=False,
+        )
     return CorridaLibre(
         stdout=crudo.stdout,
         stderr=crudo.stderr,
@@ -152,7 +241,35 @@ async def run_libre(*, source_code: str, language: str, stdin: str = "") -> Corr
     )
 
 
-def _skipped(tc: TestCase, index: int) -> CaseResult:
+_MOTIVO_SIN_RUNTIME = "No hay entorno de ejecucion para este lenguaje."
+_MOTIVO_TIPO_NO_EJECUTABLE = "Este tipo de caso no se ejecuta en el servidor."
+_MOTIVO_EPISODIO = (
+    "Este lenguaje se ejecuta en el navegador: dentro de un episodio el servidor no lo corre."
+)
+_MOTIVO_LENGUAJE_NO_DISPONIBLE = (
+    "El servidor no tiene el entorno de este lenguaje instalado: el caso queda sin ejecutar."
+)
+
+
+def sin_ejecutar(ejercicio: Ejercicio) -> RunResult:
+    """Todos los casos `skipped`, sin llamar al runner (HU-015, C11).
+
+    Es la respuesta para un lenguaje de navegador (`LENGUAJES_DE_NAVEGADOR`:
+    Python y PSeInt) dentro de un episodio: el Probar del alumno corre en el
+    navegador y el servidor no ejecuta nada. Es la misma forma que
+    devolvia el servicio antes de HU-015 (Python sin runtime), asi que el
+    cliente ya la entiende como "sin ejecutar" y no como fallo de
+    infraestructura. `total == 0`, y `should_emit` no la deja emitir.
+    """
+    return RunResult(
+        outcome=RunOutcome.COMPLETED,
+        cases=[
+            _skipped(tc, i, motivo=_MOTIVO_EPISODIO) for i, tc in enumerate(ejercicio.test_cases)
+        ],
+    )
+
+
+def _skipped(tc: TestCase, index: int, *, motivo: str = _MOTIVO_SIN_RUNTIME) -> CaseResult:
     return CaseResult(
         id=tc.id,
         name=tc.name,
@@ -161,7 +278,7 @@ def _skipped(tc: TestCase, index: int) -> CaseResult:
         input="",
         expected=None,
         got="",
-        error="No hay entorno de ejecucion para este lenguaje.",
+        error=motivo,
         weight=tc.weight,
     )
 

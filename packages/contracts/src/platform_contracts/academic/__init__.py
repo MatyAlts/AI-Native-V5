@@ -21,6 +21,7 @@ from platform_contracts.academic.ejercicio import (
     TpEjerciciosValidator,
     TpEjercicioUpdate,
     TutorRulesSchema,
+    validar_casos_pseint,
     validar_lenguaje_unico,
     validar_tp_no_vacia,
 )
@@ -58,6 +59,7 @@ __all__ = [
     "TpEjerciciosValidator",
     "TutorRulesSchema",
     "UniversidadCreada",
+    "validar_casos_pseint",
     "validar_lenguaje_unico",
     "validar_tp_no_vacia",
 ]

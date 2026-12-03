@@ -168,7 +168,12 @@ describe("ResumenCorreccionIA", () => {
     expect(screen.getByText("Excepcion propia")).toBeInTheDocument()
   })
 
-  test("lleva los modos de fallo medidos del motor", () => {
+  // HU-075 C12 (ajustes de la demo del 01/12): el recuadro «Qué hace bien y qué
+  // no este motor» describía fallas medidas de Active-IA, un motor que
+  // producción no usa (`CORRECCION_MOTOR=nativa`). Se quitó; queda la
+  // advertencia del chequeo de suma, que vale para cualquier motor (ver «el
+  // guardrail dice lo que NO cubre»).
+  test("no describe las fallas de Active-IA, que no es el motor en uso", () => {
     render(
       <ResumenCorreccionIA
         ejercicios={[{ ejercicioId: "ej-1", orden: 1, titulo: "E1", peso: 1 }]}
@@ -176,8 +181,8 @@ describe("ResumenCorreccionIA", () => {
         onUsarComoBase={() => {}}
       />,
     )
-    expect(screen.getByText(/Cuenta presencia, no vinculo/i)).toBeInTheDocument()
-    expect(screen.getByText(/Elogia lo hardcodeado/i)).toBeInTheDocument()
+    expect(screen.queryByText(/Cuenta presencia, no vinculo/i)).toBeNull()
+    expect(screen.queryByText(/Elogia lo hardcodeado/i)).toBeNull()
   })
 })
 

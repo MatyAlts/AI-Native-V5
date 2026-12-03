@@ -7,32 +7,49 @@
  * fila, no en un modal, porque el docente necesita ver el contexto de la fila
  * mientras decide.
  *
- * Los 47 retenidos de hoy NO son una lista plana: son CUATRO preguntas
- * distintas, agrupadas por `estado_juez` en el orden inconsistente →
- * abstencion_traza_insuficiente → error_parseo → baja_confianza. El cuarto
+ * Los 47 retenidos de hoy NO son una lista plana: son preguntas distintas,
+ * agrupadas por `estado_juez` en el orden inconsistente →
+ * abstencion_traza_insuficiente → error_parseo → baja_confianza, seguidos de
+ * los tres estados que suman los jueces v2/v3 (HU-008):
+ * derivado_evidencia_insuficiente → salida_invalida → proveedor_no_disponible. El cuarto
  * estado (caso 4 de la Tabla 3.11, `regimen_llm.py:243`) no tiene casos en el
  * corpus de hoy porque el corpus todavía se clasificó con la regla booleana
  * vieja — pero el juez trivaluado YA lo puede emitir, así que está nombrado
  * acá desde el día uno y no cuando aparezca el primer caso real.
  *
- * Un QUINTO grupo, genérico, existe solo para lo verdaderamente desconocido:
- * un `estado_juez` que no es ninguno de los cuatro nombrados. Eso no es
+ * Un grupo genérico aparte existe solo para lo verdaderamente desconocido:
+ * un `estado_juez` que no es ninguno de los nombrados en `GROUP_ORDER`. Eso no es
  * información sobre el episodio — es evidencia de que el backend emitió un
  * estado que esta pantalla todavía no conoce (backend y frontend
  * desincronizados), y el copy lo dice así en vez de tratarlo como un motivo
- * más. Sirve de canario: si se agrega un sexto estado al `Literal` de
- * `regimen_llm.py` y nadie actualiza esta vista, el docente lo ve acá en vez
+ * más. Sirve de canario: si se agrega un estado al `Literal` de
+ * `regimen_llm.py`/`juez_v2.py` y nadie actualiza esta vista, el docente lo ve acá en vez
  * de que el episodio se pierda silenciosamente.
  *
  * `ReviewQueueItemOut` no trae cantidad de eventos ni transcripción — esos
  * viven en `ctr_store` (otra base) y el classifier-service no hace joins
  * cross-base. Por eso cada fila linkea a la vista de episodio existente
  * (`/episode-n-level`) en vez de traer ese detalle acá.
+ *
+ * HU-068 (A4): cada fila dice quién, qué y cuándo. El alumno, el ejercicio y la
+ * tarea salen de analytics (`/cohort/{id}/episodes/resumen`, una llamada por
+ * comisión) y el nombre de los perfiles de la comisión; la fecha, de
+ * `classified_at`. El motivo se muestra sin el código técnico del juez
+ * (`juez_…:`). El UUID queda como dato secundario.
  */
 import { Badge, PageContainer, StateMessage } from "@platform/ui"
 import { Link } from "@tanstack/react-router"
 import { useCallback, useEffect, useState } from "react"
-import { type ReviewQueueItem, type TokenGetter, getReviewQueue, submitReview } from "../lib/api"
+import {
+  type EpisodeResumen,
+  type ReviewQueueItem,
+  type TokenGetter,
+  getEpisodesResumen,
+  getReviewQueue,
+  listStudentProfiles,
+  submitReview,
+} from "../lib/api"
+import { studentShortLabel } from "../utils/docenteLabels"
 import { helpContent } from "../utils/helpContent"
 
 interface Props {
@@ -47,7 +64,8 @@ interface GroupConfig {
   badge: "warning" | "danger" | "info" | "default"
   /**
    * `false` = el episodio NO tiene veredicto que juzgar, asi que no se ofrece
-   * decidir. Hoy solo el grupo "el juez no llego a correr": ahi el fallo es de
+   * decidir. Hoy el grupo "el juez no llego a correr" y el de
+   * `proveedor_no_disponible`: ahi el fallo es de
    * infraestructura y lo que corresponde es reclasificar, no que un docente
    * invente una etiqueta. La pantalla avisa que la decision REEMPLAZA la
    * etiqueta oficial y que esa es la que se cita en la tesis — ofrecer el boton
@@ -98,9 +116,36 @@ const GROUP_ORDER: GroupConfig[] = [
     descripcion: "El umbral de 0,70 actuó sobre este episodio.",
     badge: "info",
   },
+  // Estados de los jueces v2/v3 (HU-008; `juez_v2.py::_verificar_evidencia`).
+  // Los dos primeros son veredictos que el verificador de evidencia NO aceptó:
+  // hubo lectura del modelo, pero no se pudo respaldar con lo que escribió el
+  // alumno, así que el docente decide. El tercero no es un veredicto: el
+  // ai-gateway respondió con el proveedor mock y no hubo LLM real detrás.
+  {
+    estado: "derivado_evidencia_insuficiente",
+    titulo: "El juez no respaldo su lectura con evidencia",
+    descripcion:
+      "El juez marco una dimension sin citar lo que escribio el alumno, asi que su lectura no se toma. Mira el episodio y decidi la etiqueta.",
+    badge: "warning",
+  },
+  {
+    estado: "salida_invalida",
+    titulo: "El juez cito algo que no esta en la traza",
+    descripcion:
+      "El juez respondio, pero cito texto que el alumno no escribio o un mensaje que no existe. No hay veredicto que se pueda comprobar: mira el episodio y decidi la etiqueta.",
+    badge: "danger",
+  },
+  {
+    estado: "proveedor_no_disponible",
+    titulo: "No habia un modelo de IA real conectado",
+    descripcion:
+      "El clasificador corrio sin un modelo de IA real detras, asi que no hay veredicto que revisar. No es una decision pedagogica: es configuracion del servicio. Estos episodios hay que volver a clasificarlos con el servicio activo; no hace falta que decidas nada.",
+    badge: "danger",
+    decidible: false,
+  },
 ]
 
-// Grupo defensivo (quinto): NO es un motivo del episodio, es información
+// Grupo defensivo: NO es un motivo del episodio, es información
 // sobre una desincronización entre backend y frontend — el clasificador
 // emitió un `estado_juez` que esta pantalla no tiene nombrado en
 // `GROUP_ORDER`. El copy tiene que decir eso, no inventar una pregunta al
@@ -154,6 +199,80 @@ function groupItems(items: ReviewQueueItem[]): { config: GroupConfig; items: Rev
   return grupos.filter((g) => g.items.length > 0)
 }
 
+// HU-068 (A4): el motivo sin el codigo tecnico del juez. Los motivos vienen
+// como `juez_<version>_<estado>: <detalle>`. Los codigos cuyo detalle es un
+// error tecnico (excepcion, JSON) se cambian por una frase; el resto muestra
+// el detalle, que ya esta en castellano.
+const MOTIVO_POR_CODIGO: Record<string, string> = {
+  error_gateway: "No se pudo consultar al modelo de IA: el servicio respondio con un error.",
+  error_parseo: "El modelo respondio algo que no se pudo leer como una lectura del episodio.",
+  proveedor_no_disponible: "No habia un modelo de IA real conectado cuando se clasifico.",
+}
+
+function motivoLegible(motivo: string | null): string {
+  if (!motivo) return "Sin motivo registrado."
+  const m = /^juez_[a-z0-9_]*?(error_gateway|error_parseo|proveedor_no_disponible)?:\s*(.*)$/s.exec(
+    motivo,
+  )
+  if (m) {
+    const codigo = m[1]
+    if (codigo && MOTIVO_POR_CODIGO[codigo]) return MOTIVO_POR_CODIGO[codigo]
+    const detalle = (m[2] ?? "").trim()
+    return detalle || "El juez no dejo una descripcion del motivo."
+  }
+  if (/^juez_[a-z0-9_]+$/.test(motivo)) return "El juez no dejo una descripcion del motivo."
+  return motivo
+}
+
+// dd/mm hh:mm en hora de Argentina (la de la comision).
+function fechaCorta(iso: string | null | undefined): string | null {
+  if (!iso) return null
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return null
+  return d.toLocaleString("es-AR", {
+    day: "2-digit",
+    month: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+    timeZone: "America/Argentina/Buenos_Aires",
+  })
+}
+
+interface ContextoFila {
+  resumen: Map<string, EpisodeResumen>
+  nombres: Map<string, string>
+}
+
+// Una llamada de resumen y una de perfiles por comision de la cola. Si alguna
+// falla, la fila cae al dato que haya (el UUID sigue visible).
+async function cargarContexto(
+  items: ReviewQueueItem[],
+  getToken: TokenGetter,
+): Promise<ContextoFila> {
+  const porComision = new Map<string, string[]>()
+  for (const i of items) {
+    const ids = porComision.get(i.comision_id) ?? []
+    ids.push(i.episode_id)
+    porComision.set(i.comision_id, ids)
+  }
+  const resumen = new Map<string, EpisodeResumen>()
+  const nombres = new Map<string, string>()
+  await Promise.all(
+    [...porComision.entries()].map(async ([comision, ids]) => {
+      const [filas, perfiles] = await Promise.all([
+        getEpisodesResumen(comision, ids, getToken).catch(() => []),
+        listStudentProfiles(comision, getToken).catch(() => []),
+      ])
+      for (const f of Array.isArray(filas) ? filas : []) resumen.set(f.episode_id, f)
+      for (const p of Array.isArray(perfiles) ? perfiles : []) {
+        if (p.full_name) nombres.set(p.student_pseudonym, p.full_name)
+      }
+    }),
+  )
+  return { resumen, nombres }
+}
+
 // Errores de dominio de `submitReview`: `throwIfNotOk` (lib/api.ts) adjunta
 // `status` y `detail` al Error. 400 → `detail` es un string (mensaje del
 // dominio, ya legible). 409 → `detail` es `{message, retryable}`; el mensaje
@@ -179,6 +298,11 @@ export function RevisionColaView({ comisionId, getToken }: Props) {
   const [error, setError] = useState<string | null>(null)
   const [expandedId, setExpandedId] = useState<string | null>(null)
 
+  const [contexto, setContexto] = useState<ContextoFila>({
+    resumen: new Map(),
+    nombres: new Map(),
+  })
+
   const fetchQueue = useCallback(() => getReviewQueue(comisionId, getToken), [comisionId, getToken])
 
   useEffect(() => {
@@ -187,7 +311,11 @@ export function RevisionColaView({ comisionId, getToken }: Props) {
     setError(null)
     fetchQueue()
       .then((res) => {
-        if (!cancelled) setItems(res.items)
+        if (cancelled) return
+        setItems(res.items)
+        cargarContexto(res.items, getToken).then((ctx) => {
+          if (!cancelled) setContexto(ctx)
+        })
       })
       .catch((e) => {
         if (!cancelled) setError(String(e))
@@ -198,7 +326,7 @@ export function RevisionColaView({ comisionId, getToken }: Props) {
     return () => {
       cancelled = true
     }
-  }, [fetchQueue])
+  }, [fetchQueue, getToken])
 
   const handleReviewed = (episodeId: string) => {
     setItems((prev) => prev?.filter((i) => i.episode_id !== episodeId) ?? prev)
@@ -210,7 +338,7 @@ export function RevisionColaView({ comisionId, getToken }: Props) {
   return (
     <PageContainer
       title="Cola de revisión"
-      description="Episodios que el clasificador no pudo resolver solo. Cada grupo te pide una decisión distinta."
+      description="Episodios que el clasificador no pudo resolver solo. En cada uno decidís qué etiqueta de apropiación le corresponde, después de mirar su traza; esa decisión pasa a ser la del episodio."
       eyebrow="Inicio · Cola de revisión"
       helpContent={helpContent.revisionCola}
     >
@@ -249,6 +377,8 @@ export function RevisionColaView({ comisionId, getToken }: Props) {
                     onReviewed={() => handleReviewed(item.episode_id)}
                     getToken={getToken}
                     decidible={config.decidible !== false}
+                    resumen={contexto.resumen.get(item.episode_id)}
+                    nombres={contexto.nombres}
                   />
                 ))}
               </ul>
@@ -267,13 +397,25 @@ interface ReviewRowProps {
   onReviewed: () => void
   getToken: TokenGetter
   decidible: boolean
+  resumen: EpisodeResumen | undefined
+  nombres: Map<string, string>
 }
 
-function ReviewRow({ item, expanded, onToggle, onReviewed, getToken, decidible }: ReviewRowProps) {
+function ReviewRow({
+  item,
+  expanded,
+  onToggle,
+  onReviewed,
+  getToken,
+  decidible,
+  resumen,
+  nombres,
+}: ReviewRowProps) {
   const [verdict, setVerdict] = useState("")
   const [reason, setReason] = useState("")
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
+  const fecha = fechaCorta(item.classified_at ?? resumen?.opened_at)
 
   const handleSubmit = async () => {
     setSubmitting(true)
@@ -292,9 +434,19 @@ function ReviewRow({ item, expanded, onToggle, onReviewed, getToken, decidible }
     <li data-testid={`review-row-${item.episode_id}`} className="p-3">
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div className="min-w-0">
-          <div className="font-mono text-xs text-ink break-all">{item.episode_id}</div>
-          <div className="text-xs text-muted mt-0.5">
-            {item.needs_review_reason ?? "sin motivo registrado"}
+          <div className="flex flex-wrap items-baseline gap-x-2 text-sm text-ink">
+            <span className="font-semibold">
+              {resumen ? studentShortLabel(resumen.student_pseudonym, nombres) : "Alumno"}
+            </span>
+            {resumen?.ejercicio_titulo && <span>· {resumen.ejercicio_titulo}</span>}
+            {resumen?.tarea_titulo && (
+              <span className="text-xs text-muted">({resumen.tarea_titulo})</span>
+            )}
+            {fecha && <span className="text-xs text-muted tabular-nums">· {fecha}</span>}
+          </div>
+          <div className="text-xs text-muted mt-0.5">{motivoLegible(item.needs_review_reason)}</div>
+          <div className="font-mono text-[11px] text-muted-soft break-all mt-0.5">
+            {item.episode_id}
           </div>
         </div>
         <div className="flex items-center gap-2 shrink-0">

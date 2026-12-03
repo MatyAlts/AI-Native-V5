@@ -15,6 +15,7 @@ Era stub F0 hasta el epic `tp-entregas-correccion` (commit 5efcce8) — ahora ti
 - Exponer 8 endpoints REST sobre el flujo de Entrega/Calificación:
   - `POST /api/v1/entregas` — crear entrega en `draft` (idempotente por `(tenant_id, tarea_practica_id, student_pseudonym)`).
   - `GET /api/v1/entregas` (con filtros) — listar entregas del tenant.
+  - `GET /api/v1/entregas/conteos` — totales por estado con el mismo alcance que el listado.
   - `GET /api/v1/entregas/{id}` — detalle.
   - `POST /api/v1/entregas/{id}/submit` — `draft → submitted` + audit log `tp_entregada`.
   - `PATCH /api/v1/entregas/{id}/ejercicio/{n}` — marcar ejercicio individual completado.
@@ -44,6 +45,7 @@ Todos los endpoints exigen `X-Tenant-Id` + `X-User-Id` + `X-User-Roles` inyectad
 |---|---|---|---|
 | `POST` | `/api/v1/entregas` | Crear entrega en `draft` (idempotente). 200 si ya existe, 201 si nueva. | `entrega:create` (estudiante) |
 | `GET` | `/api/v1/entregas?tarea_practica_id=&comision_id=&estado=` | Listar con filtros. | `entrega:read` |
+| `GET` | `/api/v1/entregas/conteos?comision_id=&tarea_practica_id=` | Totales `{draft, submitted, graded, returned, reentregas}`. Cada uno es igual al total del listado con `estado=<X>` y los mismos filtros: comparten `_condiciones_de_listado`, y `tests/integration/test_conteos_db.py` falla si divergen. Una comisión ajena da todo en 0, no 403. Declarada antes de `/{id}`. | `entrega:read` |
 | `GET` | `/api/v1/entregas/{id}` | Detalle. | `entrega:read` |
 | `POST` | `/api/v1/entregas/{id}/submit` | `draft → submitted`. Emite `tp_entregada` a structlog. | `entrega:update` (estudiante) |
 | `PATCH` | `/api/v1/entregas/{id}/ejercicio/{n}` | Marcar ejercicio individual completado en `ejercicio_estados`. | `entrega:update` |
@@ -51,6 +53,15 @@ Todos los endpoints exigen `X-Tenant-Id` + `X-User-Id` + `X-User-Roles` inyectad
 | `GET` | `/api/v1/entregas/{id}/calificacion` | Leer la `Calificacion`. | `calificacion:read` |
 | `POST` | `/api/v1/entregas/{id}/return` | `graded → returned`. | `entrega:update` (docente+) |
 | `GET` | `/health`, `/health/ready` | Health real con `check_postgres` (epic `real-health-checks`, 2026-05-04). | Ninguna |
+
+Ejemplo de `/conteos` en local, directo al servicio (verificado el 2026-12-01; por el gateway es la misma ruta en `:8000`):
+
+```bash
+curl -s "http://127.0.0.1:8004/api/v1/entregas/conteos?comision_id=<uuid>" \
+  -H "X-Tenant-Id: <tenant>" -H "X-User-Id: <uuid>" \
+  -H "X-User-Email: d@utn.edu.ar" -H "X-User-Roles: docente_admin"
+# {"draft":5,"submitted":0,"graded":1,"returned":2,"reentregas":0}
+```
 
 **Estado FSM** (`Entrega.estado`): `draft → submitted → graded → returned → (re-submit → submitted)`. Re-submisión es válida — el docente puede marcar `returned` para que el estudiante itere.
 

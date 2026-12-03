@@ -18,7 +18,7 @@ import { STUDENT_PSEUDONYM_DEV } from "../lib/dev-user"
 import { InstrumentosPage } from "../pages/InstrumentosPage"
 
 const searchSchema = z.object({
-  comisionId: z.string().uuid().optional(),
+  comisionId: z.guid().optional(),
 })
 
 export const Route = createFileRoute("/instrumentos")({

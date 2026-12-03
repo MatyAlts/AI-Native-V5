@@ -3,7 +3,7 @@
  */
 import { z } from "zod"
 
-const Uuid = z.string().uuid()
+const Uuid = z.guid()
 
 const AcademicBase = z.object({
   event_uuid: Uuid,
