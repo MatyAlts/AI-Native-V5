@@ -1,0 +1,18 @@
+# Manifest del prompt devolucion v1.0.0 (primera version, HU-088).
+# El governance-service verifica fail-loud que sha256(system.md) == este hash.
+# Si el archivo se modifica sin re-firmar este manifest, el servicio falla al
+# cargar.
+#
+# Es un BORRADOR para el docente: la devolucion propuesta no se guarda ni
+# califica nada. El docente la edita y recien ahi la manda con "Calificar".
+version: v1.0.0
+parent_version: null
+bump_kind: initial
+files:
+  system.md: e982f78af8e085c45d09ddd4fb606a91a3d328d6f09ddfd245a1526d8c3c757d
+notas:
+  - Le escribe al ALUMNO, de vos, en castellano rioplatense, 3 a 6 oraciones.
+  - Solo a partir de las correcciones por criterio ya terminadas. No inventa.
+  - Sin puntajes, sin mencionar a la IA, sin dar la solucion, sin em dashes.
+  - Salida - solo el texto, sin JSON ni markdown.
+  - No cambia la correccion - correccion/v1.0.0 y nota_desde_criterios quedan iguales.
