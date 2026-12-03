@@ -170,8 +170,10 @@ async def test_c02_devuelve_el_texto_con_procedencia() -> None:
 def test_c03_el_endpoint_existe() -> None:
     from evaluation_service.main import app
 
-    rutas = {(getattr(r, "path", ""), m) for r in app.routes for m in getattr(r, "methods", set())}
-    assert ("/api/v1/entregas/{entrega_id}/devolucion-propuesta", "POST") in rutas
+    # `app.routes` no sirve: con FastAPI 0.139 cada include_router queda
+    # envuelto y no lista sus rutas (misma trampa que HU-033 y HU-068).
+    rutas = app.openapi()["paths"]
+    assert "post" in rutas.get("/api/v1/entregas/{entrega_id}/devolucion-propuesta", {})
 
 
 def test_c04_prompt_versionado_y_firmado() -> None:
