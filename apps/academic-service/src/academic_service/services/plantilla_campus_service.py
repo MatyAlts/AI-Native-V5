@@ -10,7 +10,7 @@ Contenido (`PlantillaCampus.contenido`, version `campus_v1`)::
       "bienvenida_html": "<h1>...</h1>" | None,
       "unidades": [
         {"nombre", "descripcion", "orden", "introduccion_html",
-         "tps": [ficha, ...]},
+         "declaraciones" (HU-085, opcional), "tps": [ficha, ...]},
         ...
       ],
     }
@@ -95,6 +95,8 @@ def armar_contenido(
                 "descripcion": u.descripcion,
                 "orden": u.orden,
                 "introduccion_html": u.introduccion_html,
+                # HU-085: contenido del docente; las de los alumnos no viajan.
+                "declaraciones": getattr(u, "declaraciones", None),
                 "tps": fichas,
             }
         )
@@ -364,6 +366,7 @@ class PlantillaCampusService:
                 descripcion=u.get("descripcion"),
                 orden=siguiente_orden + i,
                 introduccion_html=u.get("introduccion_html"),
+                declaraciones=u.get("declaraciones") or None,
                 fecha_apertura=None,
                 created_by=user.id,
             )

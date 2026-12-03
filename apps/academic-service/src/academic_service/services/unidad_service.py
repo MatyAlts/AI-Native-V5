@@ -109,6 +109,7 @@ class UnidadService:
             orden=data.orden,
             introduccion_html=data.introduccion_html,
             fecha_apertura=data.fecha_apertura,
+            declaraciones=data.declaraciones or None,
             created_by=user.id,
         )
         self.session.add(unidad)

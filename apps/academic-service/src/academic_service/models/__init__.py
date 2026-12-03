@@ -19,6 +19,7 @@ from academic_service.models.instrumentos import (
 )
 from academic_service.models.operacional import (
     Comision,
+    DeclaracionUnidad,
     Ejercicio,
     Inscripcion,
     Periodo,
@@ -38,6 +39,7 @@ __all__ = [
     "Carrera",
     "CasbinRule",
     "Comision",
+    "DeclaracionUnidad",
     "Ejercicio",
     "Facultad",
     "Inscripcion",

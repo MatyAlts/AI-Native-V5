@@ -201,6 +201,10 @@ class Unidad(Base, TenantMixin, TimestampMixin):
     # abierta. `descripcion` es el resumen de la tarjeta.
     introduccion_html: Mapped[str | None] = mapped_column(Text, nullable=True)
     fecha_apertura: Mapped[date | None] = mapped_column(Date, nullable=True)
+    # HU-085: "¿Estás listo para el TP?". Lista de textos que el alumno
+    # declara saber; marcarlas todas habilita los TP de la unidad. Null o
+    # vacia = sin declaracion (como antes).
+    declaraciones: Mapped[list[str] | None] = mapped_column(JSONB, nullable=True)
     updated_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True, onupdate=datetime.utcnow
     )
@@ -216,6 +220,38 @@ class Unidad(Base, TenantMixin, TimestampMixin):
         # para que el ORM la conozca, sin el parámetro DEFERRABLE.
         # La constraint real en la DB SÍ es deferrable (ver migración).
         UniqueConstraint("tenant_id", "comision_id", "orden", name="uq_unidad_orden"),
+    )
+
+
+class DeclaracionUnidad(Base, TenantMixin):
+    """Declaracion de un alumno sobre una unidad: "¿Estás listo para el TP?" (HU-085).
+
+    Una por (unidad, alumno). Se crea solo si marco TODAS las declaraciones
+    de la unidad (`declaracion_service.declaracion_completa`); `declaraciones`
+    guarda los textos que marco tal como estaban ese dia, por si el docente
+    despues los cambia. No se borra ni se edita: declarar dos veces es no-op.
+    """
+
+    __tablename__ = "declaraciones_unidad"
+    __table_args__ = (
+        UniqueConstraint("unidad_id", "student_pseudonym", name="uq_declaracion_unidad_alumno"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        PgUUID(as_uuid=True),
+        primary_key=True,
+        server_default=sa.text("gen_random_uuid()"),
+    )
+    unidad_id: Mapped[uuid.UUID] = mapped_column(
+        PgUUID(as_uuid=True),
+        ForeignKey("unidades.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    student_pseudonym: Mapped[uuid.UUID] = mapped_column(PgUUID(as_uuid=True), nullable=False)
+    declaraciones: Mapped[list[str]] = mapped_column(JSONB, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
     )
 
 

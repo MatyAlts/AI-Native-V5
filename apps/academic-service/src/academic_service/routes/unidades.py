@@ -8,6 +8,11 @@ Agrupa 6 endpoints para gestión de Unidades por comisión:
   DELETE /api/v1/unidades/{id}         — soft-delete
   POST   /api/v1/unidades/reorder      — bulk reorder
 
+HU-085, declaracion "¿Estás listo para el TP?":
+  GET    /api/v1/unidades/{id}/declaracion   — la de quien llama
+  POST   /api/v1/unidades/{id}/declaracion   — declarar (todas o 422)
+  GET    /api/v1/unidades/{id}/declaraciones — quienes declararon (solo staff)
+
 El endpoint de reorder DEBE registrarse ANTES del de `/{id}` para que
 FastAPI no confunda `/reorder` con un UUID como path param.
 """
@@ -18,18 +23,23 @@ from datetime import date, datetime, timedelta, timezone
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from academic_service.auth import User, get_db, require_permission
 from academic_service.schemas import ListMeta, ListResponse
 from academic_service.schemas.unidad import (
+    DeclaracionesStaffOut,
+    DeclaracionEstadoOut,
+    DeclaracionIn,
+    DeclaracionStaffItem,
     UnidadCreate,
     UnidadOut,
     UnidadReorderRequest,
     UnidadUpdate,
 )
 from academic_service.services.comision_service import assert_comision_access
+from academic_service.services.declaracion_service import DeclaracionService
 from academic_service.services.unidad_service import UnidadService, unidad_para_lector
 
 router = APIRouter(prefix="/api/v1/unidades", tags=["unidades"])
@@ -155,3 +165,62 @@ async def delete_unidad(
     """
     svc = UnidadService(db)
     await svc.soft_delete(unidad_id, user)
+
+
+# ── HU-085: declaracion "¿Estás listo para el TP?" ─────────────────────
+# Acceso como el detalle de la unidad: `unidad:read` (lo tiene el alumno) +
+# `assert_comision_access` (docente asignado o alumno inscripto). El alumno
+# declara por si mismo: `student_pseudonym` sale del usuario autenticado,
+# nunca del body.
+
+
+@router.get("/{unidad_id}/declaracion", response_model=DeclaracionEstadoOut)
+async def get_declaracion(
+    unidad_id: UUID,
+    user: User = Depends(require_permission("unidad", "read")),
+    db: AsyncSession = Depends(get_db),
+) -> DeclaracionEstadoOut:
+    """Si quien llama ya declaro en esta unidad, y cuando."""
+    unidad = await UnidadService(db).get_by_id(unidad_id)
+    await assert_comision_access(db, user, unidad.comision_id)
+    fila = await DeclaracionService(db).de_alumno(unidad_id, user.id)
+    if fila is None:
+        return DeclaracionEstadoOut(declarada=False, declarada_at=None)
+    return DeclaracionEstadoOut(declarada=True, declarada_at=fila.created_at)
+
+
+@router.post("/{unidad_id}/declaracion", response_model=DeclaracionEstadoOut)
+async def post_declaracion(
+    unidad_id: UUID,
+    data: DeclaracionIn,
+    user: User = Depends(require_permission("unidad", "read")),
+    db: AsyncSession = Depends(get_db),
+) -> DeclaracionEstadoOut:
+    """Declara que sabe todo lo de la unidad. 422 si falta alguna; idempotente."""
+    unidad = await UnidadService(db).get_by_id(unidad_id)
+    await assert_comision_access(db, user, unidad.comision_id)
+    fila = await DeclaracionService(db).declarar(unidad, user.id, data.marcadas)
+    return DeclaracionEstadoOut(declarada=True, declarada_at=fila.created_at)
+
+
+@router.get("/{unidad_id}/declaraciones", response_model=DeclaracionesStaffOut)
+async def list_declaraciones(
+    unidad_id: UUID,
+    user: User = Depends(require_permission("unidad", "read")),
+    db: AsyncSession = Depends(get_db),
+) -> DeclaracionesStaffOut:
+    """Quienes declararon en la unidad y cuando. Solo staff de la comision (403 al alumno)."""
+    unidad = await UnidadService(db).get_by_id(unidad_id)
+    es_staff = await assert_comision_access(db, user, unidad.comision_id)
+    if not es_staff:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Solo el docente de la comision ve quienes declararon.",
+        )
+    filas = await DeclaracionService(db).de_unidad(unidad_id)
+    return DeclaracionesStaffOut(
+        data=[
+            DeclaracionStaffItem(student_pseudonym=f.student_pseudonym, declarada_at=f.created_at)
+            for f in filas
+        ]
+    )
