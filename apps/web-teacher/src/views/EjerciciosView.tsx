@@ -424,14 +424,9 @@ export function EjerciciosView({ comisionId, getToken }: Props) {
           </select>
         </div>
         <div className="flex items-center gap-2" data-tour="ejercicios:acciones">
-          <button
-            type="button"
-            onClick={() => setModal({ kind: "ai-wizard" })}
-            className="flex items-center gap-1.5 bg-accent-brand text-white rounded px-3 py-1.5 text-sm hover:opacity-90"
-          >
-            <Sparkles className="w-4 h-4" />
-            Crear con IA
-          </button>
+          {/* HU-087: el boton del generador con IA se escondio a pedido docente (03/12/2026).
+              El modal "ai-wizard", EjercicioAIWizard y generateEjercicioWithAI quedan para
+              volver a mostrarlo. */}
           <button
             type="button"
             onClick={() => setModal({ kind: "create" })}
