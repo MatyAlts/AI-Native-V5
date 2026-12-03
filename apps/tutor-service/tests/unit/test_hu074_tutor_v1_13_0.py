@@ -174,7 +174,8 @@ def test_n01_sin_reglas_de_pseint() -> None:
 
 
 def test_c04_guia_sube_a_1_6_0_con_las_reglas_movidas() -> None:
-    assert guia.CONTEXTO_PSEINT_VERSION == "1.6.0"
+    # HU-086 (03/12) sube la guía a 1.7.0 por Cadena; las reglas de 1.6.0 siguen.
+    assert tuple(int(n) for n in guia.CONTEXTO_PSEINT_VERSION.split(".")) >= (1, 6, 0)
     falta = _falta(
         guia.contexto_pseint("pseint"),
         [

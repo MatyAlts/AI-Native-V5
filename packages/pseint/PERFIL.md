@@ -26,13 +26,13 @@ vale igual para los dos):
 
 - **`Definir` es obligatorio** (`forzarDefinir`, `force_define_vars` del
   oficial). Cada variable se declara con `Definir x Como Entero` (o `Real`,
-  `Caracter`, `Logico`) antes de usarla. Usar una variable sin definir es un
+  `Cadena`, `Logico`) antes de usarla. Usar una variable sin definir es un
   **error de ejecución** en la línea donde se usa, como el oficial: al
   leerla (ERROR 210), al asignarle (211), en un `Leer` (208, antes de pedir el
   dato) o como contador de un `Para`. Lo que se escribió antes queda en la
   salida, y una rama que no se ejecuta no da error. El mensaje nombra la
   variable y cómo declararla: «La variable cantidad se usa sin definir. Antes
-  declarala con Definir cantidad Como Entero (o Real, Caracter, Logico).».
+  declarala con Definir cantidad Como Entero (o Real, Cadena, Logico).».
   `Dimension` no define: un arreglo también lleva su `Definir v Como Entero`.
   Los **parámetros** de una función no se definen (el oficial da error si se
   los define); la variable de retorno y las locales, sí.
@@ -73,7 +73,9 @@ no es salida del algoritmo y no se compara.
   plataforma es obligatorio, ver arriba). Una variable definida empieza en
   `0`, `""` o `Falso` según su tipo. Con el perfil oficial, una sin definir
   toma el tipo del primer valor que recibe, y después no puede cambiarlo. Tipos: `Entero` (32 bits),
-  `Real` (`Numero`, `Numerico`), `Caracter` (`Texto`, `Cadena`), `Logico`.
+  `Real` (`Numero`, `Numerico`), `Cadena` (`Caracter`, `Texto`), `Logico`.
+  Para texto la cátedra enseña `Cadena`: los mensajes y el diagrama de flujo
+  dicen `Cadena`, aunque el programa haya escrito `Caracter` (es lo mismo).
   A un `Entero` no se le puede asignar un valor con decimales.
 - **Nombres**: una variable no puede llamarse como el algoritmo ni como una
   función, ni como una palabra reservada. `y`, `o`, `no` y `mod` son

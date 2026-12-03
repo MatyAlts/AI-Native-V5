@@ -108,7 +108,8 @@ async function pasoAPaso(fuente: string, datos: string[] = [], perfil?: PerfilPs
 function mensajeSinDefinir(nombre: string, mensaje: string) {
   expect(mensaje).toContain(`La variable ${nombre} se usa sin definir`)
   expect(mensaje).toContain(`Definir ${nombre} Como Entero`)
-  for (const tipo of ["Real", "Caracter", "Logico"]) expect(mensaje).toContain(tipo)
+  // HU-086 (03/12/2026): el aviso sugiere Cadena para texto (Caracter sigue andando).
+  for (const tipo of ["Real", "Cadena", "Logico"]) expect(mensaje).toContain(tipo)
 }
 
 describe("perfiles exportados", () => {

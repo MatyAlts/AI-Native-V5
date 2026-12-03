@@ -587,7 +587,7 @@ class Parser {
     if (!this.es("COMO") && !this.es("ES")) {
       throw new ErrorSintaxis(
         linea,
-        "Falta Como y el tipo de dato (Entero, Real, Caracter o Logico).",
+        "Falta Como y el tipo de dato (Entero, Real, Cadena o Logico).",
       )
     }
     this.avanzar()
@@ -596,7 +596,7 @@ class Parser {
     if (!tipo) {
       throw new ErrorSintaxis(
         linea,
-        "Falta el tipo de dato o no es válido: usá Entero, Real, Caracter o Logico.",
+        "Falta el tipo de dato o no es válido: usá Entero, Real, Cadena o Logico.",
       )
     }
     this.avanzar()

@@ -142,8 +142,8 @@ export const PSEINT_SNIPPETS: readonly PseintSnippetSpec[] = [
   {
     label: "Definir",
     detail: "Definir variable Como Tipo",
-    documentation: "Declara una variable con su tipo (Entero, Real, Caracter o Logico).",
-    insertText: "Definir ${1:variable} Como ${2|Entero,Real,Caracter,Logico|}$0",
+    documentation: "Declara una variable con su tipo (Entero, Real, Cadena o Logico).",
+    insertText: "Definir ${1:variable} Como ${2|Entero,Real,Cadena,Logico|}$0",
   },
 ]
 

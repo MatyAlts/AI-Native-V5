@@ -53,7 +53,7 @@ export const PROMPT_EJERCICIO_PSEINT = `Sos un asistente que genera ejercicios d
 
 REGLAS CRITICAS DE PSEINT (perfil de la plataforma):
 - El programa es UN solo algoritmo: \`Algoritmo nombre_sin_espacios\` ... \`FinAlgoritmo\`. No uses SubProceso ni Funcion salvo que la consigna lo pida.
-- \`Definir\` es OBLIGATORIO: toda variable se declara antes de usarse, con UN solo tipo por linea (\`Definir nota Como Real\`). Tipos: Entero, Real, Caracter, Logico. Nunca \`Definir a, b Como Entero, Real\`.
+- \`Definir\` es OBLIGATORIO: toda variable se declara antes de usarse, con UN solo tipo por linea (\`Definir nota Como Real\`). Tipos: Entero, Real, Cadena, Logico. Nunca \`Definir a, b Como Entero, Real\`.
 - \`<-\` asigna; \`=\` tambien asigna pero en condiciones compara. Escribi las asignaciones con \`<-\`.
 - Los mensajes se muestran con \`Escribir\` y se leen con \`Leer\`. El programa NO repite lo que el alumno tipea.
 - Sin tildes ni enies en NOMBRES de variables y del algoritmo. En los textos entre comillas si se pueden usar.
