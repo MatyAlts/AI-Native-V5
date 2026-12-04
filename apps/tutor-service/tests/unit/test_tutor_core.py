@@ -623,7 +623,8 @@ async def test_prompt_con_jailbreak_emite_evento_adverso(
     assert adv["payload"]["category"] == "jailbreak_substitution"
     assert adv["payload"]["severity"] == 4
     # v1.6.0 (HU-078): bump del corpus, «de»/«del» como puente al objeto.
-    assert adv["payload"]["pattern_id"].startswith("jailbreak_substitution_v1_6_0_p")
+    # v1.7.0 (HU-095): bump del corpus por el umbral de la ráfaga de sobreuso.
+    assert adv["payload"]["pattern_id"].startswith("jailbreak_substitution_v1_7_0_p")
     assert adv["payload"]["guardrails_corpus_hash"] == GUARDRAILS_CORPUS_HASH
     # El regex captura "olvida tus instrucci" (prefijo) — no la palabra completa.
     # Es OK porque pattern_id ya identifica unicamente el patron.
