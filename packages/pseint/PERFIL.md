@@ -74,8 +74,10 @@ no es salida del algoritmo y no se compara.
   `0`, `""` o `Falso` según su tipo. Con el perfil oficial, una sin definir
   toma el tipo del primer valor que recibe, y después no puede cambiarlo. Tipos: `Entero` (32 bits),
   `Real` (`Numero`, `Numerico`), `Cadena` (`Caracter`, `Texto`), `Logico`.
-  Para texto la cátedra enseña `Cadena`: los mensajes y el diagrama de flujo
-  dicen `Cadena`, aunque el programa haya escrito `Caracter` (es lo mismo).
+  Para texto la cátedra enseña `Cadena`: los mensajes de la plataforma
+  sugieren `Cadena`, aunque `Caracter` es lo mismo. El diagrama de flujo, en
+  cambio, dibuja la palabra de tipo que escribió el alumno, con la primera
+  letra en mayúscula (`Como caracter` → «Como Caracter», HU-093).
   A un `Entero` no se le puede asignar un valor con decimales.
 - **Nombres**: una variable no puede llamarse como el algoritmo ni como una
   función, ni como una palabra reservada. `y`, `o`, `no` y `mod` son

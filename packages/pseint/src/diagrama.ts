@@ -175,11 +175,13 @@ function texto(e: Expr): string {
   }
 }
 
-const NOMBRE_TIPO: Record<string, string> = {
-  entero: "Entero",
-  real: "Real",
-  caracter: "Cadena",
-  logico: "Logico",
+/**
+ * El tipo de un `Definir` se dibuja con la palabra que escribió el alumno
+ * (HU-093): `Caracter` sigue siendo Caracter aunque el parser lo normalice al
+ * mismo tipo que `Cadena`. Solo se normaliza la capitalización.
+ */
+function nombreTipo(escrito: string): string {
+  return escrito.charAt(0).toUpperCase() + escrito.slice(1).toLowerCase()
 }
 
 function destino(d: { nombre: string; indices: Expr[] | null }): string {
@@ -308,7 +310,7 @@ class Constructor {
       case "definir":
         return this.simple(
           "proceso",
-          `Definir ${i.vars.map((v) => v.nombre).join(", ")} Como ${NOMBRE_TIPO[i.tipo]}`,
+          `Definir ${i.vars.map((v) => v.nombre).join(", ")} Como ${nombreTipo(i.tipoEscrito)}`,
           i.linea,
         )
       case "dimension":
