@@ -215,7 +215,7 @@ Su paso 0 avisa si Docker corre **rootless** — en ese caso el runner sobra.
 > ctr-service, después el classifier-service, de a uno.
 
 ### classifier-service
-`SERVICE_NAME, SERVICE_PORT, ENVIRONMENT, LOG_LEVEL, LOG_FORMAT, CORS_ORIGINS, OTEL_ENDPOINT, SENTRY_DSN, CLASSIFIER_DB_URL, DB_ECHO, REDIS_URL, CTR_SERVICE_URL, AI_GATEWAY_URL, LEXICAL_ANOTACION_OVERRIDE_ENABLED, GUARDRAIL_MODIFIER_ENABLED, EJE_FINO_MAX_TOKENS, EJE_FINO_JUEZ_VERSION, ACADEMIC_DB_URL`
+`SERVICE_NAME, SERVICE_PORT, ENVIRONMENT, LOG_LEVEL, LOG_FORMAT, CORS_ORIGINS, OTEL_ENDPOINT, SENTRY_DSN, CLASSIFIER_DB_URL, DB_ECHO, REDIS_URL, CTR_SERVICE_URL, AI_GATEWAY_URL, LEXICAL_ANOTACION_OVERRIDE_ENABLED, GUARDRAIL_MODIFIER_ENABLED, EJE_FINO_MAX_TOKENS, EJE_FINO_JUEZ_VERSION, EJE_FINO_JUEZ_V3_PROMPT, ACADEMIC_DB_URL`
 
 > **Barrido de pendientes (HU-051).** `BARRIDO_TENANT_IDS` (JSON, p. ej. `'["<uuid del tenant>"]'`)
 > lista los tenants que se barren desde el arranque: con RLS forzado `classifier_db` no deja listarlos.
@@ -251,6 +251,20 @@ Su paso 0 avisa si Docker corre **rootless** — en ese caso el runner sobra.
 > SELECT features->'regimen_llm'->>'estado', COUNT(*) FROM classifications
 > WHERE is_current AND features->'regimen_llm'->>'juez_version' = 'v3'
 > GROUP BY 1 ORDER BY 2 DESC;
+> ```
+
+> `EJE_FINO_JUEZ_V3_PROMPT` elige el prompt del juez v3 (solo cuenta con `EJE_FINO_JUEZ_VERSION=v3`):
+> `mtac_v2_juez_v3.1.0` (default si no se setea), `mtac_v2_juez_v3.0.0` o `mtac_v2_juez_v3.2.0`
+> (HU-094: ve los intentos de manipulación que detecta el tutor, las salidas de tema y la copia de
+> lo que dicta el tutor, y sus ejemplos son ficticios). **Para prender la v3.2.0 se setea
+> `EJE_FINO_JUEZ_V3_PROMPT=mtac_v2_juez_v3.2.0` sólo en el classifier-service y se reinicia ese
+> servicio**; para volver atrás, se borra la variable y se reinicia. Lo ya clasificado no se
+> reclasifica: no entra al `classifier_config_hash` y cada veredicto guarda su `prompt_version`.
+> Antes de prenderla conviene correr la comparación de la HU-094 (`apps/classifier-service/scripts/hu094/comparar_juez_v3.py`,
+> gasta 24 llamadas al modelo). Para ver qué versión juzgó cada episodio:
+> ```sql
+> SELECT features->'regimen_llm'->>'prompt_version', COUNT(*) FROM classifications
+> WHERE is_current GROUP BY 1 ORDER BY 2 DESC;
 > ```
 
 > `EJE_FINO_MAX_TOKENS` (default **6000**) es el techo de salida del juez LLM. Gemini 2.5 gasta
