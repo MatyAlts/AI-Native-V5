@@ -13,7 +13,7 @@
  *     - Boton "Calificar" → POST /api/v1/entregas/{id}/calificar.
  *     - Boton "Devolver" (visible si ya fue calificada) → POST .../return.
  */
-import { Modal, PageContainer } from "@platform/ui"
+import { Modal, PageContainer, useConfirm } from "@platform/ui"
 import { Link } from "@tanstack/react-router"
 import {
   AlertTriangle,
@@ -1091,6 +1091,11 @@ function GradingFormView({
   // para que entrega ya se pidio), y la respuesta automatica no pisa lo que el
   // docente haya tipeado mientras tanto (`feedbackRef`). «Volver a proponer»
   // si reemplaza: lo pide el docente.
+  // HU-092: pero si el campo tiene algo distinto de la ultima propuesta que
+  // trajo la IA (lo escribio el docente, o la edito), pregunta antes con el
+  // dialogo propio de la app. Vacio o la propuesta tal cual: reemplaza directo.
+  const confirmar = useConfirm()
+  const ultimaPropuestaRef = useRef<string | null>(null)
   const [propuesta, setPropuesta] = useState<"idle" | "cargando" | "lista" | "error">("idle")
   const feedbackRef = useRef(feedback)
   feedbackRef.current = feedback
@@ -1106,6 +1111,7 @@ function GradingFormView({
         .then(({ texto }) => {
           if (seq !== propuestaSeq.current) return
           if (manual || !feedbackRef.current.trim()) {
+            ultimaPropuestaRef.current = texto
             setFeedback(texto)
             setPropuesta("lista")
           } else {
@@ -1118,6 +1124,30 @@ function GradingFormView({
         })
     },
     [entrega.id, getToken],
+  )
+
+  const proponerConCuidado = useCallback(async () => {
+    const actual = feedbackRef.current
+    const escritoPorElDocente = actual.trim() !== "" && actual !== ultimaPropuestaRef.current
+    if (escritoPorElDocente) {
+      const ok = await confirmar({
+        title: "Reemplazar la devolución",
+        message:
+          "La propuesta de la IA va a reemplazar lo que está escrito en la devolución. Lo que escribiste se pierde.",
+        confirmLabel: "Reemplazar",
+        cancelLabel: "Cancelar",
+      })
+      if (!ok) return
+    }
+    pedirPropuesta(true)
+  }, [confirmar, pedirPropuesta])
+
+  // HU-092 (C04): sobre cuantos ejercicios del TP habla la propuesta. Cuenta
+  // ejercicios distintos (por `orden`) con alguna correccion terminada; las
+  // que fallaron no cuentan.
+  const ejerciciosCorregidosIA = useMemo(
+    () => new Set(correccionesIA.filter((c) => c.estado === "done").map((c) => c.orden)).size,
+    [correccionesIA],
   )
 
   useEffect(() => {
@@ -2366,9 +2396,15 @@ function GradingFormView({
                       No se pudo pedir la propuesta de la IA. Podés escribirla vos.
                     </span>
                   )}
+                  {tpEjercicios.length > 0 && ejerciciosCorregidosIA < tpEjercicios.length && (
+                    <span data-testid="propuesta-cobertura">
+                      La IA corrigió {ejerciciosCorregidosIA} de {tpEjercicios.length} ejercicios:
+                      la propuesta habla solo de esos.
+                    </span>
+                  )}
                   <button
                     type="button"
-                    onClick={() => pedirPropuesta(true)}
+                    onClick={() => void proponerConCuidado()}
                     disabled={propuesta === "cargando"}
                     data-testid="volver-a-proponer-btn"
                     className="underline hover:text-ink disabled:opacity-50"

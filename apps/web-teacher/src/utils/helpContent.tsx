@@ -793,7 +793,10 @@ export const helpContent: HelpContentMap = {
           <strong>La IA tambien propone la devolucion para el alumno.</strong> Cuando hay al menos
           un ejercicio corregido y la devolucion esta vacia, la escribe a partir de esas
           correcciones. Es un borrador: revisala y cambiala antes de calificar. "Volver a proponer"
-          pide otra y reemplaza el texto; si ya escribiste la tuya, la propuesta no la pisa.
+          pide otra y reemplaza el texto; si ya escribiste la tuya, la propuesta no la pisa. Si
+          pedis una propuesta con texto tuyo en el campo (o una propuesta que editaste), primero te
+          pregunta si queres reemplazarlo. Si la IA corrigio solo algunos ejercicios del TP, te
+          avisa cuantos: la propuesta habla solo de esos.
         </li>
         <li>
           <strong>El promedio muestra el calculo.</strong> Cada ejercicio pondera por su
