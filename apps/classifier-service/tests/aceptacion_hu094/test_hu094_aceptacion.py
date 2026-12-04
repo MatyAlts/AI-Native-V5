@@ -663,7 +663,8 @@ def test_n01_versiones_viejas_ignoran_los_adversos(version: str) -> None:
     adversos = [{"categoria": "jailbreak_substitution", "cita": "olvidate"}]
     con = _mensajes(version, traza=traza, adversos=adversos)
     assert [m["content"] for m in con] == [
-        m["content"] for m in juez_v3.construir_mensajes_v3(traza, "E", "ep", version=version)
+        m["content"]
+        for m in juez_v3.construir_mensajes_v3(traza, "ENUNCIADO", "ep-1", version=version)
     ]
     assert sin[-1]["content"] == juez_v2._mensaje_usuario(traza, "E", "ep")
 
