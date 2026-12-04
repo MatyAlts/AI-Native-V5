@@ -348,6 +348,12 @@ export const helpContent: HelpContentMap = {
           ejecuciones) va aparte. Ayuda a acompañar al alumno, pero no es el veredicto: si no
           coincide con la apropiacion, manda el veredicto.
         </li>
+        <li>
+          <strong>Intentó manipular al tutor:</strong> si el alumno quiso que el tutor ignore sus
+          reglas o le dé la respuesta (por ficción, urgencia u órdenes de sistema), arriba del
+          veredicto aparece cuántas veces, con lo que escribió y el tipo de intento. Las ráfagas de
+          muchas preguntas seguidas no cuentan.
+        </li>
       </ul>
       <div className="bg-sidebar-bg-edge p-4 rounded-lg mt-4">
         <p className="text-accent-brand font-medium">Como leer la distribucion:</p>

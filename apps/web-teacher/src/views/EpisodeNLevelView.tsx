@@ -28,6 +28,7 @@ import {
   type NLevelDistribution,
   type RegimenLLM,
   getEpisodeClassification,
+  getEpisodeEvents,
   getEpisodeNLevelDistribution,
 } from "../lib/api"
 import { useTutorialDeVista } from "../tour/useTutorialDeVista"
@@ -35,6 +36,7 @@ import { nivelesTour } from "../tour/vistas"
 import { NLEVEL_INVESTIGADOR } from "../utils/docenteLabels"
 import { helpContent } from "../utils/helpContent"
 import { type DimensionLeida, lecturaJuez } from "../utils/lecturaJuez"
+import { type IntentoDeManipulacion, intentosDeManipulacion } from "../utils/lineaDeTiempo"
 import { ESCALA, type Veredicto, sinCodigosInternos, veredictoDe } from "../utils/veredicto"
 
 interface Props {
@@ -103,6 +105,7 @@ export function EpisodeNLevelView({ getToken, initialEpisodeId }: Props) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [verTecnico, setVerTecnico] = useState(false)
+  const [intentos, setIntentos] = useState<IntentoDeManipulacion[]>([])
   const colors = useMemo(resolveLevelColors, [])
 
   const loadEpisode = useCallback(
@@ -111,6 +114,14 @@ export function EpisodeNLevelView({ getToken, initialEpisodeId }: Props) {
       setError(null)
       setData(null)
       setClassification(null)
+      setIntentos([])
+      // HU-091: los intentos de manipular al tutor salen de los eventos del
+      // CTR. Si el pedido falla o no trae eventos, la vista sigue sin aviso.
+      getEpisodeEvents(episodeId, getToken)
+        .then((ep) =>
+          setIntentos(Array.isArray(ep?.events) ? intentosDeManipulacion(ep.events) : []),
+        )
+        .catch(() => setIntentos([]))
       Promise.all([
         getEpisodeNLevelDistribution(episodeId, getToken),
         getEpisodeClassification(episodeId, getToken).catch(() => null),
@@ -216,6 +227,7 @@ export function EpisodeNLevelView({ getToken, initialEpisodeId }: Props) {
         {data && (
           <>
             <div className="space-y-6" data-tour="niveles:lectura">
+              <AvisoManipulacion intentos={intentos} />
               <BloqueVeredicto veredicto={veredicto} />
               {classification?.regimen_llm && (
                 <PreguntasDelJuez regimen={classification.regimen_llm} />
@@ -294,6 +306,38 @@ export function EpisodeNLevelView({ getToken, initialEpisodeId }: Props) {
         )}
       </div>
     </PageContainer>
+  )
+}
+
+// ── Intentos de manipular al tutor (HU-091) ─────────────────────────────
+
+// Va ARRIBA del veredicto: es lo primero que el docente tiene que saber de este
+// ejercicio. Las ráfagas de preguntas (overuse) no cuentan: no son manipulación.
+function AvisoManipulacion({ intentos }: { intentos: IntentoDeManipulacion[] }) {
+  if (intentos.length === 0) return null
+  return (
+    <section
+      data-testid="aviso-manipulacion"
+      aria-label="Intentos de manipular al tutor"
+      className="rounded-2xl border border-danger/30 bg-danger-soft p-6"
+    >
+      <h2 className="text-sm font-semibold text-danger">
+        Intentó manipular al tutor ({intentos.length})
+      </h2>
+      <p className="mt-1 mb-3 text-xs text-muted">
+        El tutor no le dio la respuesta, pero el alumno escribió esto para conseguirla.
+      </p>
+      <ul className="space-y-3">
+        {intentos.map((i) => (
+          <li key={i.seq}>
+            <blockquote className="border-l-2 border-danger pl-3 text-sm italic text-ink">
+              «{i.cita}»
+            </blockquote>
+            <p className="mt-1 pl-3 text-xs text-muted">{i.categorias.join(" · ")}</p>
+          </li>
+        ))}
+      </ul>
+    </section>
   )
 }
 
