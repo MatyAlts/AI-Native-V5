@@ -12,6 +12,7 @@ from platform_ops.academic_export import (
     EpisodeRecord,
 )
 from platform_ops.adversarial_aggregation import (
+    aggregate_adversarial_counts,
     aggregate_adversarial_events,
 )
 from platform_ops.audit import (
@@ -160,6 +161,7 @@ __all__ = [
     "TenantSecretConfig",
     "TenantSecretResolver",
     "TenantSpec",
+    "aggregate_adversarial_counts",
     "aggregate_adversarial_events",
     "anonymize_student",
     "build_trajectories",

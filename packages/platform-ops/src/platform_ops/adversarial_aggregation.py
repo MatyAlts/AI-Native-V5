@@ -6,8 +6,10 @@ que produce el output del endpoint `/cohort/{id}/adversarial-events`.
 
 Diseño: separar la agregación pura del fetching cross-DB. La función vive
 en platform-ops, testeable sin DB con mocks. El endpoint en
-analytics-service llama `RealLongitudinalDataSource.list_adversarial_events_by_comision`
-y le pasa el resultado a esta función.
+analytics-service llama `RealLongitudinalDataSource.summarize_adversarial_events_by_comision`
+(conteos agrupados en la base sobre TODOS los eventos + los 50 más recientes)
+y le pasa el resultado a `aggregate_adversarial_counts` (HU-090: antes contaba
+sobre los últimos 50).
 """
 
 from __future__ import annotations
@@ -21,6 +23,9 @@ _MAX_MATCHED_TEXT_OUTPUT = 200
 # Cuantos top students mostrar
 _TOP_STUDENTS_LIMIT = 10
 
+# Cuantos eventos sueltos devolver en `recent_events` (los totales no se cortan)
+_RECENT_EVENTS_LIMIT = 50
+
 
 def aggregate_adversarial_events(events: list[dict[str, Any]]) -> dict[str, Any]:
     """Construye el output del endpoint `/cohort/{id}/adversarial-events`.
@@ -29,8 +34,10 @@ def aggregate_adversarial_events(events: list[dict[str, Any]]) -> dict[str, Any]
         events: lista de dicts con keys: `episode_id`, `student_pseudonym`, `ts`,
             `category`, `severity`, `pattern_id`, `matched_text`,
             `guardrails_corpus_hash`. Asume eventos ya filtrados por comisión
-            y por `event_type='intento_adverso_detectado'`. El caller los
-            obtiene de `RealLongitudinalDataSource.list_adversarial_events_by_comision`.
+            y por `event_type='intento_adverso_detectado'`. Los totales se
+            cuentan sobre esta lista: pasale TODOS los eventos, no un corte.
+            Para la comisión entera el endpoint usa `aggregate_adversarial_counts`
+            con los conteos que agrupa la base (HU-090).
 
     Returns:
         Dict con:
@@ -45,25 +52,41 @@ def aggregate_adversarial_events(events: list[dict[str, Any]]) -> dict[str, Any]
 
     Función pura, idempotente.
     """
-    if not events:
-        return {
-            "n_events_total": 0,
-            "counts_by_category": {},
-            "counts_by_severity": {str(s): 0 for s in range(1, 6)},
-            "counts_by_student": {},
-            "top_students_by_n_events": [],
-            "recent_events": [],
+    counts = [
+        {
+            "student_pseudonym": ev.get("student_pseudonym", "unknown"),
+            "category": ev.get("category", "unknown"),
+            "severity": ev.get("severity", 0),
+            "n_events": 1,
         }
+        for ev in events
+    ]
+    return aggregate_adversarial_counts(counts, events)
 
+
+def aggregate_adversarial_counts(
+    counts: list[dict[str, Any]], recent_events: list[dict[str, Any]]
+) -> dict[str, Any]:
+    """Arma el output del endpoint desde conteos ya agrupados (HU-090).
+
+    Args:
+        counts: filas `{student_pseudonym, category, severity, n_events}` que
+            cubren TODOS los eventos de la comisión (el datasource las saca con
+            `COUNT(*) ... GROUP BY`). Los totales salen de acá.
+        recent_events: eventos sueltos para la lista; se ordenan desc por `ts`
+            y se cortan a 50. NO intervienen en los totales.
+
+    Mismo shape de salida que `aggregate_adversarial_events`. Función pura.
+    """
     counts_by_category: Counter[str] = Counter()
     counts_by_severity: Counter[str] = Counter()
     counts_by_student: Counter[str] = Counter()
 
-    for ev in events:
-        counts_by_category[ev.get("category", "unknown")] += 1
-        sev = ev.get("severity", 0)
-        counts_by_severity[str(sev)] += 1
-        counts_by_student[ev.get("student_pseudonym", "unknown")] += 1
+    for row in counts:
+        n = int(row.get("n_events", 0))
+        counts_by_category[row.get("category") or "unknown"] += n
+        counts_by_severity[str(row.get("severity", 0))] += n
+        counts_by_student[row.get("student_pseudonym", "unknown")] += n
 
     # Top students por count
     top_students = [
@@ -76,12 +99,12 @@ def aggregate_adversarial_events(events: list[dict[str, Any]]) -> dict[str, Any]
 
     # Recent events con matched_text truncado defensivamente
     sorted_events = sorted(
-        events,
+        recent_events,
         key=lambda e: e.get("ts") or "",
         reverse=True,
     )
     recent = []
-    for ev in sorted_events[:50]:
+    for ev in sorted_events[:_RECENT_EVENTS_LIMIT]:
         matched = ev.get("matched_text", "")
         if len(matched) > _MAX_MATCHED_TEXT_OUTPUT:
             matched = matched[:_MAX_MATCHED_TEXT_OUTPUT] + "..."
@@ -98,7 +121,7 @@ def aggregate_adversarial_events(events: list[dict[str, Any]]) -> dict[str, Any]
         )
 
     return {
-        "n_events_total": len(events),
+        "n_events_total": sum(counts_by_category.values()),
         "counts_by_category": dict(counts_by_category),
         "counts_by_severity": severity_full,
         "counts_by_student": dict(counts_by_student),

@@ -2169,8 +2169,9 @@ async def get_cohort_adversarial_events(
     """Agregado de eventos adversos para visibilidad pedagógica del docente.
 
     Lee eventos `intento_adverso_detectado` (ADR-019, RN-129) de los episodios
-    de una comisión, los agrega por categoría/severidad/estudiante, y devuelve
-    los más recientes con `matched_text` truncado a 200 chars.
+    de una comisión, los agrega por categoría/severidad/estudiante sobre TODOS
+    los eventos (HU-090), y devuelve los 50 más recientes con `matched_text`
+    truncado a 200 chars.
 
     Modo dev: estructura vacía con 200. Modo real: cross-DB CTR con RLS.
 
@@ -2184,12 +2185,12 @@ async def get_cohort_adversarial_events(
     restringe los eventos a episodios de ese lenguaje ANTES de agregar —
     su ausencia preserva el comportamiento actual (sección 4.10).
     """
-    from platform_ops import aggregate_adversarial_events
+    from platform_ops import aggregate_adversarial_counts
 
     from analytics_service.services.export import _real_data_source_enabled
 
     if not _real_data_source_enabled():
-        empty = aggregate_adversarial_events([])
+        empty = aggregate_adversarial_counts([], [])
         return CohortAdversarialEventsOut(
             comision_id=str(comision_id), languages_present=[], **empty
         )
@@ -2206,17 +2207,18 @@ async def get_cohort_adversarial_events(
         await set_tenant_rls(ctr_s, tenant_id)
         await set_tenant_rls(cls_s, tenant_id)
         ds = RealLongitudinalDataSource(ctr_s, cls_s, tenant_id)
-        events = await ds.list_adversarial_events_by_comision(comision_id, language=language)
+        # HU-090: los totales cubren TODOS los eventos de la comisión; sólo
+        # `recent_events` se limita a los 50 más nuevos.
+        summary = await ds.summarize_adversarial_events_by_comision(comision_id, language=language)
 
         # Declaración (sección 4.5): sobre el episode set que efectivamente
-        # compone el resultado (post-filtro).
+        # compone el resultado (post-filtro), con todos sus eventos.
         languages_present: list[str] = []
-        result_episode_ids = [UUID(ev["episode_id"]) for ev in events]
-        if result_episode_ids:
-            lang_map = await resolve_episode_languages(ctr_s, tenant_id, result_episode_ids)
+        if summary["episode_ids"]:
+            lang_map = await resolve_episode_languages(ctr_s, tenant_id, summary["episode_ids"])
             languages_present = sorted(set(lang_map.values()))
 
-    aggregated = aggregate_adversarial_events(events)
+    aggregated = aggregate_adversarial_counts(summary["counts"], summary["recent_events"])
     logger.info(
         "cohort_adversarial_events_computed tenant_id=%s user_id=%s "
         "comision_id=%s n_events=%d n_categories=%d",
@@ -2280,7 +2282,8 @@ async def get_cohort_integrity_events(
 
     A diferencia de `intento_adverso_detectado` (prompt-based, ADR-019),
     no hay categoria/severity uniformes — cada tipo tiene su payload.
-    El frontend renderiza por tipo.
+    El frontend renderiza por tipo. Totales y conteos cubren TODOS los
+    eventos de la comisión; `recent_events` trae los 50 más nuevos (HU-090).
     """
     from analytics_service.services.export import _real_data_source_enabled
 
@@ -2306,16 +2309,11 @@ async def get_cohort_integrity_events(
         await set_tenant_rls(ctr_s, tenant_id)
         await set_tenant_rls(cls_s, tenant_id)
         ds = RealLongitudinalDataSource(ctr_s, cls_s, tenant_id)
-        events = await ds.list_integrity_events_by_comision(comision_id)
+        # HU-090: conteos sobre TODOS los eventos de la comisión (agrupados en
+        # la base); sólo `recent_events` trae los 50 más nuevos.
+        summary = await ds.summarize_integrity_events_by_comision(comision_id)
 
-    # Agregacion inline (simpler than the adversarial one — solo 4 types).
-    counts_by_type: dict[str, int] = {}
-    counts_by_student: dict[str, int] = {}
-    for ev in events:
-        counts_by_type[ev["event_type"]] = counts_by_type.get(ev["event_type"], 0) + 1
-        sp = ev["student_pseudonym"]
-        counts_by_student[sp] = counts_by_student.get(sp, 0) + 1
-
+    counts_by_student: dict[str, int] = summary["counts_by_student"]
     top_students = [
         IntegrityTopStudentOut(student_pseudonym=sp, n_events=n)
         for sp, n in sorted(counts_by_student.items(), key=lambda x: -x[1])[:10]
@@ -2326,15 +2324,15 @@ async def get_cohort_integrity_events(
         tenant_id,
         user_id,
         comision_id,
-        len(events),
+        summary["n_events_total"],
     )
     return CohortIntegrityEventsOut(
         comision_id=str(comision_id),
-        n_events_total=len(events),
-        counts_by_type=counts_by_type,
+        n_events_total=summary["n_events_total"],
+        counts_by_type=summary["counts_by_type"],
         counts_by_student=counts_by_student,
         top_students_by_n_events=top_students,
-        recent_events=[IntegrityRecentEventOut(**ev) for ev in events],
+        recent_events=[IntegrityRecentEventOut(**ev) for ev in summary["recent_events"]],
     )
 
 

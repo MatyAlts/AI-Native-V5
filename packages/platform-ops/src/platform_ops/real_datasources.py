@@ -26,10 +26,11 @@ suficiente para verificar la lógica de joins y filtros).
 from __future__ import annotations
 
 import logging
+from collections import Counter
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import String, cast, select
+from sqlalchemy import String, cast, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from platform_ops.desanimo import senales_de_desanimo
@@ -144,6 +145,50 @@ def _ejercicio_id_de(meta: object) -> str | None:
         return None
     valor = meta.get("ejercicio_id")
     return str(valor) if valor else None
+
+
+INTEGRITY_EVENT_TYPES = (
+    "pestana_perdida",
+    "pestana_recuperada",
+    "copia_intentada",
+    "pega_intentada",
+)
+
+
+def _ts_iso(ts: datetime | None) -> str | None:
+    return ts.isoformat().replace("+00:00", "Z") if ts else None
+
+
+def _as_int(value: object) -> int:
+    """Severidad del payload: puede llegar como int (SQLite) o texto (Postgres `->>`)."""
+    try:
+        return int(value)  # type: ignore[call-overload]
+    except (TypeError, ValueError):
+        return 0
+
+
+def _adversarial_event_dict(ev, student_id: str) -> dict:
+    payload = ev.payload or {}
+    return {
+        "episode_id": str(ev.episode_id),
+        "student_pseudonym": student_id,
+        "ts": _ts_iso(ev.ts),
+        "category": payload.get("category", "unknown"),
+        "severity": int(payload.get("severity", 0)),
+        "pattern_id": payload.get("pattern_id", ""),
+        "matched_text": payload.get("matched_text", ""),
+        "guardrails_corpus_hash": payload.get("guardrails_corpus_hash", ""),
+    }
+
+
+def _integrity_event_dict(ev, student_id: str) -> dict:
+    return {
+        "episode_id": str(ev.episode_id),
+        "student_pseudonym": student_id,
+        "ts": _ts_iso(ev.ts),
+        "event_type": ev.event_type,
+        "payload": ev.payload or {},
+    }
 
 
 class RealLongitudinalDataSource:
@@ -279,6 +324,9 @@ class RealLongitudinalDataSource:
 
         `language` (opcional, multi-language-research-integrity sección 4.8):
         restringe a los episodios de ese lenguaje ANTES de traer los eventos.
+
+        `limit_recent` corta la LISTA: no cuentes sobre ella. Para totales de la
+        comisión usá `summarize_adversarial_events_by_comision` (HU-090).
         """
         from ctr_service.models import Episode, Event
 
@@ -315,24 +363,7 @@ class RealLongitudinalDataSource:
             student_pseudo = ep_to_student.get(ev.episode_id)
             if student_pseudo is None:
                 continue
-            student_id = (
-                self.pseudonymize_fn(student_pseudo)
-                if self.pseudonymize_fn
-                else str(student_pseudo)
-            )
-            payload = ev.payload or {}
-            out.append(
-                {
-                    "episode_id": str(ev.episode_id),
-                    "student_pseudonym": student_id,
-                    "ts": ev.ts.isoformat().replace("+00:00", "Z") if ev.ts else None,
-                    "category": payload.get("category", "unknown"),
-                    "severity": int(payload.get("severity", 0)),
-                    "pattern_id": payload.get("pattern_id", ""),
-                    "matched_text": payload.get("matched_text", ""),
-                    "guardrails_corpus_hash": payload.get("guardrails_corpus_hash", ""),
-                }
-            )
+            out.append(_adversarial_event_dict(ev, self._student_id(student_pseudo)))
 
         return out[:limit_recent] if limit_recent else out
 
@@ -351,15 +382,11 @@ class RealLongitudinalDataSource:
         estos eventos NO tienen `category`/`severity`/`pattern_id` — cada uno
         tiene su propio shape de payload. Devuelve dicts con el payload crudo
         para que el frontend lo formatee según el tipo.
+
+        `limit_recent` corta la LISTA: no cuentes sobre ella. Para totales de la
+        comisión usá `summarize_integrity_events_by_comision` (HU-090).
         """
         from ctr_service.models import Episode, Event
-
-        INTEGRITY_EVENT_TYPES = (
-            "pestana_perdida",
-            "pestana_recuperada",
-            "copia_intentada",
-            "pega_intentada",
-        )
 
         ep_stmt = (
             select(Episode.id, Episode.student_pseudonym)
@@ -385,22 +412,169 @@ class RealLongitudinalDataSource:
             student_pseudo = ep_to_student.get(ev.episode_id)
             if student_pseudo is None:
                 continue
-            student_id = (
-                self.pseudonymize_fn(student_pseudo)
-                if self.pseudonymize_fn
-                else str(student_pseudo)
+            out.append(_integrity_event_dict(ev, self._student_id(student_pseudo)))
+
+        return out[:limit_recent] if limit_recent else out
+
+    def _student_id(self, student_pseudo: UUID) -> str:
+        return self.pseudonymize_fn(student_pseudo) if self.pseudonymize_fn else str(student_pseudo)
+
+    async def summarize_adversarial_events_by_comision(
+        self,
+        comision_id: UUID,
+        limit_recent: int = 50,
+        language: str | None = None,
+    ) -> dict:
+        """HU-090: conteos de TODOS los `intento_adverso_detectado` de la comisión
+        y sólo los `limit_recent` más recientes como lista.
+
+        A diferencia de `list_adversarial_events_by_comision` (que corta la
+        lista y dejaba que el caller contara sobre el corte), acá los conteos
+        salen de la base con `COUNT(*) ... GROUP BY` (episodio, categoría,
+        severidad) y los recientes con `ORDER BY ts DESC LIMIT n`.
+
+        Devuelve:
+            - `counts`: [{student_pseudonym, category, severity, n_events}].
+            - `recent_events`: misma forma que `list_adversarial_events_by_comision`,
+              del más nuevo al más viejo.
+            - `episode_ids`: episodios con al menos un evento (para declarar
+              `languages_present` sobre todos, no sólo sobre los recientes).
+        """
+        from ctr_service.models import Event
+
+        ep_to_student = await self._episodes_of_comision(comision_id, language)
+        vacio: dict = {"counts": [], "recent_events": [], "episode_ids": []}
+        if not ep_to_student:
+            return vacio
+
+        def _filtro(stmt):
+            return (
+                stmt.where(Event.event_type == "intento_adverso_detectado")
+                .where(Event.tenant_id == self.tenant_id)
+                .where(Event.episode_id.in_(ep_to_student.keys()))
             )
-            out.append(
+
+        # Subconsulta etiquetada: así el GROUP BY agrupa por las mismas
+        # columnas que el SELECT (en Postgres, repetir `payload ->> $n` con
+        # otro parámetro no cuenta como la misma expresión).
+        sub = _filtro(
+            select(
+                Event.episode_id.label("episode_id"),
+                Event.payload["category"].as_string().label("category"),
+                Event.payload["severity"].as_string().label("severity"),
+            )
+        ).subquery()
+        counts_stmt = select(
+            sub.c.episode_id, sub.c.category, sub.c.severity, func.count().label("n")
+        ).group_by(sub.c.episode_id, sub.c.category, sub.c.severity)
+
+        counts: list[dict] = []
+        episode_ids: set[UUID] = set()
+        for row in (await self.ctr.execute(counts_stmt)).all():
+            student_pseudo = ep_to_student.get(row.episode_id)
+            if student_pseudo is None:
+                continue
+            episode_ids.add(row.episode_id)
+            counts.append(
                 {
-                    "episode_id": str(ev.episode_id),
-                    "student_pseudonym": student_id,
-                    "ts": ev.ts.isoformat().replace("+00:00", "Z") if ev.ts else None,
-                    "event_type": ev.event_type,
-                    "payload": ev.payload or {},
+                    "student_pseudonym": self._student_id(student_pseudo),
+                    "category": row.category or "unknown",
+                    "severity": _as_int(row.severity),
+                    "n_events": int(row.n),
                 }
             )
 
-        return out[:limit_recent] if limit_recent else out
+        recent_stmt = (
+            _filtro(select(Event)).order_by(Event.ts.desc(), Event.id.desc()).limit(limit_recent)
+        )
+        recent = [
+            _adversarial_event_dict(ev, self._student_id(ep_to_student[ev.episode_id]))
+            for ev in (await self.ctr.execute(recent_stmt)).scalars().all()
+            if ev.episode_id in ep_to_student
+        ]
+        return {"counts": counts, "recent_events": recent, "episode_ids": sorted(episode_ids)}
+
+    async def summarize_integrity_events_by_comision(
+        self,
+        comision_id: UUID,
+        limit_recent: int = 50,
+    ) -> dict:
+        """HU-090: conteos por tipo y por alumno sobre TODOS los eventos de
+        integridad (foco + clipboard) de la comisión; sólo `recent_events`
+        se limita a `limit_recent`, del más nuevo al más viejo.
+
+        Devuelve `{n_events_total, counts_by_type, counts_by_student,
+        recent_events}`; los recientes con la forma de
+        `list_integrity_events_by_comision`.
+        """
+        from ctr_service.models import Event
+
+        ep_to_student = await self._episodes_of_comision(comision_id, None)
+        resumen: dict = {
+            "n_events_total": 0,
+            "counts_by_type": {},
+            "counts_by_student": {},
+            "recent_events": [],
+        }
+        if not ep_to_student:
+            return resumen
+
+        def _filtro(stmt):
+            return (
+                stmt.where(Event.event_type.in_(INTEGRITY_EVENT_TYPES))
+                .where(Event.tenant_id == self.tenant_id)
+                .where(Event.episode_id.in_(ep_to_student.keys()))
+            )
+
+        counts_stmt = _filtro(
+            select(Event.episode_id, Event.event_type, func.count().label("n"))
+        ).group_by(Event.episode_id, Event.event_type)
+        by_type: Counter[str] = Counter()
+        by_student: Counter[str] = Counter()
+        for row in (await self.ctr.execute(counts_stmt)).all():
+            student_pseudo = ep_to_student.get(row.episode_id)
+            if student_pseudo is None:
+                continue
+            by_type[row.event_type] += int(row.n)
+            by_student[self._student_id(student_pseudo)] += int(row.n)
+
+        recent_stmt = (
+            _filtro(select(Event)).order_by(Event.ts.desc(), Event.id.desc()).limit(limit_recent)
+        )
+        recent = [
+            _integrity_event_dict(ev, self._student_id(ep_to_student[ev.episode_id]))
+            for ev in (await self.ctr.execute(recent_stmt)).scalars().all()
+            if ev.episode_id in ep_to_student
+        ]
+        resumen.update(
+            n_events_total=sum(by_type.values()),
+            counts_by_type=dict(by_type),
+            counts_by_student=dict(by_student),
+            recent_events=recent,
+        )
+        return resumen
+
+    async def _episodes_of_comision(
+        self, comision_id: UUID, language: str | None
+    ) -> dict[UUID, UUID]:
+        """{episode_id: student_pseudonym} de la comisión en este tenant,
+        restringido a `language` si viene."""
+        from ctr_service.models import Episode
+
+        ep_stmt = (
+            select(Episode.id, Episode.student_pseudonym)
+            .where(Episode.comision_id == comision_id)
+            .where(Episode.tenant_id == self.tenant_id)
+        )
+        ep_to_student: dict[UUID, UUID] = {
+            row.id: row.student_pseudonym for row in (await self.ctr.execute(ep_stmt)).all()
+        }
+        if not ep_to_student:
+            return {}
+        episode_ids = await self._filter_episode_ids_by_language(
+            list(ep_to_student.keys()), language
+        )
+        return {eid: ep_to_student[eid] for eid in episode_ids}
 
     async def list_episodes_with_classifications_for_student(
         self,
