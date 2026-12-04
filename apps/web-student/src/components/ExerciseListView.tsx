@@ -24,6 +24,7 @@ import {
   type Language,
   type TpEjercicio,
   entregasApi,
+  esDeclaracionPendiente,
   getEntregaArtefacto,
   getEpisodeState,
   listEjerciciosTp,
@@ -41,6 +42,7 @@ import { buildEpisodioSourceFile } from "../utils/episodioDownload"
 import { mensajeAlEntregar, mensajeAlReabrir } from "../utils/mensajesPlazo"
 import { porcentajesDePeso } from "../utils/pesoEjercicio"
 import { archivoDeDescarga } from "../utils/trabajoCorregido"
+import { AvisoDeclaracionPendiente } from "./AvisoDeclaracionPendiente"
 import { PedirAyudaBoton } from "./PedirAyudaModal"
 
 export interface ExerciseListViewProps {
@@ -159,6 +161,8 @@ export function ExerciseListView({
   const [error, setError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
+  // HU-089: unidad cuya declaración falta para empezar el TP (403 del servidor).
+  const [declaracionUnidadId, setDeclaracionUnidadId] = useState<string | null>(null)
   // `orden` del ejercicio que se esta reabriendo, o null. Se guarda el orden y
   // no un booleano para que el spinner quede en SU boton: con un flag global,
   // apretar uno pone "Abriendo..." en los cinco.
@@ -176,6 +180,7 @@ export function ExerciseListView({
     let cancelled = false
     setLoading(true)
     setError(null)
+    setDeclaracionUnidadId(null)
     Promise.all([
       entregasApi.createOrGet({ tarea_practica_id: tarea.id, comision_id: comisionId }),
       listEjerciciosTp(tarea.id),
@@ -187,7 +192,11 @@ export function ExerciseListView({
         }
       })
       .catch((e) => {
-        if (!cancelled) setError(String(e))
+        if (cancelled) return
+        // HU-089: sin la declaración de la unidad el servidor no deja crear
+        // la entrega; eso no es un error de carga, es un paso que falta.
+        if (esDeclaracionPendiente(e)) setDeclaracionUnidadId(e.unidad_id)
+        else setError(String(e))
       })
       .finally(() => {
         if (!cancelled) setLoading(false)
@@ -430,6 +439,10 @@ export function ExerciseListView({
         />
       </div>
     )
+  }
+
+  if (declaracionUnidadId) {
+    return <AvisoDeclaracionPendiente comisionId={comisionId} unidadId={declaracionUnidadId} />
   }
 
   if (error) {

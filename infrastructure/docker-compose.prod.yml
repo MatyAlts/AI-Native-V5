@@ -332,6 +332,8 @@ services:
       CTR_SERVICE_URL: http://ctr-service:8007
       CONTENT_SERVICE_URL: http://content-service:8009
       GOVERNANCE_SERVICE_URL: http://governance-service:8010
+      # Secuencialidad de ejercicios y gate de la declaración (HU-089).
+      EVALUATION_SERVICE_URL: http://evaluation-service:8004
       PROMPTS_REPO_PATH: /var/lib/platform/prompts
     volumes:
       - ./prompts:/var/lib/platform/prompts:ro

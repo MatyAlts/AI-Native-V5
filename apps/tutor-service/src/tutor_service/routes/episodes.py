@@ -34,6 +34,7 @@ from tutor_service.services.clients import (
     CTRClient,
     GovernanceClient,
 )
+from tutor_service.services.evaluation_client import EvaluationClient
 from tutor_service.services.guardrails import OveruseDetector
 from tutor_service.services.session import SeqReservationPendingError, SessionManager
 from tutor_service.services.tutor_core import TutorCore
@@ -82,6 +83,8 @@ def _get_tutor() -> TutorCore:
             # deteccion (tutor_core.py) no corria. Cero eventos overuse en prod.
             overuse_detector=OveruseDetector(_get_redis()),
             rag_enabled=settings.rag_enabled,
+            # HU-089: el gate de la declaración «¿Estás listo para el TP?».
+            evaluation=EvaluationClient(settings.evaluation_service_url),
         )
     return _tutor
 

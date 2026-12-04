@@ -4,7 +4,11 @@ El docente escribe en la unidad una lista de "sé hacer X" (`Unidad.
 declaraciones`). El alumno las marca al pie de la Introduccion y, si marco
 todas, queda guardado en `declaraciones_unidad`; eso habilita los TP de la
 unidad en web-student. No se registra lectura: lo unico obligatorio es la
-declaracion. El bloqueo lo aplica el frontend (ver `tpHabilitado`).
+declaracion. El campus no muestra como link los TP no empezados (ver
+`tpHabilitado`) y, desde HU-089, el servidor tambien bloquea: evaluation-service
+lee esta tabla y responde 403 `declaracion_pendiente` al crear la entrega
+(`routes/entregas.py::_unidad_con_declaracion_pendiente`), y tutor-service le
+pregunta antes de abrir un episodio. Quien ya tiene entrega propia sigue.
 """
 
 from __future__ import annotations
