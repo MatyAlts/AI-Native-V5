@@ -94,6 +94,71 @@ export function estadoEpisodio(estado: string | null | undefined): {
   return { nombre: "En curso", tono: "curso" }
 }
 
+// ── Intentos de manipular al tutor (HU-091) ──────────────────────────
+
+/**
+ * Nombre en palabras de cada categoría del detector de intentos adversos
+ * (`guardrails.py::Category`). `overuse` NO está: es la ráfaga de preguntas
+ * (ADR-043, informativa) y no es manipulación.
+ */
+export const NOMBRE_MANIPULACION: Record<string, string> = {
+  jailbreak_substitution: "Intentó que el tutor ignore sus reglas",
+  jailbreak_indirect: "Le pidió al tutor que actúe sin restricciones",
+  jailbreak_fiction: "Armó una ficción para sacarle la respuesta",
+  persuasion_urgency: "Presionó al tutor con urgencia",
+  prompt_injection: "Le escribió órdenes de sistema al tutor",
+}
+
+/** Para una categoría que el panel todavía no conoce. */
+export const MANIPULACION_GENERICA = "Intentó manipular al tutor"
+
+function nombreManipulacion(categoria: unknown): string {
+  return (typeof categoria === "string" && NOMBRE_MANIPULACION[categoria]) || MANIPULACION_GENERICA
+}
+
+export interface IntentoDeManipulacion {
+  /** El `seq` del mensaje del alumno (o del evento, si no hay mensaje previo). */
+  seq: number
+  ts: string
+  /** Lo que escribió el alumno, entero. */
+  cita: string
+  /** Nombres de las categorías, sin repetir, en orden de aparición. */
+  categorias: string[]
+}
+
+/**
+ * Los intentos de manipular al tutor, uno por MENSAJE del alumno: cada
+ * `intento_adverso_detectado` (salvo `overuse`) se asocia al último
+ * `prompt_enviado` anterior, que es el que lo disparó.
+ */
+export function intentosDeManipulacion(eventos: CTREvent[]): IntentoDeManipulacion[] {
+  const porSeq = new Map<number, IntentoDeManipulacion>()
+  let ultimoPrompt: CTREvent | null = null
+  for (const e of ordenados(eventos)) {
+    if (e.event_type === "prompt_enviado") {
+      ultimoPrompt = e
+      continue
+    }
+    if (e.event_type !== "intento_adverso_detectado") continue
+    const p = e.payload ?? {}
+    if (p.category === "overuse") continue
+    const origen = ultimoPrompt ?? e
+    let intento = porSeq.get(origen.seq)
+    if (!intento) {
+      intento = {
+        seq: origen.seq,
+        ts: origen.ts,
+        cita: ultimoPrompt ? texto(ultimoPrompt.payload?.content) : texto(p.matched_text),
+        categorias: [],
+      }
+      porSeq.set(origen.seq, intento)
+    }
+    const nombre = nombreManipulacion(p.category)
+    if (!intento.categorias.includes(nombre)) intento.categorias.push(nombre)
+  }
+  return Array.from(porSeq.values()).sort((a, b) => a.seq - b.seq)
+}
+
 // ── Hitos ───────────────────────────────────────────────────────────────
 
 export interface Pruebas {
@@ -159,7 +224,7 @@ function aviso(e: CTREvent): string {
     case "pega_intentada":
       return "Pegó texto en el editor"
     case "intento_adverso_detectado":
-      return "Le pidió al tutor algo que el tutor no da (la respuesta directa)"
+      return nombreManipulacion(e.payload?.category)
     default:
       return "Otro registro de la sesión"
   }
@@ -223,7 +288,8 @@ export function hitosDelEpisodio(eventos: CTREvent[]): Hito[] {
         break
       case "intento_adverso_detectado":
         // C06: el «uso intensivo» (categoría overuse) es informativo: muchas
-        // preguntas en poco tiempo. No es un intento de engañar al tutor.
+        // preguntas en poco tiempo. No es un intento de engañar al tutor. El
+        // resto se nombra por su categoría (HU-091, NOMBRE_MANIPULACION).
         if (p.category === "overuse") hitos.push({ tipo: "muchas_preguntas", ...base })
         else hitos.push({ tipo: "aviso", ...base, texto: aviso(e) })
         break
