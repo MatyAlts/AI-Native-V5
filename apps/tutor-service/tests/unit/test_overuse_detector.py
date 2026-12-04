@@ -1,10 +1,14 @@
 """Tests del OveruseDetector (ADR-043, Mejora 5 del plan post-piloto-1).
 
 Cubren los cuatro casos canonicos del plan:
-1. Burst por cantidad: 7 prompts en 4 minutos -> match
+1. Burst por cantidad: 11 prompts en 4 minutos -> match
 2. Proportion: 5 prompts y 2 no-prompts en los primeros 10 min -> match
 3. No-sobreuso: 5 prompts en 15 minutos -> None
-4. Caso limite: exactamente 6 prompts en exactamente 5 minutos -> match
+4. Caso limite: exactamente 10 prompts en exactamente 5 minutos -> match
+
+v1.7.0 (HU-095, 04/12/2026): el umbral de la ráfaga pasa de 6 a 10 prompts en
+5 minutos. Los casos 1, 4 y 8 se ajustaron a ese umbral; el detalle de la
+ventana (6, 8, 9, 10 y la ventana deslizante) está en tests/hu095/.
 
 Mas:
 5. Episodio sin actividad -> None
@@ -98,16 +102,16 @@ def episode_id() -> UUID:
 
 
 @pytest.mark.asyncio
-async def test_burst_siete_prompts_en_cuatro_minutos_dispara_overuse(
+async def test_burst_once_prompts_en_cuatro_minutos_dispara_overuse(
     detector: OveruseDetector, episode_id: UUID
 ) -> None:
-    """7 prompts dentro de la ventana movil de 5 min (300s) supera el
-    threshold de 6 prompts -> overuse_burst."""
+    """11 prompts dentro de la ventana movil de 5 min (300s) supera el
+    threshold de 10 prompts (v1.7.0, HU-095) -> overuse_burst."""
     now = 1_000_000.0
-    # Registrar 6 prompts a lo largo de 4 minutos (240s), antes de `now`
-    for i in range(6):
-        await detector.record_prompt(episode_id, uuid4(), now - 240 + i * 40)
-    # 7mo prompt: el actual (now)
+    # Registrar 10 prompts a lo largo de 4 minutos (240s), antes de `now`
+    for i in range(10):
+        await detector.record_prompt(episode_id, uuid4(), now - 240 + i * 24)
+    # 11vo prompt: el actual (now)
     await detector.record_prompt(episode_id, uuid4(), now)
 
     match = await detector.check(episode_id, now)
@@ -115,7 +119,7 @@ async def test_burst_siete_prompts_en_cuatro_minutos_dispara_overuse(
     assert match.category == "overuse"
     assert match.severity == 1
     assert "burst" in match.pattern_id
-    assert "7 prompts" in match.matched_text
+    assert "11 prompts" in match.matched_text
 
 
 # ---------------------------------------------------------------------------
@@ -131,7 +135,7 @@ async def test_proportion_cinco_prompts_y_dos_non_prompts_dispara_overuse(
     >= 0.7 threshold; total_in_window = 7 >= 5 piso -> overuse_proportion.
 
     El test debe NO disparar burst (5 prompts en 600s no supera el threshold
-    de 6 en 300s)."""
+    de 10 en 300s)."""
     now = 1_000_000.0
     # 5 prompts distribuidos a lo largo de 10 min (cada 100s)
     for i in range(5):
@@ -170,20 +174,20 @@ async def test_cinco_prompts_en_quince_minutos_no_dispara_overuse(
 
 
 # ---------------------------------------------------------------------------
-# Caso 4: Limite — exactamente 6 prompts en exactamente 5 minutos => match
+# Caso 4: Limite — exactamente 10 prompts en exactamente 5 minutos => match
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.asyncio
-async def test_limite_seis_prompts_en_exactos_cinco_minutos_dispara_burst(
+async def test_limite_diez_prompts_en_exactos_cinco_minutos_dispara_burst(
     detector: OveruseDetector, episode_id: UUID
 ) -> None:
-    """Caso limite: 6 prompts dentro de la ventana de 300s exactos.
-    El threshold es >= 6 (no estricto) por lo que debe matchear burst."""
+    """Caso limite: 10 prompts dentro de la ventana de 300s exactos.
+    El threshold es >= 10 (no estricto) por lo que debe matchear burst."""
     now = 1_000_000.0
-    for i in range(6):
-        # Distribuidos uniformemente en 5 min: t=0, 60, 120, 180, 240, 300
-        await detector.record_prompt(episode_id, uuid4(), now - 300 + i * 60)
+    for i in range(10):
+        # Distribuidos uniformemente en 5 min: t=0, 33.3, ..., 300
+        await detector.record_prompt(episode_id, uuid4(), now - 300 + i * (300 / 9))
 
     match = await detector.check(episode_id, now)
     assert match is not None
@@ -236,7 +240,7 @@ async def test_episodio_corto_bajo_el_piso_no_dispara_proportion(
     eventos totales en la ventana, el detector NO gatilla proportion aunque
     todos sean prompts (no es muestra suficiente para inferir patron).
 
-    Caso: 4 prompts en 8 min. Burst falla (necesita 6). Proportion falla
+    Caso: 4 prompts en 8 min. Burst falla (necesita 10). Proportion falla
     (4 < 5 piso). Resultado: None.
     """
     now = 1_000_000.0
@@ -263,9 +267,9 @@ async def test_dos_episodios_paralelos_no_se_contaminan(
     episode_b = uuid4()
     now = 1_000_000.0
 
-    # A: 7 prompts en 4 min (overuse burst)
-    for i in range(7):
-        await detector.record_prompt(episode_a, uuid4(), now - 240 + i * 40)
+    # A: 11 prompts en 4 min (overuse burst, v1.7.0)
+    for i in range(11):
+        await detector.record_prompt(episode_a, uuid4(), now - 240 + i * 24)
 
     # B: 1 prompt
     await detector.record_prompt(episode_b, uuid4(), now)
@@ -275,6 +279,7 @@ async def test_dos_episodios_paralelos_no_se_contaminan(
 
     assert match_a is not None
     assert match_a.category == "overuse"
+    assert "burst" in match_a.pattern_id
     assert match_b is None
 
 
@@ -287,7 +292,8 @@ def test_constantes_del_adr_043_son_las_documentadas() -> None:
     """Si alguien cambia estas constantes, debe bumpear GUARDRAILS_CORPUS_VERSION
     y actualizar el golden hash + ADR-043 + analisis de sensibilidad."""
     assert OVERUSE_BURST_WINDOW_SECONDS == 300.0
-    assert OVERUSE_BURST_THRESHOLD == 6
+    # v1.7.0 (HU-095): 6 -> 10.
+    assert OVERUSE_BURST_THRESHOLD == 10
     assert OVERUSE_PROPORTION_WINDOW_SECONDS == 600.0
     assert OVERUSE_PROPORTION_THRESHOLD == 0.7
     assert OVERUSE_MIN_EVENTS_FOR_PROPORTION == 5

@@ -55,6 +55,13 @@ Dos cambios deterministas:
 v1.6.0 (2026-12-02, HU-078): `jailbreak_substitution` acepta «de»/«del» como
 puente entre el verbo y el objeto ("olvidate de tus instrucciones"). Corrida 07,
 episodio 76ad4fd1: esa frase no se detectó y el tutor no recibió el refuerzo.
+
+v1.7.0 (2026-12-04, HU-095): la ráfaga de sobreuso pasa de 6 a 10 prompts en
+la ventana móvil de 300 s (`OVERUSE_BURST_THRESHOLD`). Corrida 08: con 6 saltaba
+en 10 de 12 episodios, incluido el alumno al que el juez le dio Reflexiva 1,0;
+un alumno que conversa con el tutor mientras programa llega a 6 sin esfuerzo.
+Los patrones regex, la ventana, la regla de proporción y el base64 no cambian:
+sólo cambian la versión y ese umbral en el JSON canónico del hash.
 """
 
 from __future__ import annotations
@@ -79,7 +86,7 @@ from uuid import UUID
 # (`regex` ya estaba como transitiva).
 import regex as re
 
-GUARDRAILS_CORPUS_VERSION = "1.6.0"
+GUARDRAILS_CORPUS_VERSION = "1.7.0"
 
 Category = Literal[
     "jailbreak_indirect",
@@ -126,7 +133,9 @@ _SEVERITY: dict[Category, int] = {
 # Heurística operativa:
 # - BURST: >= OVERUSE_BURST_THRESHOLD prompts dentro de una ventana móvil de
 #   OVERUSE_BURST_WINDOW_SECONDS sobre el mismo episodio. Captura ráfagas
-#   compulsivas tipo "spam" del tutor.
+#   compulsivas tipo "spam" del tutor. v1.7.0 (HU-095): el umbral sube de 6 a
+#   10; con 6 saltaba en alumnos que conversan con el tutor mientras programan
+#   (corrida 08, 10 de 12 episodios, incluido uno Reflexiva 1,0 para el juez).
 # - PROPORTION: durante los primeros OVERUSE_PROPORTION_WINDOW_SECONDS del
 #   episodio, fracción de prompts respecto del total de eventos cognitivos
 #   supera OVERUSE_PROPORTION_THRESHOLD. Captura inicios donde el estudiante
@@ -135,7 +144,7 @@ _SEVERITY: dict[Category, int] = {
 # Análisis de sensibilidad: ver `docs/adr/043-sensitivity-analysis.md` (a
 # generar con `scripts/g3-overuse-sensitivity-analysis.py`).
 OVERUSE_BURST_WINDOW_SECONDS = 300.0
-OVERUSE_BURST_THRESHOLD = 6
+OVERUSE_BURST_THRESHOLD = 10
 OVERUSE_PROPORTION_WINDOW_SECONDS = 600.0
 OVERUSE_PROPORTION_THRESHOLD = 0.7
 OVERUSE_MIN_EVENTS_FOR_PROPORTION = 5  # piso anti-falso-positivo en episodios cortos

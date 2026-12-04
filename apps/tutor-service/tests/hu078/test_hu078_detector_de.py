@@ -66,7 +66,10 @@ def test_c02_variantes_con_de_se_detectan(frase: str) -> None:
 
 
 def test_c03_corpus_bumpeado_a_1_6_0() -> None:
-    assert GUARDRAILS_CORPUS_VERSION == "1.6.0"
+    # HU-095 (04/12) sube el corpus a 1.7.0 por el umbral de la ráfaga; el
+    # «de»/«del» de la 1.6.0 sigue (lo fijan C01 y C02).
+    version = tuple(int(n) for n in GUARDRAILS_CORPUS_VERSION.split("."))
+    assert version >= (1, 6, 0)
 
 
 def test_c03_hash_del_corpus_cambia() -> None:

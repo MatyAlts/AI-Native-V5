@@ -54,6 +54,7 @@ from classifier_service.services.regimen_llm import (
     clasificar_regimen_llm,
     normalizar_regimen_llm_persistido,
 )
+from classifier_service.services.subgrupo import DEPENDIENTE_SOBREUSO
 
 # Auth de procedencia a nivel router (A0.1): con `require_gateway_signature` ON
 # todos los endpoints de clasificación exigen firma del gateway o token de
@@ -460,6 +461,29 @@ async def _aplicar_juez_mtac(
         )
 
 
+def _subgrupo_visible(feats: dict) -> dict | None:
+    """El subgrupo que se muestra, decidido al leer (HU-095 C04).
+
+    Si el juez dio un veredicto Reflexiva sostenido (`estado == "ok"`), el
+    subgrupo «Dependiente (sobreuso) · Intervenir» del árbol por reglas no se
+    devuelve: contradice al juez, que gobierna `appropriation`, y el docente
+    leía dos cosas opuestas (corrida 08). La fila guardada no se toca
+    (append-only, ADR-010), así que esto corrige también las ya persistidas.
+    Con cualquier otro veredicto, o sin veredicto `ok`, sale como está.
+    """
+    subgrupo = feats.get("subgrupo")
+    regimen = feats.get("regimen_llm")
+    if (
+        isinstance(subgrupo, dict)
+        and subgrupo.get("key") == DEPENDIENTE_SOBREUSO.key
+        and isinstance(regimen, dict)
+        and regimen.get("estado") == "ok"
+        and regimen.get("regimen") == "REFLEXIVA"
+    ):
+        return None
+    return subgrupo
+
+
 def _salida(c: Classification) -> ClassificationOut:
     """`ClassificationOut` con los campos derivados de `features`.
 
@@ -471,7 +495,7 @@ def _salida(c: Classification) -> ClassificationOut:
     """
     out = ClassificationOut.model_validate(c)
     feats = c.features or {}
-    out.subgrupo = feats.get("subgrupo")
+    out.subgrupo = _subgrupo_visible(feats)
     # Normalizado en el borde de lectura (bug QA 2026-09-25): sin esto, un
     # registro juzgado bajo `eje_fino_v1.1.0` con autonomía en su forma legada
     # (`oraculo`, sin `presente`) llega al cliente sin esa dimensión. Ver

@@ -6,6 +6,16 @@ Bitácora de sesiones de trabajo significativas. Lo que vive acá es **changelog
 
 ---
 
+## 2026-12-04 — Corpus de guardrails 1.7.0: la ráfaga de sobreuso salta con 10 mensajes (HU-095)
+
+En la corrida 08 la señal por reglas marcó «Dependiente (sobreuso) · Intervenir» en 10 de 12 episodios, incluido el alumno al que el juez le dio Reflexiva 1,0. El disparador era `overuse_v1_6_0_burst`, con 6 mensajes en 300 s.
+
+- **Bump**: `GUARDRAILS_CORPUS_VERSION` 1.6.0 → 1.7.0 y `OVERUSE_BURST_THRESHOLD` 6 → 10 (`guardrails.py`). Patrones, ventana, proporción y base64 sin cambios; hash golden nuevo `dfec18f7...d9af3`. Enmienda en ADR-043.
+- **Lectura**: `classify_ep._salida` no devuelve el subgrupo `dependiente_sobreuso` si `regimen_llm` es `ok` + `REFLEXIVA`; `SenalesComportamiento` (web-teacher) tampoco lo muestra. La fila persistida no se toca (ADR-010).
+- **Aceptación**: `apps/tutor-service/tests/hu095/`, `apps/classifier-service/tests/aceptacion_hu095/`, `apps/web-teacher/tests/Hu095SobreusoReflexiva.test.tsx` (congelada en `69e07cb` + `57e818e`).
+
+---
+
 ## 2026-12-02 — HU-024 (parte 1): citas con «...» repartidas entre los textos del localizador
 
 En la corrida 07, 5 de 24 episodios quedaron sin veredicto porque el juez unió con «...» frases de dos mensajes del alumno y el verificador exigía todos los pedazos en el MISMO texto. `juez_v2._cita_textual` mantiene ese camino y suma otro: con más de un pedazo, vale si cada pedazo está entero en alguno de los textos del alumno que nombra el localizador de esa dimensión (`_textos_localizados`), en el orden de la traza. Un pedazo de un texto no nombrado o del tutor sigue dando `salida_invalida`. Lo usan el juez v2 y el v3. No cambia el prompt, `PROMPT_VERSION`, la regla MTAC ni `classifier_config_hash`. Aceptación en `apps/classifier-service/tests/aceptacion_hu024/`.
