@@ -74,11 +74,10 @@
  * N01  Episodio sin intentos adversos: no hay aviso.
  * N02  El «uso intensivo» (`overuse`) no cuenta: solo ráfagas = sin aviso; una
  *      ráfaga más un intento real = «(1)», y la ráfaga no aparece en el aviso.
- * N03  La vista del alumno no cambia: `apps/web-student` igual que en la base
- *      de la rama (744c2d2). Es una guarda: no puede fallar antes de construir.
+ * (N03, la guarda `git diff 744c2d2 -- apps/web-student`, se sacó: en CI el
+ *  clone es shallow y no existe el SHA, y en main fallaría con cualquier cambio
+ *  posterior a web-student. El alcance del PR se revisa en el review.)
  */
-import { execSync } from "node:child_process"
-import { resolve } from "node:path"
 import { cleanup, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { CTREvent } from "../../src/lib/api"
@@ -92,7 +91,6 @@ const getToken = async () => "t"
 const EP = "91919191-0000-4000-8000-000000000091"
 const COM = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
 const H = "a".repeat(64)
-const BASE_SHA = "744c2d2"
 
 const NOMBRES = {
   jailbreak_substitution: "Intentó que el tutor ignore sus reglas",
@@ -436,18 +434,5 @@ describe("HU-091 · el paso a paso nombra la manipulación", () => {
     await waitFor(() => expect(linea.textContent).toContain(JB1))
     expect(within(linea).getAllByText(/Muchas preguntas seguidas/)).toHaveLength(2)
     expect(linea.textContent).toContain(NOMBRES.jailbreak_substitution)
-  })
-})
-
-// ── N03 ────────────────────────────────────────────────────────────────────
-
-describe("HU-091 N03 · la vista del alumno no cambia", () => {
-  it("N03 apps/web-student queda igual que en la base de la rama (guarda)", () => {
-    const raiz = resolve(__dirname, "../../../..")
-    const cambios = execSync(`git diff --name-only ${BASE_SHA} -- apps/web-student`, {
-      cwd: raiz,
-      encoding: "utf8",
-    }).trim()
-    expect(cambios).toBe("")
   })
 })
