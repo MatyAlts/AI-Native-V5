@@ -532,7 +532,13 @@ function SenalesComportamiento({
   // HU-007: con sobreuso el subgrupo «Dependiente (sobreuso)» no se muestra:
   // ya lo dice el veredicto como aviso de frecuencia.
   const sobreuso = classification.pasiva_por_sobreuso === true
-  const visible = sub && sub.key !== "indeterminado" && !sobreuso
+  // HU-095: con veredicto Reflexiva del juez, el sobreuso por reglas no pide
+  // intervenir; el juez manda aunque la respuesta traiga ese subgrupo.
+  const juezReflexiva =
+    classification.regimen_llm?.estado === "ok" &&
+    classification.regimen_llm?.regimen === "REFLEXIVA"
+  const sobreusoTapado = juezReflexiva && sub?.key === "dependiente_sobreuso"
+  const visible = sub && sub.key !== "indeterminado" && !sobreuso && !sobreusoTapado
   const resumen = visible ? PERFIL_RESUMEN[sub.key] : undefined
   return (
     <section
