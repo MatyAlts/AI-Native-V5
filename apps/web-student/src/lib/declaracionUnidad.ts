@@ -9,9 +9,11 @@
  * Quien ya empezo un TP (tiene entrega propia de ese TP) no se traba: la
  * declaracion se agrega a mitad de cursada y no puede cortar un TP en curso.
  *
- * El bloqueo es de la interfaz del campus: el backend no impide abrir un TP
- * por `/materia/<id>?tareaId=`. Es un empujon pedagogico, no un control de
- * seguridad.
+ * Aca se decide solo que TP son link en el campus. Desde HU-089 el servidor
+ * tambien bloquea: entrar por `/materia/<id>?tareaId=` sin declarar recibe un
+ * 403 `declaracion_pendiente` al crear la entrega (evaluation-service) o al
+ * abrir el episodio (tutor-service), y la pagina muestra
+ * `AvisoDeclaracionPendiente` con el link a la Introduccion de la unidad.
  */
 export interface EntradaTpHabilitado {
   /** Las declaraciones de la unidad; null o vacia = no hay nada que declarar. */

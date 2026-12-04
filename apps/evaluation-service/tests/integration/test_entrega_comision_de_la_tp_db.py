@@ -276,9 +276,10 @@ class TestElCaminoFeliz:
     async def test_la_entrega_nace_en_la_comision_de_la_tp(self, db: AsyncSession) -> None:
         tp = await _tp(db, comision=OTRA_COMISION)
         salida, response = await _crear(db, tp=tp, comision=OTRA_COMISION, alumno=uuid.uuid4())
-        # El 201 lo pone el decorator; el endpoint sólo pisa el status para el
-        # 200 idempotente, así que "no lo pisó" es "creó".
-        assert response.status_code is None
+        # Creó: 201. Desde HU-089 el endpoint lo pone explícito (antes lo
+        # dejaba al decorator y acá se veía None); lo que importa es que NO
+        # sea el 200 de la entrega que ya existía.
+        assert response.status_code in (None, 201)
         assert salida.comision_id == OTRA_COMISION
         assert await _comision_de_la_tp(db, tp) == salida.comision_id
 

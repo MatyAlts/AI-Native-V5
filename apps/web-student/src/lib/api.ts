@@ -101,28 +101,54 @@ export class ApiError extends Error {
   readonly status: number
   /** Texto del servidor, solo si es un string legible (los 422 de pydantic son listas). */
   readonly detail: string | null
-  constructor(operacion: string, status: number, detail: string | null) {
+  /**
+   * HU-089: cuando el `detail` del servidor es un objeto `{code, unidad_id,
+   * message}` (p. ej. el 403 `declaracion_pendiente`), su `code` y su
+   * `unidad_id`. `null` en cualquier otro caso.
+   */
+  readonly code: string | null
+  readonly unidad_id: string | null
+  constructor(
+    operacion: string,
+    status: number,
+    detail: string | null,
+    extra: { code?: string | null; unidad_id?: string | null } = {},
+  ) {
     super(`${operacion} failed: ${status}${detail ? ` ${detail}` : ""}`)
     this.name = "ApiError"
     this.status = status
     this.detail = detail
+    this.code = extra.code ?? null
+    this.unidad_id = extra.unidad_id ?? null
   }
+}
+
+/** HU-089: el servidor rechazó empezar el TP porque falta la declaración de la unidad. */
+export function esDeclaracionPendiente(e: unknown): e is ApiError & { unidad_id: string } {
+  return e instanceof ApiError && e.code === "declaracion_pendiente" && e.unidad_id !== null
 }
 
 async function apiErrorDe(operacion: string, r: Response): Promise<ApiError> {
   let detail: string | null = null
+  let code: string | null = null
+  let unidadId: string | null = null
   try {
     const texto = await r.text()
     try {
       const body = JSON.parse(texto) as { detail?: unknown }
       if (typeof body.detail === "string") detail = body.detail
+      else if (body.detail && typeof body.detail === "object" && !Array.isArray(body.detail)) {
+        const d = body.detail as { code?: unknown; unidad_id?: unknown }
+        if (typeof d.code === "string") code = d.code
+        if (typeof d.unidad_id === "string") unidadId = d.unidad_id
+      }
     } catch {
       // cuerpo no JSON: sin detail, el mensaje para el alumno es el generico
     }
   } catch {
     // sin cuerpo legible
   }
-  return new ApiError(operacion, r.status, detail)
+  return new ApiError(operacion, r.status, detail, { code, unidad_id: unidadId })
 }
 
 export async function openEpisode(
@@ -1400,7 +1426,7 @@ export async function createOrGetEntrega(
     headers: await authHeaders(getToken),
     body: JSON.stringify(payload),
   })
-  if (!r.ok) throw new Error(`create entrega failed: ${r.status}`)
+  if (!r.ok) throw await apiErrorDe("create entrega", r)
   return (await r.json()) as Entrega
 }
 

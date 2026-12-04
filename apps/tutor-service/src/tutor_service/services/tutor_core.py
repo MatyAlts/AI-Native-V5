@@ -49,6 +49,7 @@ from tutor_service.services.contexto_pseint import (
     CONTEXTO_PSEINT_VERSION,  # noqa: F401 — re-exportada: la versión de la guía se lee desde tutor_core (HU-034 C03)
     contexto_pseint,
 )
+from tutor_service.services.evaluation_client import EvaluationClient
 from tutor_service.services.guardrails import (
     GUARDRAILS_CORPUS_HASH,
     Match,
@@ -98,6 +99,11 @@ CONTEXTO_NO_DISPONIBLE_LOG = "tutor_contexto_no_disponible"
 # reintento deje de matchear la idempotencia del worker.
 _REFLEXION_NAMESPACE = UUID("6f1c9a2e-3b47-5d18-9e0a-7c25d4f83b61")
 
+
+# HU-089: mismo texto que devuelve el evaluation-service al crear la entrega.
+MENSAJE_DECLARACION_PENDIENTE = (
+    "Antes de empezar, completá «¿Estás listo para el TP?» en la Introducción de la unidad."
+)
 
 # UUID fijo del service-account del tutor (no cambia entre tenants)
 TUTOR_SERVICE_USER_ID = UUID("00000000-0000-0000-0000-000000000010")
@@ -255,6 +261,7 @@ class TutorCore:
         detect_adversarial: Callable[[str], list[Match]] | None = None,
         overuse_detector: OveruseDetector | None = None,
         rag_enabled: bool = True,
+        evaluation: EvaluationClient | None = None,
     ) -> None:
         self.governance = governance
         self.content = content
@@ -262,6 +269,8 @@ class TutorCore:
         self.ctr = ctr
         self.sessions = sessions
         self.academic = academic
+        # HU-089: con None no se chequea la declaración (como `academic`).
+        self.evaluation = evaluation
         self.default_prompt_name = default_prompt_name
         self.default_prompt_version = default_prompt_version
         self.default_model = default_model
@@ -306,6 +315,16 @@ class TutorCore:
                 tarea_id=problema_id,
                 tenant_id=tenant_id,
                 comision_id=comision_id,
+            )
+
+        # 0a. HU-089: sin la declaración «¿Estás listo para el TP?» de la
+        # unidad no se empieza el TP. Antes de buscar episodios abiertos, de
+        # crear sesión o de publicar al CTR.
+        if self.evaluation is not None:
+            await self._validate_declaracion(
+                tarea_id=problema_id,
+                tenant_id=tenant_id,
+                student_pseudonym=student_pseudonym,
             )
 
         # 0b. ADR-047: resolver el Ejercicio standalone por UUID + su `orden`
@@ -2287,6 +2306,42 @@ class TutorCore:
                 "evaluation_service check failed for ejercicio_orden=%d; allowing episode open",
                 ejercicio_orden,
                 exc_info=True,
+            )
+
+    async def _validate_declaracion(
+        self,
+        tarea_id: UUID,
+        tenant_id: UUID,
+        student_pseudonym: UUID,
+    ) -> None:
+        """403 `declaracion_pendiente` si al alumno le falta la declaración (HU-089).
+
+        Falla soft a propósito (N02): si el evaluation-service no responde, el
+        episodio se abre y queda un WARNING. El gate fuerte es el de crear la
+        entrega, que vive en la misma base que la declaración.
+        """
+        assert self.evaluation is not None
+        try:
+            unidad = await self.evaluation.declaracion_pendiente(
+                tarea_id=tarea_id,
+                tenant_id=tenant_id,
+                student_pseudonym=student_pseudonym,
+            )
+        except Exception:
+            logger.warning(
+                "chequeo de declaracion fallo para tarea=%s; se abre el episodio igual",
+                tarea_id,
+                exc_info=True,
+            )
+            return
+        if unidad is not None:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail={
+                    "code": "declaracion_pendiente",
+                    "unidad_id": str(unidad),
+                    "message": MENSAJE_DECLARACION_PENDIENTE,
+                },
             )
 
     # ── Helpers ─────────────────────────────────────────────────────────

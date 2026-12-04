@@ -4,7 +4,9 @@ Flujo de estado:
   draft -> submitted -> graded -> returned -> (re-submit -> submitted)
 
 Endpoints:
-  POST   /api/v1/entregas                      crear draft (idempotente)
+  POST   /api/v1/entregas                      crear draft (idempotente; 403 si falta
+                                                la declaración de la unidad, HU-089)
+  GET    /api/v1/entregas/declaracion-pendiente ¿falta la declaración? (lo usa el tutor)
   GET    /api/v1/entregas                      listar con filtros
   GET    /api/v1/entregas/conteos              totales por estado (mismo alcance)
   GET    /api/v1/entregas/{id}                 detalle
@@ -42,6 +44,7 @@ from evaluation_service.schemas.entrega import (
     CalificacionCreate,
     CalificacionOut,
     CalificacionUpdate,
+    DeclaracionPendienteOut,
     EntregaArtefactoOut,
     EntregaConteosOut,
     EntregaCreate,
@@ -60,6 +63,13 @@ _OVERSIGHT_ROLES = frozenset({"superadmin", "docente_admin"})
 # Quién puede leer el código de un alumno que no es él mismo. Es el mismo set
 # que ve la cola de corrección: leer la entrega es parte de corregirla.
 _READ_ARTEFACTO_ROLES = _DOCENTE_ROLES
+
+# HU-089: lo que ve el alumno cuando intenta empezar un TP sin haber hecho la
+# declaración «¿Estás listo para el TP?» de su unidad (HU-085). El tutor-service
+# devuelve el mismo texto al abrir un episodio.
+MENSAJE_DECLARACION_PENDIENTE = (
+    "Antes de empezar, completá «¿Estás listo para el TP?» en la Introducción de la unidad."
+)
 
 # ── Endpoints de Entregas ─────────────────────────────────────────────────
 
@@ -94,6 +104,17 @@ async def create_entrega(
     if existing is not None:
         response.status_code = status.HTTP_200_OK
         return EntregaOut.model_validate(existing)
+
+    # HU-089: sin la declaración de la unidad no se EMPIEZA el TP. Va después
+    # de mirar la entrega existente a propósito: quien ya empezó sigue (N01).
+    unidad_pendiente = await _unidad_con_declaracion_pendiente(
+        db, data.tarea_practica_id, student_id
+    )
+    if unidad_pendiente is not None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=_detalle_declaracion_pendiente(unidad_pendiente),
+        )
 
     # Sembrar los ejercicios que la TP declara, todos incompletos. Antes esto
     # nacía `[]`, y el submit sólo validaba `if estados:` — con la lista vacía
@@ -146,6 +167,9 @@ async def create_entrega(
         )
 
     await db.refresh(entrega)
+    # Explícito aunque coincide con el del decorador: deja claro en la ruta
+    # que el 200 es sólo para la entrega que ya existía.
+    response.status_code = status.HTTP_201_CREATED
     return EntregaOut.model_validate(entrega)
 
 
@@ -208,6 +232,25 @@ async def list_entregas(
         data=data,
         meta=EntregaListMeta(cursor_next=cursor_next, limit=limit),
     )
+
+
+# Declarada ANTES de `/{entrega_id}` por lo mismo que `/conteos`.
+@router.get("/declaracion-pendiente", response_model=DeclaracionPendienteOut)
+async def declaracion_pendiente(
+    tarea_practica_id: UUID,
+    user: User = Depends(require_permission("entrega", "create")),
+    db: AsyncSession = Depends(get_db),
+) -> DeclaracionPendienteOut:
+    """¿A quien llama le falta la declaración de la unidad para empezar este TP?
+
+    HU-089. Lo consulta el tutor-service antes de abrir un episodio, con la
+    identidad del alumno. Mismo criterio que `create_entrega`: con entrega
+    propia del TP ya empezó y no hay nada pendiente (N01).
+    """
+    if await _find_existing_entrega(db, tarea_practica_id, user.id) is not None:
+        return DeclaracionPendienteOut(pendiente=False, unidad_id=None)
+    unidad = await _unidad_con_declaracion_pendiente(db, tarea_practica_id, user.id)
+    return DeclaracionPendienteOut(pendiente=unidad is not None, unidad_id=unidad)
 
 
 # Declarada ANTES de `/{entrega_id}`: FastAPI matchea en orden de registro, y
@@ -1490,6 +1533,51 @@ async def _persistir_artefactos(
     # dé siempre el mismo hash sin depender del orden en que llegó.
     canonical = "|".join(f"{a.orden}:{a.sha256}" for a in entrega.artefactos)
     entrega.artefacto_sha256 = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def _detalle_declaracion_pendiente(unidad_id: UUID) -> dict[str, str]:
+    return {
+        "code": "declaracion_pendiente",
+        "unidad_id": str(unidad_id),
+        "message": MENSAJE_DECLARACION_PENDIENTE,
+    }
+
+
+async def _unidad_con_declaracion_pendiente(
+    db: AsyncSession, tarea_practica_id: UUID, student_pseudonym: UUID
+) -> UUID | None:
+    """La unidad del TP si le falta a ESTE alumno su declaración (HU-089).
+
+    Hay pendiente sólo si la unidad tiene al menos una declaración no vacía y
+    el alumno no tiene fila en `declaraciones_unidad` para ella. TP inexistente,
+    borrado, sin unidad o unidad sin declaraciones: nada pendiente.
+
+    `unidades` y `declaraciones_unidad` son de academic-service pero viven en
+    `academic_main` (con RLS por tenant), así que se leen por SQL crudo, mismo
+    criterio que `_ejercicios_esperados`. La fila de `declaraciones_unidad` sólo
+    existe si el alumno marcó todas (`declaracion_service.registrar`).
+    """
+    rows = await db.execute(
+        text(
+            "SELECT u.id, u.declaraciones, EXISTS ("
+            "  SELECT 1 FROM declaraciones_unidad d"
+            "  WHERE d.unidad_id = u.id AND d.student_pseudonym = :alumno"
+            ") "
+            "FROM tareas_practicas tp "
+            "JOIN unidades u ON u.id = tp.unidad_id AND u.deleted_at IS NULL "
+            "WHERE tp.id = :tp AND tp.deleted_at IS NULL"
+        ),
+        {"tp": str(tarea_practica_id), "alumno": str(student_pseudonym)},
+    )
+    fila = rows.first()
+    if fila is None:
+        return None
+    unidad_id, declaraciones, declarada = fila[0], fila[1], fila[2]
+    if declarada:
+        return None
+    if not any(isinstance(d, str) and d.strip() for d in (declaraciones or [])):
+        return None
+    return unidad_id if isinstance(unidad_id, UUID) else UUID(str(unidad_id))
 
 
 async def _find_existing_entrega(

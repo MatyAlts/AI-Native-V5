@@ -319,6 +319,17 @@ class EntregaListResponse(BaseModel):
     meta: EntregaListMeta
 
 
+class DeclaracionPendienteOut(BaseModel):
+    """`GET /api/v1/entregas/declaracion-pendiente` (HU-089).
+
+    `pendiente` es True si a quien llama le falta la declaración «¿Estás listo
+    para el TP?» de la unidad del TP y todavía no tiene entrega propia.
+    """
+
+    pendiente: bool
+    unidad_id: UUID | None = None
+
+
 class EntregaConteosOut(BaseModel):
     """Totales por estado para `GET /api/v1/entregas/conteos`.
 

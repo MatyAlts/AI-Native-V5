@@ -26,6 +26,7 @@ import { useQuery } from "@tanstack/react-query"
 import { Link, createFileRoute, useNavigate, useParams } from "@tanstack/react-router"
 import { useEffect, useRef, useState } from "react"
 import { z } from "zod"
+import { AvisoDeclaracionPendiente } from "../components/AvisoDeclaracionPendiente"
 import { ExerciseListView } from "../components/ExerciseListView"
 import { GradeDetailView } from "../components/GradeDetailView"
 import { OpeningStage } from "../components/OpeningStage"
@@ -33,6 +34,7 @@ import {
   type AvailableTarea,
   type Entrega,
   type MateriaInscripta,
+  esDeclaracionPendiente,
   fetchConfigHashes,
   getEntregaForTp,
   getEpisodeState,
@@ -86,6 +88,8 @@ type MateriaPageView =
        * vuelve al campus (TP monolitico ya entregado, HU-041). */
       back: MateriaPageView | null
     }
+  /** HU-089: el servidor no deja empezar el TP sin la declaración de la unidad. */
+  | { kind: "declaracion-pendiente"; tarea: AvailableTarea; unidadId: string }
   | {
       kind: "opening"
       tarea: AvailableTarea
@@ -314,6 +318,10 @@ function MateriaPage() {
       // entrada; si quedara, el "atras" desde el episodio abriria otro.
       navigate({ to: "/episodio/$id", params: { id: res.episode_id }, replace: ejercicio == null })
     } catch (e) {
+      if (esDeclaracionPendiente(e)) {
+        setView({ kind: "declaracion-pendiente", tarea, unidadId: e.unidad_id })
+        return
+      }
       setView({
         kind: "opening",
         tarea,
@@ -391,6 +399,13 @@ function MateriaPage() {
             })
           }
           onBack={() => irAlCampus(navigate, materia.comision_id, currentView.tarea, false)}
+        />
+      )}
+
+      {currentView.kind === "declaracion-pendiente" && (
+        <AvisoDeclaracionPendiente
+          comisionId={materia.comision_id}
+          unidadId={currentView.unidadId}
         />
       )}
 
