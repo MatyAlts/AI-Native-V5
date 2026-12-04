@@ -31,7 +31,14 @@ export interface Destino {
 }
 
 export type Instr =
-  | { k: "definir"; vars: { nombre: string; clave: string }[]; tipo: Tipo; linea: number }
+  | {
+      k: "definir"
+      vars: { nombre: string; clave: string }[]
+      tipo: Tipo
+      /** La palabra de tipo tal como vino en el fuente (`Caracter`, `CADENA`…); solo la usa el diagrama. */
+      tipoEscrito: string
+      linea: number
+    }
   | { k: "dimension"; decls: { nombre: string; clave: string; dims: Expr[] }[]; linea: number }
   | { k: "asignar"; destino: Destino; e: Expr; linea: number }
   | { k: "leer"; destinos: Destino[]; linea: number }
@@ -599,9 +606,10 @@ class Parser {
         "Falta el tipo de dato o no es válido: usá Entero, Real, Cadena o Logico.",
       )
     }
+    const tipoEscrito = t.v
     this.avanzar()
     this.cerrarInstruccion()
-    return { k: "definir", vars, tipo, linea }
+    return { k: "definir", vars, tipo, tipoEscrito, linea }
   }
 
   private dimension(): Instr {
