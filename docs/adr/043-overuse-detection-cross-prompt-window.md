@@ -114,6 +114,12 @@ Un análisis empírico ex-post sobre los datos del piloto-1 puede refinar estos 
 - No afecta los hashes deterministas de los eventos del CTR.
 - No requiere migración de Postgres ni de Casbin.
 
+## Enmienda 2026-12-04 — umbral burst a 10 (corpus 1.7.0, HU-095)
+
+El umbral `OVERUSE_BURST_THRESHOLD` pasa de 6 a 10 prompts en la misma ventana de 300 s (sigue siendo `>=`). En la corrida 08 (03/12/2026) la ráfaga saltó en 10 de 12 episodios, incluido el del alumno al que el juez MTAC le dio Reflexiva 1,0: un estudiante que conversa con el tutor mientras programa llega a seis mensajes en cinco minutos sin esfuerzo, así que el supuesto de «uno cada uno a dos minutos» de la sección anterior no se sostuvo. Diez en cinco minutos (uno cada treinta segundos sostenido) vuelve a separar la ráfaga compulsiva de la conversación normal.
+
+El cambio va como versión nueva del corpus (`GUARDRAILS_CORPUS_VERSION = "1.7.0"`, `pattern_id = "overuse_v1_7_0_burst"`). Los patrones regex, la ventana, la regla de proporción (600 s, 0,7, piso 5) y el preprocesamiento base64 no cambian; el hash del corpus cambia sólo por la versión y el umbral, y los eventos viejos conservan el hash de la 1.6.0. Aparte, el classifier-service deja de devolver el subgrupo «Dependiente (sobreuso)» cuando el juez dio un veredicto Reflexiva `ok` (decisión de lectura en `_salida`; la fila guardada no cambia).
+
 ## Referencias
 
 - ADR-019 — Fase A de guardrails (preprocesamiento regex de prompts), cuya cláusula sobre `overuse` como agenda futura este ADR supersede parcialmente.
