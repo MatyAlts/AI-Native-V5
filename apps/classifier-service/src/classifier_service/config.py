@@ -83,9 +83,12 @@ class Settings(BaseSettings):
     eje_fino_juez_version: Literal["v1", "v2", "v3"] = "v1"
     # HU-009 (N03): qué prompt usa el juez v3. Las versiones viven juntas en
     # `juez_v3.PROMPTS_V3`; cada veredicto persiste la `prompt_version` usada.
-    eje_fino_juez_v3_prompt: Literal["mtac_v2_juez_v3.0.0", "mtac_v2_juez_v3.1.0"] = (
-        "mtac_v2_juez_v3.1.0"
-    )
+    # HU-094: "mtac_v2_juez_v3.2.0" ve la manipulación, las salidas de tema y
+    # la copia de lo que dicta el tutor. Se prende por env
+    # (EJE_FINO_JUEZ_V3_PROMPT); el default sigue en la v3.1.0.
+    eje_fino_juez_v3_prompt: Literal[
+        "mtac_v2_juez_v3.0.0", "mtac_v2_juez_v3.1.0", "mtac_v2_juez_v3.2.0"
+    ] = "mtac_v2_juez_v3.1.0"
 
     # ADR-023 / ADR-045 (Mejora 3 plan post-piloto-1, sub-componente G8b):
     # override lexico de `anotacion_creada` sobre contenido textual con
