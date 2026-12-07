@@ -94,6 +94,7 @@ export function crearDepurador(fuente: string, opciones: OpcionesEjecucion): Res
   )
   interprete.depurando = true
   interprete.forzarDefinir = perfil.forzarDefinir
+  interprete.asigna = perfil.igualAsigna ? "=" : "<-"
   const gen = interprete.principal()
   const filas: FilaPrueba[] = []
   let resultado: ResultadoEjecucion | null = null

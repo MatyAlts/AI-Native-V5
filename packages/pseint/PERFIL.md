@@ -181,6 +181,11 @@ convención de PSeInt:
 | cabecera del `Para` | hexágono (`para`) |
 | `SubProceso` llamado como instrucción | rectángulo con doble borde (`llamada`) |
 
+La asignación se dibuja con el símbolo del perfil: `=` con el de la plataforma
+(la cátedra asigna con `=`) y `<-` con el oficial, escriba el alumno `=` o `<-`.
+Vale para la instrucción, la cabecera del `Para` y la variable de retorno de una
+`Funcion`. Los mensajes de error que nombran la asignación usan el mismo símbolo.
+
 Las salidas del `Si` son F a la izquierda y V a la derecha. En `Repetir…Hasta
 Que` se vuelve al cuerpo por F (con `Mientras Que`, por V). El `Segun` tiene
 una salida por caso más "De Otro Modo", aunque el fuente no lo escriba (si

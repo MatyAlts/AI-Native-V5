@@ -87,6 +87,7 @@ async function correr(
   }
   const interprete = new Interprete(programa, (t) => escribir?.(t), maxPasos)
   interprete.forzarDefinir = perfil.forzarDefinir
+  interprete.asigna = perfil.igualAsigna ? "=" : "<-"
   const gen = interprete.principal()
   try {
     let paso = gen.next()
