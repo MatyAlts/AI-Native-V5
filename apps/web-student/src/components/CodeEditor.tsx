@@ -95,6 +95,7 @@ import { registerPseintSnippets, registrarLenguajePseint } from "../lib/pseintSn
 import { extractPyodideErrorLine, extractPyodideErrorLineNumber } from "../lib/pyodideError"
 import { registerPythonSnippets } from "../lib/pythonSnippets"
 import { runRemote } from "../lib/runRemote"
+import { SINTAXIS_EN_VIVO_DEBOUNCE_MS, errorDeSintaxisEnVivo } from "../lib/sintaxisEnVivo"
 import { type TestCaseResult, contarTests, resolverVeredictosPython } from "../lib/veredictoTests"
 
 type PyodideAPI = {
@@ -486,6 +487,36 @@ export function CodeEditor({
         setDiagramaError(r.error)
       }
     }, DIAGRAMA_DEBOUNCE_MS)
+    return () => clearTimeout(t)
+  }, [code, esPseint])
+  // P10 (07/12/2026): errores de sintaxis de PSeInt mientras se escribe. Marca
+  // la linea (subrayado + mensaje al pasar el mouse) y muestra la misma frase
+  // debajo del editor. Dueno de marcadores propio, para no pisar ni ser pisado
+  // por el de la corrida ("pyodide-run"). Local: no emite nada al CTR.
+  const [errorVivo, setErrorVivo] = useState<ErrorPseint | null>(null)
+  useEffect(() => {
+    if (!esPseint) return
+    const t = setTimeout(() => {
+      const err = errorDeSintaxisEnVivo(code, plantillaRef.current)
+      setErrorVivo(err)
+      const model = editorRef.current?.getModel()
+      const monaco = monacoRef.current
+      if (!model || !monaco) return
+      if (!err || err.linea < 1 || err.linea > model.getLineCount()) {
+        monaco.editor.setModelMarkers(model, "pseint-vivo", [])
+        return
+      }
+      monaco.editor.setModelMarkers(model, "pseint-vivo", [
+        {
+          startLineNumber: err.linea,
+          endLineNumber: err.linea,
+          startColumn: 1,
+          endColumn: model.getLineMaxColumn(err.linea),
+          message: err.mensaje,
+          severity: monaco.MarkerSeverity.Error,
+        },
+      ])
+    }, SINTAXIS_EN_VIVO_DEBOUNCE_MS)
     return () => clearTimeout(t)
   }, [code, esPseint])
   // Persistencia del tamano del panel editor/salida (patron ED-2, ver las
@@ -2647,6 +2678,20 @@ def __tutor_run_tests(student_code, cases_json):
             data-testid="code-editor-container"
             className="flex-1 min-h-[140px]"
           />
+          {esPseint && errorVivo && (
+            <output
+              data-testid="sintaxis-en-vivo"
+              className="flex items-start gap-2 border-t border-border bg-danger-soft px-3 py-2 text-xs text-danger"
+            >
+              <span aria-hidden="true">⚠</span>
+              <span>
+                <b className="font-semibold">Línea {errorVivo.linea}:</b> {errorVivo.mensaje}
+                <span className="mt-0.5 block text-muted">
+                  Se revisa mientras escribís. Podés Ejecutar igual.
+                </span>
+              </span>
+            </output>
+          )}
         </Panel>
 
         {/* Manubrio del divisor editor/salida. Area de agarre mas alta que el
