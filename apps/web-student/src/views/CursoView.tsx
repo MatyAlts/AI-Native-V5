@@ -24,10 +24,10 @@
  * propias) con react-query; `["mis-materias"]` es la misma key que la home y
  * la barra, asi que entrar desde la home no repite ese fetch.
  */
-import { HelpButton, HtmlAislado } from "@platform/ui"
-import { useQuery } from "@tanstack/react-query"
-import { Link } from "@tanstack/react-router"
-import type { ReactNode } from "react"
+import { HelpButton, HtmlAislado, Modal } from "@platform/ui"
+import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { Link, useNavigate } from "@tanstack/react-router"
+import { type ReactNode, useState } from "react"
 import {
   type AvailableTarea,
   type TokenGetter,
@@ -37,6 +37,7 @@ import {
   listMisMaterias,
   listTodasLasTareas,
   listUnidades,
+  salirDeComision,
 } from "../lib/api"
 import {
   type EstadoUnidad,
@@ -111,6 +112,7 @@ export function CursoView({ comisionId, getToken, hoy }: CursoViewProps) {
     queryKey: ["campus", "bienvenida", comisionId],
     queryFn: () => getBienvenida(comisionId, getToken),
   })
+  const [salirAbierto, setSalirAbierto] = useState(false)
 
   if (materias.isLoading) return <CampusCargando />
   if (materias.error) return <CampusError texto="No pudimos cargar tus cursos." />
@@ -169,6 +171,13 @@ export function CursoView({ comisionId, getToken, hoy }: CursoViewProps) {
                 />
               </div>
             )}
+            <button
+              type="button"
+              onClick={() => setSalirAbierto(true)}
+              className="text-xs text-muted underline underline-offset-2 hover:text-body"
+            >
+              Salir de la comisión
+            </button>
             <HelpButton title={materia.nombre} content={helpContent.campusCurso} />
           </div>
         </div>
@@ -239,7 +248,95 @@ export function CursoView({ comisionId, getToken, hoy }: CursoViewProps) {
           </div>
         </section>
       )}
+
+      <SalirDeComisionModal
+        abierto={salirAbierto}
+        onCerrar={() => setSalirAbierto(false)}
+        comision={comision}
+        comisionId={comisionId}
+        getToken={getToken}
+      />
     </CampusPagina>
+  )
+}
+
+/**
+ * HU-096: confirmacion para salir de la comision. La baja es logica: el
+ * trabajo del alumno queda guardado y volver con el codigo lo reinscribe.
+ */
+function SalirDeComisionModal({
+  abierto,
+  onCerrar,
+  comision,
+  comisionId,
+  getToken,
+}: {
+  abierto: boolean
+  onCerrar: () => void
+  comision: string
+  comisionId: string
+  getToken: TokenGetter
+}) {
+  const queryClient = useQueryClient()
+  const navigate = useNavigate()
+  const [enviando, setEnviando] = useState(false)
+  const [error, setError] = useState(false)
+
+  const cerrar = () => {
+    if (enviando) return
+    setError(false)
+    onCerrar()
+  }
+
+  const confirmar = async () => {
+    setEnviando(true)
+    setError(false)
+    try {
+      await salirDeComision(comisionId, getToken)
+      await queryClient.invalidateQueries({ queryKey: ["mis-materias"] })
+      void navigate({ to: "/" })
+    } catch {
+      setError(true)
+      setEnviando(false)
+    }
+  }
+
+  return (
+    <Modal isOpen={abierto} onClose={cerrar} title="Salir de la comisión" size="sm">
+      <div className="flex flex-col gap-3 text-sm leading-relaxed text-body">
+        <p>
+          Vas a salir de <strong className="text-ink">{comision}</strong>. Deja de aparecer en tus
+          cursos.
+        </p>
+        <p>
+          Tu trabajo (entregas, notas y episodios) queda guardado. Si querés volver, entrá de nuevo
+          con el código de la comisión.
+        </p>
+        {error && (
+          <p role="alert" className="text-danger">
+            No pudimos sacarte de la comisión. Probá de nuevo en un momento.
+          </p>
+        )}
+      </div>
+      <div className="mt-5 flex flex-wrap justify-end gap-2">
+        <button
+          type="button"
+          onClick={cerrar}
+          disabled={enviando}
+          className="press-shrink px-4 py-2 text-sm font-medium rounded-md bg-accent-brand text-white hover:bg-accent-brand-deep transition-colors disabled:opacity-60"
+        >
+          Cancelar
+        </button>
+        <button
+          type="button"
+          onClick={() => void confirmar()}
+          disabled={enviando}
+          className="press-shrink px-4 py-2 text-sm font-medium border border-border rounded-md text-body hover:bg-surface-alt transition-colors disabled:opacity-60"
+        >
+          {enviando ? "Saliendo..." : "Salir de la comisión"}
+        </button>
+      </div>
+    </Modal>
   )
 }
 

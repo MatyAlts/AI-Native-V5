@@ -472,6 +472,25 @@ async def remove_docente(
 # ── Inscripciones de comision ─────────────────────────────────────────
 
 
+@comisiones_router.delete(
+    "/{comision_id}/inscripcion",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def leave_comision(
+    comision_id: UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    """El alumno sale de la comisión (HU-096): baja lógica de SU inscripción.
+
+    Como `/join`, basta estar autenticado: no recibe a quién dar de baja, el
+    service usa `user.id`. 404 si el que llama no está inscripto. Su trabajo
+    queda guardado y volver con el código reactiva la inscripción.
+    """
+    svc = ComisionService(db)
+    await svc.leave_comision(comision_id, user)
+
+
 @comisiones_router.get("/{comision_id}/inscripciones", response_model=ListResponse[InscripcionOut])
 async def list_inscripciones(
     comision_id: UUID,

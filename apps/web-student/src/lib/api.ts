@@ -192,6 +192,19 @@ export async function fetchConfigHashes(
   return r.json()
 }
 
+/**
+ * HU-096: el alumno sale de la comision. Baja logica de SU inscripcion (el
+ * servidor usa la identidad del que llama; no se manda cuerpo ni pseudonimo).
+ * Su trabajo queda guardado y volver con el codigo la reactiva.
+ */
+export async function salirDeComision(comisionId: string, getToken?: TokenGetter): Promise<void> {
+  const r = await fetch(`/api/v1/comisiones/${comisionId}/inscripcion`, {
+    method: "DELETE",
+    headers: await authHeaders(getToken),
+  })
+  if (!r.ok) throw new Error(`salir de la comision failed: ${r.status}`)
+}
+
 export async function closeEpisode(
   episodeId: string,
   reason = "student_closed",

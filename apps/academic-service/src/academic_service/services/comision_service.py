@@ -620,15 +620,37 @@ class ComisionService:
                 detail="Código de invitación inválido",
             )
 
+        # Sin filtrar `deleted_at`: la UNIQUE (tenant, comision, student_pseudonym)
+        # no contempla el borrado lógico, así que quien salió de la comisión
+        # (HU-096) vuelve reactivando su fila, no insertando otra.
         existing = await self.session.execute(
             select(Inscripcion).where(
                 Inscripcion.comision_id == comision.id,
                 Inscripcion.student_pseudonym == user.id,
-                Inscripcion.deleted_at.is_(None),
             )
         )
-        if existing.scalar_one_or_none() is not None:
-            return comision  # idempotente: ya inscripto
+        previa = existing.scalar_one_or_none()
+        if previa is not None:
+            if previa.deleted_at is None:
+                return comision  # idempotente: ya inscripto
+            previa.deleted_at = None
+            previa.estado = "activa"
+            self.session.add(
+                AuditLog(
+                    tenant_id=comision.tenant_id,
+                    user_id=user.id,
+                    action="inscripcion.self_enroll",
+                    resource_type="inscripcion",
+                    resource_id=previa.id,
+                    changes={
+                        "invite_code_used": True,
+                        "comision_id": str(comision.id),
+                        "reactivada": True,
+                    },
+                )
+            )
+            await self.session.flush()
+            return comision
 
         insc = Inscripcion(
             id=uuid4(),
@@ -678,6 +700,40 @@ class ComisionService:
             changes={"soft_delete": True},
         )
         self.session.add(audit)
+        await self.session.flush()
+
+    async def leave_comision(self, comision_id: UUID, user: User) -> None:
+        """El alumno sale de una comisión (HU-096): borrado lógico de SU inscripción.
+
+        Solo la del que llama (`student_pseudonym == user.id`); su trabajo
+        (entregas, notas, episodios) no se toca. Volver con el código la
+        reactiva (`join_by_invite_code`).
+        """
+        from academic_service.models.base import utc_now
+
+        result = await self.session.execute(
+            select(Inscripcion).where(
+                Inscripcion.comision_id == comision_id,
+                Inscripcion.student_pseudonym == user.id,
+                Inscripcion.deleted_at.is_(None),
+            )
+        )
+        insc = result.scalar_one_or_none()
+        if insc is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail="Inscripcion no encontrada"
+            )
+        insc.deleted_at = utc_now()
+        self.session.add(
+            AuditLog(
+                tenant_id=insc.tenant_id,
+                user_id=user.id,
+                action="inscripcion.self_delete",
+                resource_type="inscripcion",
+                resource_id=insc.id,
+                changes={"soft_delete": True},
+            )
+        )
         await self.session.flush()
 
     async def list_for_user(
