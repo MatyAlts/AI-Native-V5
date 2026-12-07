@@ -115,7 +115,7 @@ class _Sesion:
         self.ejecutadas: list[object] = []
         self.agregados: list[object] = []
         self.add = MagicMock(side_effect=self.agregados.append)
-        self.add_all = MagicMock(side_effect=lambda xs: self.agregados.extend(xs))
+        self.add_all = MagicMock(side_effect=self.agregados.extend)
         self.delete = AsyncMock()
         self.flush = AsyncMock()
         self.commit = AsyncMock()
