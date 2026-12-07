@@ -181,8 +181,8 @@ export function ReflectionModal({ isOpen, episodeId, onClose }: ReflectionModalP
       const status = (e as Error & { status?: number }).status
       setError(
         status === 409
-          ? "Todavia estamos terminando de cerrar tu episodio. Esperá unos segundos y volvé a enviar — lo que escribiste no se pierde."
-          : `No pudimos enviar tu reflexion. Probá de nuevo; lo que escribiste no se pierde. (detalle: ${e})`,
+          ? "Todavía estamos terminando de cerrar tu episodio. Esperá unos segundos y volvé a enviar — lo que escribiste no se pierde."
+          : `No pudimos enviar tu reflexión. Probá de nuevo; lo que escribiste no se pierde. (detalle: ${e})`,
       )
       setSubmitting(false)
       setEsperandoCierre(false)
@@ -217,23 +217,23 @@ export function ReflectionModal({ isOpen, episodeId, onClose }: ReflectionModalP
     >
       <div className="space-y-4 text-sm text-body">
         <p className="text-muted">
-          Tomate un minuto para pensar sobre el episodio que acabas de cerrar. Esto es para vos — no
+          Tomate un minuto para pensar sobre el episodio que acabás de cerrar. Esto es para vos — no
           es una entrega, no se califica, y nadie te va a responder. Pensar sobre lo que hiciste
-          mientras todavia esta fresco es parte del proceso.
+          mientras todavía está fresco es parte del proceso.
         </p>
 
         <ReflectionTextarea
           id="que-aprendiste"
-          label="¿En que momento del episodio sentiste que algo hizo click?"
-          hint="Un instante concreto — cuando entendiste algo, cuando viste como encajaba, cuando te diste cuenta de un error. Si no hubo, contanos en que momento estuviste mas perdido."
+          label="¿En qué momento del episodio sentiste que algo hizo clic?"
+          hint="Un instante concreto — cuando entendiste algo, cuando viste cómo encajaba, cuando te diste cuenta de un error. Si no hubo, contanos en qué momento estuviste más perdido."
           value={queAprendiste}
           onChange={setQueAprendiste}
         />
 
         <ReflectionTextarea
           id="dificultad-encontrada"
-          label="Si alguien viniera a hacer el mismo ejercicio manana, ¿que le contarias sobre como encararlo?"
-          hint="No la solucion — el enfoque. Como pensarias el problema, por donde empezarias, que cosas tendrias en mente."
+          label="Si alguien viniera a hacer el mismo ejercicio mañana, ¿qué le contarías sobre cómo encararlo?"
+          hint="No la solución: el enfoque. Cómo pensarías el problema, por dónde empezarías, qué cosas tendrías en mente."
           value={dificultad}
           onChange={setDificultad}
         />
@@ -241,7 +241,7 @@ export function ReflectionModal({ isOpen, episodeId, onClose }: ReflectionModalP
         <ReflectionTextarea
           id="que-haria-distinto"
           label="¿Te quedaste con alguna pregunta sin responder?"
-          hint="Algo que no te quedo del todo claro, una duda que no llegaste a resolver, una curiosidad que te quedo. Aunque no la respondas, identificarla te ayuda."
+          hint="Algo que no te quedó del todo claro, una duda que no llegaste a resolver, una curiosidad que te quedó. Aunque no la puedas responder, identificarla te ayuda."
           value={queDistinto}
           onChange={setQueDistinto}
         />

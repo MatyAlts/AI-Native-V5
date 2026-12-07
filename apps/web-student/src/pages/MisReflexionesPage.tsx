@@ -139,11 +139,11 @@ function ReflectionCard({ reflection }: ReflectionCardProps) {
 
       <div className="space-y-4">
         <ReflectionField
-          label="¿En que momento del episodio sentiste que algo hizo click?"
+          label="¿En qué momento del episodio sentiste que algo hizo clic?"
           value={reflection.answers.que_aprendiste}
         />
         <ReflectionField
-          label="Si alguien viniera a hacer el mismo ejercicio manana, ¿que le contarias sobre como encararlo?"
+          label="Si alguien viniera a hacer el mismo ejercicio mañana, ¿qué le contarías sobre cómo encararlo?"
           value={reflection.answers.dificultad_encontrada}
         />
         <ReflectionField
@@ -205,10 +205,10 @@ function EmptyState() {
       data-testid="mis-reflexiones-empty"
       className="rounded-xl border border-border bg-surface p-8 text-center"
     >
-      <p className="text-base font-medium text-ink mb-2">Todavia no escribiste reflexiones</p>
+      <p className="text-base font-medium text-ink mb-2">Todavía no escribiste reflexiones</p>
       <p className="text-sm text-muted max-w-md mx-auto leading-relaxed">
-        Cuando cerres un episodio del tutor, vas a poder dejar una reflexion sobre lo que pensaste
-        mientras lo resolvias. Las vas a poder releer aca cuando quieras.
+        Cuando cerrés un episodio del tutor, vas a poder dejar una reflexión sobre lo que pensaste
+        mientras lo resolvías. Las vas a poder releer acá cuando quieras.
       </p>
     </div>
   )

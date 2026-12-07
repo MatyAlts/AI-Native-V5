@@ -30,7 +30,7 @@ describe("appropriationLabel", () => {
   // HU-018 C02: el texto ya no es la jerga del modelo ("apropiacion
   // superficial"); el alumno lee palabras simples.
   test("apropiacion_superficial: texto legible (caso feliz, ya funcionaba)", () => {
-    expect(appropriationLabel("apropiacion_superficial")).toBe("resolviste, con poca reflexion")
+    expect(appropriationLabel("apropiacion_superficial")).toBe("resolviste, con poca reflexión")
   })
 
   test("autonomo: NO debe quedar vacio (el bug real reportado en QA)", () => {

@@ -739,7 +739,7 @@ export function appropriationLabel(
     case "apropiacion_reflexiva":
       return "pensaste con el tutor"
     case "apropiacion_superficial":
-      return "resolviste, con poca reflexion"
+      return "resolviste, con poca reflexión"
     case "delegacion_pasiva":
       return "el tutor hizo gran parte"
     case "autonomo":
