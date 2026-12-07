@@ -37,6 +37,7 @@ import {
 } from "../lib/artefactos"
 import { puedeEditarLaEntrega } from "../lib/entregaGuard"
 import { devolucionParcialVigente, estaBloqueado, ordenesACorregir } from "../lib/estaBloqueado"
+import { intentosDelEjercicio, urlLectura } from "../lib/intentosEjercicio"
 import { botonesDeDescarga, rotuloDescarga } from "../utils/descargas"
 import { buildEpisodioSourceFile } from "../utils/episodioDownload"
 import { mensajeAlEntregar, mensajeAlReabrir } from "../utils/mensajesPlazo"
@@ -56,6 +57,9 @@ export interface ExerciseListViewProps {
   ) => void
   onViewGrade: (entrega: Entrega) => void
   onBack: () => void
+  /** P5: abre la vista de lectura con estos intentos (el último es el que se
+   * muestra). Sin la prop, el boton navega con un link comun. */
+  onVerIntentos?: (intentos: string[]) => void
 }
 
 /**
@@ -153,6 +157,7 @@ export function ExerciseListView({
   onSelectEjercicio,
   onViewGrade,
   onBack,
+  onVerIntentos,
 }: ExerciseListViewProps) {
   const confirm = useConfirm()
   const [entrega, setEntrega] = useState<Entrega | null>(null)
@@ -580,6 +585,14 @@ export function ExerciseListView({
               (!devolucionParcial || aCorregir.has(ejercicio.orden))
             const reabiertoPorDocente = devolucionParcial && aCorregir.has(ejercicio.orden)
             const isFirst = idx === 0
+            // P5: «Ver lo que hiciste» con cada episodio cerrado de este ejercicio.
+            const intentos = completed
+              ? intentosDelEjercicio(
+                  ejercicioEstados.find((e) => e.ejercicio_id === ejercicio.ejercicio_id) ??
+                    ejercicioEstados.find((e) => !e.ejercicio_id && e.orden === ejercicio.orden),
+                )
+              : []
+            const ultimoIntento = intentos[intentos.length - 1]
             const botones = botonesDeDescarga({
               estado: entrega?.estado ?? "draft",
               legacy: entrega?.legacy ?? false,
@@ -686,6 +699,20 @@ export function ExerciseListView({
                         ? "Descargando..."
                         : rotuloDescarga("borrador", resolveDownloadLanguage(ejercicio, tarea))}
                     </button>
+                  )}
+                  {ultimoIntento && (
+                    <a
+                      href={urlLectura(intentos)}
+                      onClick={(ev) => {
+                        if (!onVerIntentos) return
+                        ev.preventDefault()
+                        onVerIntentos(intentos)
+                      }}
+                      data-testid={`ejercicio-ver-${ejercicio.orden}`}
+                      className="shrink-0 rounded border border-accent-brand bg-accent-brand-soft px-3 py-1.5 text-xs font-medium text-accent-brand-deep hover:bg-accent-brand/20"
+                    >
+                      Ver lo que hiciste
+                    </a>
                   )}
                   {botones.entregado && (
                     <button

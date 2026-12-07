@@ -387,6 +387,15 @@ function MateriaPage() {
         <ExerciseListView
           tarea={currentView.tarea}
           comisionId={materia.comision_id}
+          onVerIntentos={(intentos) => {
+            const ultimo = intentos[intentos.length - 1]
+            if (!ultimo) return
+            void navigate({
+              to: "/lectura/$episodeId",
+              params: { episodeId: ultimo },
+              search: intentos.length > 1 ? { intentos: intentos.join(",") } : {},
+            })
+          }}
           onSelectEjercicio={(tarea, ejercicio, entregaId) => {
             void openEpisodeAndNavigate(tarea, ejercicio, entregaId)
           }}
@@ -412,6 +421,15 @@ function MateriaPage() {
       {currentView.kind === "grade-detail" && (
         <GradeDetailView
           entrega={currentView.entrega}
+          onVerIntentos={(intentos) => {
+            const ultimo = intentos[intentos.length - 1]
+            if (!ultimo) return
+            void navigate({
+              to: "/lectura/$episodeId",
+              params: { episodeId: ultimo },
+              search: intentos.length > 1 ? { intentos: intentos.join(",") } : {},
+            })
+          }}
           onBack={() => {
             if (currentView.back) setView(currentView.back)
             else irAlCampus(navigate, materia.comision_id, currentView.tarea, false)

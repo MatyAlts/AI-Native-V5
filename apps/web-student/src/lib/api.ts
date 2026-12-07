@@ -1338,6 +1338,9 @@ export interface EjercicioEstado {
   completado_at: string | null
   /** El docente pidio corregir este ejercicio ("Pedir correccion"). */
   reabierto_por_docente?: boolean
+  /** Episodios de intentos anteriores, en orden, que una reapertura dejo atras
+   * (change alumno-ve-entrega-solo-lectura). Ausente en entregas viejas. */
+  episodios_anteriores?: string[]
 }
 
 export type EntregaEstado = "draft" | "submitted" | "graded" | "returned"

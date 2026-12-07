@@ -15,6 +15,7 @@ import { Route as MisNotasRouteImport } from './routes/mis-notas'
 import { Route as InstrumentosRouteImport } from './routes/instrumentos'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as MateriaIdRouteImport } from './routes/materia.$id'
+import { Route as LecturaEpisodeIdRouteImport } from './routes/lectura.$episodeId'
 import { Route as EpisodioIdRouteImport } from './routes/episodio.$id'
 import { Route as CursoComisionIdRouteImport } from './routes/curso.$comisionId'
 import { Route as CursoComisionIdUnidadUnidadIdRouteImport } from './routes/curso.$comisionId.unidad.$unidadId'
@@ -49,6 +50,11 @@ const MateriaIdRoute = MateriaIdRouteImport.update({
   path: '/materia/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
+const LecturaEpisodeIdRoute = LecturaEpisodeIdRouteImport.update({
+  id: '/lectura/$episodeId',
+  path: '/lectura/$episodeId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const EpisodioIdRoute = EpisodioIdRouteImport.update({
   id: '/episodio/$id',
   path: '/episodio/$id',
@@ -74,6 +80,7 @@ export interface FileRoutesByFullPath {
   '/reflexiones': typeof ReflexionesRoute
   '/curso/$comisionId': typeof CursoComisionIdRouteWithChildren
   '/episodio/$id': typeof EpisodioIdRoute
+  '/lectura/$episodeId': typeof LecturaEpisodeIdRoute
   '/materia/$id': typeof MateriaIdRoute
   '/curso/$comisionId/unidad/$unidadId': typeof CursoComisionIdUnidadUnidadIdRoute
 }
@@ -85,6 +92,7 @@ export interface FileRoutesByTo {
   '/reflexiones': typeof ReflexionesRoute
   '/curso/$comisionId': typeof CursoComisionIdRouteWithChildren
   '/episodio/$id': typeof EpisodioIdRoute
+  '/lectura/$episodeId': typeof LecturaEpisodeIdRoute
   '/materia/$id': typeof MateriaIdRoute
   '/curso/$comisionId/unidad/$unidadId': typeof CursoComisionIdUnidadUnidadIdRoute
 }
@@ -97,6 +105,7 @@ export interface FileRoutesById {
   '/reflexiones': typeof ReflexionesRoute
   '/curso/$comisionId': typeof CursoComisionIdRouteWithChildren
   '/episodio/$id': typeof EpisodioIdRoute
+  '/lectura/$episodeId': typeof LecturaEpisodeIdRoute
   '/materia/$id': typeof MateriaIdRoute
   '/curso/$comisionId/unidad/$unidadId': typeof CursoComisionIdUnidadUnidadIdRoute
 }
@@ -110,6 +119,7 @@ export interface FileRouteTypes {
     | '/reflexiones'
     | '/curso/$comisionId'
     | '/episodio/$id'
+    | '/lectura/$episodeId'
     | '/materia/$id'
     | '/curso/$comisionId/unidad/$unidadId'
   fileRoutesByTo: FileRoutesByTo
@@ -121,6 +131,7 @@ export interface FileRouteTypes {
     | '/reflexiones'
     | '/curso/$comisionId'
     | '/episodio/$id'
+    | '/lectura/$episodeId'
     | '/materia/$id'
     | '/curso/$comisionId/unidad/$unidadId'
   id:
@@ -132,6 +143,7 @@ export interface FileRouteTypes {
     | '/reflexiones'
     | '/curso/$comisionId'
     | '/episodio/$id'
+    | '/lectura/$episodeId'
     | '/materia/$id'
     | '/curso/$comisionId/unidad/$unidadId'
   fileRoutesById: FileRoutesById
@@ -144,6 +156,7 @@ export interface RootRouteChildren {
   ReflexionesRoute: typeof ReflexionesRoute
   CursoComisionIdRoute: typeof CursoComisionIdRouteWithChildren
   EpisodioIdRoute: typeof EpisodioIdRoute
+  LecturaEpisodeIdRoute: typeof LecturaEpisodeIdRoute
   MateriaIdRoute: typeof MateriaIdRoute
 }
 
@@ -191,6 +204,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof MateriaIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/lectura/$episodeId': {
+      id: '/lectura/$episodeId'
+      path: '/lectura/$episodeId'
+      fullPath: '/lectura/$episodeId'
+      preLoaderRoute: typeof LecturaEpisodeIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/episodio/$id': {
       id: '/episodio/$id'
       path: '/episodio/$id'
@@ -235,6 +255,7 @@ const rootRouteChildren: RootRouteChildren = {
   ReflexionesRoute: ReflexionesRoute,
   CursoComisionIdRoute: CursoComisionIdRouteWithChildren,
   EpisodioIdRoute: EpisodioIdRoute,
+  LecturaEpisodeIdRoute: LecturaEpisodeIdRoute,
   MateriaIdRoute: MateriaIdRoute,
 }
 export const routeTree = rootRouteImport

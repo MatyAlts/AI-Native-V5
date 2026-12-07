@@ -744,6 +744,17 @@ async def mark_ejercicio_completado(
             est["completado"] = completado
             est["completed_at"] = datetime.now(UTC).isoformat() if completado else None
             if episode_id:
+                # P5 (alumno-ve-entrega-solo-lectura): al reabrir y volver a
+                # cerrar, el episodio viejo no se pierde. Se guarda al final
+                # de `episodios_anteriores` (sin duplicados) antes de pisarlo,
+                # para que el alumno pueda volver a ver cada intento. Va sobre
+                # el `deepcopy` de arriba: mutar el dict original no emite UPDATE.
+                previo = est.get("episode_id")
+                if previo and previo != str(episode_id):
+                    anteriores = list(est.get("episodios_anteriores") or [])
+                    if previo not in anteriores:
+                        anteriores.append(previo)
+                    est["episodios_anteriores"] = anteriores
                 est["episode_id"] = str(episode_id)
             # Volver a marcar completado (reabrir y cerrar de nuevo) actualiza el
             # conteo; des-marcar no lo toca.

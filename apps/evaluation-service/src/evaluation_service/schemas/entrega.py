@@ -37,6 +37,10 @@ class EjercicioEstadoSchema(BaseModel):
     # (estados viejos, o cerrar sin haber probado) deserializa en None.
     pruebas_pasadas: int | None = None
     pruebas_total: int | None = None
+    # P5 (alumno-ve-entrega-solo-lectura): episodios de intentos anteriores de
+    # este ejercicio, en orden, que una reapertura dejo atras. Estados previos
+    # al cambio no traen la clave y deserializan en [].
+    episodios_anteriores: list[UUID] = Field(default_factory=list)
 
 
 class EntregaCreate(BaseModel):

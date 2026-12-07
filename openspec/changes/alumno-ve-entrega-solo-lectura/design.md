@@ -32,6 +32,8 @@ Ver `proposal.md` (Why) y `specs/student-episode-review/spec.md` (requisitos). L
 4. **Consigna desde el ejercicio del banco**, con `ejercicio_id` que devuelve el estado del episodio. Para TP monolíticas (sin `ejercicio_id`), el enunciado de la TP.
 5. **Acceso:** «Ver lo que hiciste» en `ExerciseListView` (al lado de la descarga, visible cuando el ejercicio tiene `episode_id` o `episodios_anteriores`) y en `GradeDetailView`. Con más de un intento, la vista muestra pestañas «Intento 1…N» (los anteriores en orden y el actual al final).
 
+> **Ajuste durante la implementación (07/12/2026):** la ruta quedó como `/lectura/$episodeId?intentos=a,b,c` y no como `/episodio/$id/lectura`. Con TanStack file-based, `episodio.$id.lectura` sería hija de `/episodio/$id`, que no tiene `<Outlet/>`. Fuera de `/episodio`, la vista lleva la barra «Mis cursos» sin tocar `mostrarBarraCursos`. Los botones son `<a href>` con un callback opcional (`onVerIntentos`) para no exigirles un router a las vistas, que se testean sin él.
+
 ## Risks / Trade-offs
 
 - [Un efecto de escritura se cuela en la vista] → La vista no importa `EpisodeView` ni los hooks del episodio. Un test de aceptación monta la vista con un `fetch` espía y falla si sale cualquier `POST`, `PATCH` o `PUT`.

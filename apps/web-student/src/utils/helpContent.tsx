@@ -203,6 +203,12 @@ export const helpContent: HelpContentMap = {
           introduccion hay una lista de cosas que tenes que saber hacer. Marcalas todas y confirma
           para habilitar los TPs de la unidad. Si ya habias empezado un TP, lo seguis igual.
         </li>
+        <li>
+          <strong>Ver lo que hiciste:</strong> en cada ejercicio terminado, y en el resultado de tu
+          entrega, podes volver a ver la consigna, tu codigo y tu conversacion con el tutor. Es solo
+          lectura: no cambia nada ni cuenta como trabajar de nuevo. Si reabriste el ejercicio,
+          arriba aparece cada intento.
+        </li>
       </ul>
       <div className="bg-sidebar-bg-edge p-4 rounded-lg mt-2">
         <p className="text-warning font-medium">Que significa cada estado?</p>

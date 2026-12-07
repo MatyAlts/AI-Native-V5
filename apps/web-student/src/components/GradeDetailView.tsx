@@ -14,14 +14,17 @@
  */
 import { useEffect, useState } from "react"
 import { type Calificacion, type Entrega, entregasApi } from "../lib/api"
+import { intentosDelEjercicio, urlLectura } from "../lib/intentosEjercicio"
 import { formatoCriterioPuntaje } from "../utils/calificacionCriterios"
 
 export interface GradeDetailViewProps {
   entrega: Entrega
   onBack: () => void
+  /** P5: abre la vista de lectura con estos intentos. Sin la prop, link comun. */
+  onVerIntentos?: (intentos: string[]) => void
 }
 
-export function GradeDetailView({ entrega, onBack }: GradeDetailViewProps) {
+export function GradeDetailView({ entrega, onBack, onVerIntentos }: GradeDetailViewProps) {
   const [calificacion, setCalificacion] = useState<Calificacion | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -76,6 +79,8 @@ export function GradeDetailView({ entrega, onBack }: GradeDetailViewProps) {
         </button>
 
         <h2 className="text-xl font-semibold text-ink mb-6">Resultado de tu entrega</h2>
+
+        <VerLoQueHiciste entrega={entrega} {...(onVerIntentos ? { onVerIntentos } : {})} />
 
         {/* Estado: esperando correccion */}
         {entrega.estado === "submitted" && (
@@ -210,6 +215,44 @@ export function GradeDetailView({ entrega, onBack }: GradeDetailViewProps) {
           </div>
         )}
       </div>
+    </div>
+  )
+}
+
+/**
+ * P5 (alumno-ve-entrega-solo-lectura): un link por ejercicio con algún
+ * episodio cerrado, a la vista de solo lectura.
+ */
+function VerLoQueHiciste({
+  entrega,
+  onVerIntentos,
+}: {
+  entrega: Entrega
+  onVerIntentos?: (intentos: string[]) => void
+}) {
+  const filas = [...(entrega.ejercicio_estados ?? [])]
+    .sort((a, b) => a.orden - b.orden)
+    .map((e) => ({ orden: e.orden, intentos: intentosDelEjercicio(e) }))
+    .filter((f) => f.intentos.length > 0)
+  if (filas.length === 0) return null
+  return (
+    <div className="mb-6 flex flex-wrap items-center gap-2" data-testid="grade-ver-lo-que-hiciste">
+      <span className="text-sm text-muted">Ver lo que hiciste:</span>
+      {filas.map((f) => (
+        <a
+          key={f.orden}
+          href={urlLectura(f.intentos)}
+          onClick={(ev) => {
+            if (!onVerIntentos) return
+            ev.preventDefault()
+            onVerIntentos(f.intentos)
+          }}
+          data-testid={`grade-ver-${f.orden}`}
+          className="rounded border border-accent-brand bg-accent-brand-soft px-3 py-1.5 text-xs font-medium text-accent-brand-deep hover:bg-accent-brand/20"
+        >
+          Ejercicio {f.orden}
+        </a>
+      ))}
     </div>
   )
 }
