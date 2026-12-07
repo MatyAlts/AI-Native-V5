@@ -84,10 +84,10 @@ export function GradeDetailView({ entrega, onBack }: GradeDetailViewProps) {
             className="rounded-lg border border-accent-brand/30 bg-accent-brand-soft p-6 text-center"
           >
             <p className="text-base font-medium text-accent-brand-deep mb-2">
-              Pendiente de correccion
+              Pendiente de corrección
             </p>
             <p className="text-sm text-accent-brand-deep">
-              Tu docente revisara la entrega proximamente. Te notificaremos cuando este lista.
+              Tu docente va a revisar la entrega próximamente. Te vamos a avisar cuando esté lista.
             </p>
           </div>
         )}

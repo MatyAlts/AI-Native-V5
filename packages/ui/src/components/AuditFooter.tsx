@@ -89,9 +89,21 @@ interface AuditFooterProps {
   classifierHash?: string | null
   /** Suplemento opcional. Hoy lo usa la vista adversaria (guardrails_corpus). */
   extraLabel?: string
+  /**
+   * Plegado (revision de la comision Test del Pre, 07/12/2026, P6): una linea
+   * chica "Datos de auditoria" que se abre con un clic. Lo usa la web del
+   * alumno: los datos siguen a la vista (transparencia de auditoria, FIX-18)
+   * pero dejan de competir con el contenido. Sin la prop, como siempre.
+   */
+  plegado?: boolean
 }
 
-export function AuditFooter({ episodeId, classifierHash, extraLabel }: AuditFooterProps) {
+export function AuditFooter({
+  episodeId,
+  classifierHash,
+  extraLabel,
+  plegado = false,
+}: AuditFooterProps) {
   const [chain, setChain] = useState<ChainState>(() => {
     if (typeof window === "undefined") {
       return { events: 0, lastVerifiedAt: null, episodeId: null }
@@ -172,12 +184,8 @@ export function AuditFooter({ episodeId, classifierHash, extraLabel }: AuditFoot
     return `cadena: ${chain.events} eventos (ultima verificacion: ${relativeAgo(chain.lastVerifiedAt)})`
   })()
 
-  return (
-    <footer
-      data-testid="audit-footer"
-      aria-label="Trazabilidad y auditabilidad del piloto"
-      className="border-t border-border bg-surface-alt px-6 py-2 font-mono text-xs text-muted flex flex-wrap items-center gap-x-3 gap-y-1"
-    >
+  const datos = (
+    <>
       <span>prompt: {PROMPT_VERSION}</span>
       <span aria-hidden="true">{"·"}</span>
       <span>
@@ -193,6 +201,36 @@ export function AuditFooter({ episodeId, classifierHash, extraLabel }: AuditFoot
           <span data-testid="audit-extra-label">{extraLabel}</span>
         </>
       )}
+    </>
+  )
+
+  if (plegado) {
+    return (
+      <footer
+        data-testid="audit-footer"
+        aria-label="Trazabilidad y auditabilidad del piloto"
+        className="border-t border-border-soft bg-canvas px-6 py-1 text-[11px] text-muted-soft"
+      >
+        <details data-testid="audit-footer-plegado">
+          <summary className="cursor-pointer select-none py-0.5 w-fit">Datos de auditoria</summary>
+          <p className="mt-1">
+            Con estos datos se puede comprobar que tu trabajo quedo registrado sin cambios.
+          </p>
+          <div className="font-mono text-muted flex flex-wrap items-center gap-x-3 gap-y-1 pb-1.5">
+            {datos}
+          </div>
+        </details>
+      </footer>
+    )
+  }
+
+  return (
+    <footer
+      data-testid="audit-footer"
+      aria-label="Trazabilidad y auditabilidad del piloto"
+      className="border-t border-border bg-surface-alt px-6 py-2 font-mono text-xs text-muted flex flex-wrap items-center gap-x-3 gap-y-1"
+    >
+      {datos}
     </footer>
   )
 }

@@ -15,6 +15,7 @@
 import { createFileRoute, redirect } from "@tanstack/react-router"
 import { z } from "zod"
 import { STUDENT_PSEUDONYM_DEV } from "../lib/dev-user"
+import { instrumentosHabilitados } from "../lib/instrumentosHabilitados"
 import { InstrumentosPage } from "../pages/InstrumentosPage"
 
 const searchSchema = z.object({
@@ -24,6 +25,8 @@ const searchSchema = z.object({
 export const Route = createFileRoute("/instrumentos")({
   validateSearch: searchSchema,
   beforeLoad: ({ search }) => {
+    // P8: ocultos hasta la aprobacion del comite (lib/instrumentosHabilitados).
+    if (!instrumentosHabilitados()) throw redirect({ to: "/" })
     if (!search.comisionId) {
       // Sin comision no podemos persistir respuestas con tenant_id correcto.
       // El estudiante debe entrar desde el menu de su materia.

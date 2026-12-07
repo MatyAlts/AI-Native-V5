@@ -260,7 +260,7 @@ function LayoutShell({
 
       {children}
 
-      {showAudit && <AuditFooter episodeId={activeEpisodeId} classifierHash={null} />}
+      {showAudit && <AuditFooter episodeId={activeEpisodeId} classifierHash={null} plegado />}
     </div>
   )
 }
@@ -290,7 +290,7 @@ function EnrollmentBody({
 
 // Path real: auth via Clerk.
 function ClerkRootLayout() {
-  const { isSignedIn } = useAuth()
+  const { isSignedIn, isLoaded } = useAuth()
   const { user } = useUser()
   const authUser: AuthUser | null =
     isSignedIn && user
@@ -305,7 +305,11 @@ function ClerkRootLayout() {
       : null
   const { state, error, enroll, esDocente } = useEnrollment(authUser, false)
 
-  const headerActions = isSignedIn ? (
+  // P7 (revision de la comision Test del Pre, 07/12/2026): al recargar, Clerk
+  // tarda uno o dos segundos en confirmar la sesion y `isSignedIn` vale
+  // `undefined`. Sin esta espera se veia la pantalla de "Iniciar sesion" a un
+  // alumno ya logueado. Mientras carga: header vacio y "Cargando...".
+  const headerActions = !isLoaded ? null : isSignedIn ? (
     <>
       <BotonVolverPanelDocente esDocente={esDocente} />
       <TenantSelector />
@@ -332,7 +336,11 @@ function ClerkRootLayout() {
 
   return (
     <LayoutShell headerActions={headerActions} showAudit={!!isSignedIn}>
-      {!isSignedIn ? (
+      {!isLoaded ? (
+        <div className="flex-1 flex items-center justify-center" data-testid="clerk-cargando">
+          <p className="text-muted-soft animate-pulse">Cargando...</p>
+        </div>
+      ) : !isSignedIn ? (
         <div className="flex-1 flex items-center justify-center">
           {/* HU-022: sin sesion se olvida la eleccion "Ver como alumno". */}
           <SignedOut>
@@ -341,7 +349,7 @@ function ClerkRootLayout() {
           <div className="text-center space-y-4">
             <h2 className="text-2xl font-bold text-ink">Bienvenido a Plataforma N4</h2>
             <p className="text-muted-soft">
-              Inicia sesion para acceder a tus materias y tareas practicas.
+              Iniciá sesión para acceder a tus materias y trabajos prácticos.
             </p>
             <SignInButton mode="modal">
               <button

@@ -45,6 +45,7 @@ import {
   openEpisode,
   resumeEpisode,
 } from "../lib/api"
+import { instrumentosHabilitados } from "../lib/instrumentosHabilitados"
 import { mensajeAlAbrirEpisodio } from "../utils/mensajesPlazo"
 import { argumentosDeReintento } from "../utils/reintentoApertura"
 
@@ -489,14 +490,16 @@ function ContextualHeader({ materia }: { materia: MateriaInscripta }) {
       </span>
       <MateriaContextLine materia={materia} />
       <span className="text-sm font-medium text-ink truncate ml-auto">{materia.nombre}</span>
-      <Link
-        to="/instrumentos"
-        search={{ comisionId: materia.comision_id }}
-        className="text-xs px-2.5 py-1 rounded-md border border-border bg-canvas text-body hover:bg-accent-brand-soft hover:text-accent-brand-deep hover:border-accent-brand/40 transition-colors shrink-0"
-        data-testid="materia-link-instrumentos"
-      >
-        Cuestionarios de investigación
-      </Link>
+      {instrumentosHabilitados() && (
+        <Link
+          to="/instrumentos"
+          search={{ comisionId: materia.comision_id }}
+          className="text-xs px-2.5 py-1 rounded-md border border-border bg-canvas text-body hover:bg-accent-brand-soft hover:text-accent-brand-deep hover:border-accent-brand/40 transition-colors shrink-0"
+          data-testid="materia-link-instrumentos"
+        >
+          Cuestionarios de investigación
+        </Link>
+      )}
     </div>
   )
 }
