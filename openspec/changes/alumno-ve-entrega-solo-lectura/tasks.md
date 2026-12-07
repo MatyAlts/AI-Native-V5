@@ -3,7 +3,7 @@
 ## 0. Mockup (gate de diseño)
 
 - [x] 0.1 Mockup HTML en `mockups/`: botón «Ver lo que hiciste» (lista de ejercicios y nota), vista de lectura con consigna + código + conversación, pestañas de intentos, estado «No encontramos ese ejercicio». Capturas 390×844 y 1440×900.
-- [ ] 0.2 Aprobación de Neyén registrada en `design.md` (`Approval: approved`) antes de seguir.
+- [x] 0.2 Aprobación de Neyén registrada en `design.md` (`Approval: approved`) antes de seguir.
 
 ## 1. Historial de intentos (evaluation-service)
 
