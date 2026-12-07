@@ -48,6 +48,6 @@ Ver `proposal.md` (Why) y `specs/student-episode-review/spec.md` (requisitos). L
 
 - Design system revision: 1
 - Decision: yes (2026-12-07)
-- Mockups: `mockups/` (a crear: botón «Ver lo que hiciste» en la lista de ejercicios y en la nota; vista de lectura con consigna, código y conversación; pestañas de intentos; estado «No encontramos ese ejercicio»).
+- Mockups: `mockups/index.html`. Cubre el botón «Ver lo que hiciste» en la lista de ejercicios, la vista de lectura con dos intentos y «No encontramos ese ejercicio».
 - Approval: pending
-- Preview: pending
+- Preview: rendered (2026-12-07, `mockups/previews/escritorio-1440.png`, `mockups/previews/movil-390.png`)

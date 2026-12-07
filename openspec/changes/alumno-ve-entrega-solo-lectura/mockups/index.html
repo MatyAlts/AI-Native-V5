@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup · Ver lo que hiciste (alumno-ve-entrega-solo-lectura)</title>
+<link rel="stylesheet" href="../../../../design-system/tokens.css">
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: var(--font-sans); background: var(--color-surface-alt); color: var(--color-ink); }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 32px 20px 64px; display: grid; gap: 36px; }
+  h1 { font-size: 22px; margin: 0; }
+  .lead { color: var(--color-muted); font-size: 14px; margin: 6px 0 0; line-height: 1.5; }
+  section > h2 { font-size: 15px; margin: 0 0 4px; }
+  section > .nota { font-size: 13px; color: var(--color-muted); margin: 0 0 14px; line-height: 1.5; }
+  .marco { background: var(--color-canvas); border: 1px solid var(--color-border); border-radius: var(--radius-lg); overflow: hidden; }
+  .rotulo { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; padding: 8px 12px; border-bottom: 1px solid var(--color-border); color: var(--color-accent-brand-deep); background: var(--color-accent-brand-soft); }
+  .btn { font-size: 12px; font-weight: 500; padding: 6px 12px; border-radius: var(--radius-sm); border: 1px solid var(--color-border); background: var(--color-surface); color: var(--color-body); white-space: nowrap; }
+  .btn.nuevo { border-color: var(--color-accent-brand); color: var(--color-accent-brand-deep); background: var(--color-accent-brand-soft); }
+  /* Lista de ejercicios */
+  .fila { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--color-border-soft); flex-wrap: wrap; }
+  .fila:last-child { border-bottom: 0; }
+  .fila .num { width: 24px; height: 24px; border-radius: 50%; background: var(--color-success-soft); color: var(--color-success); font-size: 12px; font-weight: 600; display: grid; place-items: center; flex-shrink: 0; }
+  .fila .tit { flex: 1; min-width: 160px; font-size: 14px; font-weight: 500; }
+  .fila .ok { font-size: 12px; color: var(--color-success); font-weight: 500; }
+  /* Vista de lectura */
+  .lectura-head { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--color-border); flex-wrap: wrap; }
+  .volver { font-size: 12px; color: var(--color-muted); }
+  .tag { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: var(--radius-pill); background: var(--color-surface-alt); color: var(--color-muted); }
+  .tabs { display: flex; gap: 4px; margin-left: auto; }
+  .tab { font-size: 12px; padding: 4px 10px; border-radius: var(--radius-md); color: var(--color-body); border: 1px solid transparent; }
+  .tab.on { border-color: var(--color-accent-brand); background: var(--color-accent-brand-soft); color: var(--color-accent-brand-deep); font-weight: 500; }
+  .grid { display: grid; grid-template-columns: 1fr 1fr; }
+  @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
+  .col { padding: 16px; display: grid; gap: 14px; align-content: start; }
+  .col + .col { border-left: 1px solid var(--color-border); }
+  @media (max-width: 760px) { .col + .col { border-left: 0; border-top: 1px solid var(--color-border); } }
+  .eyebrow { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; color: var(--color-muted); margin: 0 0 6px; }
+  .consigna { font-size: 13.5px; line-height: 1.55; color: var(--color-body); }
+  pre.codigo { margin: 0; background: #1e1e1e; color: #d4d4d4; font-family: var(--font-mono); font-size: 12.5px; line-height: 19px; padding: 12px; border-radius: var(--radius-md); overflow-x: auto; }
+  .kw { color: #569cd6; } .str { color: #ce9178; } .num2 { color: #b5cea8; }
+  .msg { font-size: 13px; line-height: 1.5; padding: 9px 12px; border-radius: var(--radius-md); max-width: 92%; }
+  .msg.al { background: var(--color-accent-brand-soft); color: var(--color-ink); justify-self: end; }
+  .msg.tu { background: var(--color-surface-alt); color: var(--color-body); }
+  .quien { font-size: 11px; color: var(--color-muted); margin-bottom: 2px; }
+  .pie-lectura { font-size: 12px; color: var(--color-muted); padding: 10px 16px; border-top: 1px solid var(--color-border); background: var(--color-surface-alt); }
+  .vacio { padding: 48px 16px; text-align: center; }
+  .vacio h3 { margin: 0 0 6px; font-size: 17px; }
+  .vacio p { margin: 0 0 14px; color: var(--color-muted); font-size: 13px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Ver lo que hiciste</h1>
+    <p class="lead">Change <code>alumno-ve-entrega-solo-lectura</code> (P5 de la revisión de la comisión Test del Pre, 07/12/2026). El alumno vuelve a ver, en solo lectura, la consigna, su código y la conversación con el tutor de un ejercicio ya cerrado, también los intentos de antes de una reapertura. Design system revisión 1.</p>
+  </header>
+
+  <section>
+    <h2>1 · El botón en la lista de ejercicios del TP</h2>
+    <p class="nota">«Ver lo que hiciste» aparece en cada ejercicio con algún episodio cerrado, al lado de la descarga que ya existe. Igual en el detalle de la nota, una vez entregado o calificado.</p>
+    <div class="marco">
+      <div class="rotulo">TP 1 · Secuenciales — entregado, esperando corrección</div>
+      <div class="fila"><span class="num">1</span><span class="tit">Saludo personalizado</span><span class="ok">Completado</span><span class="btn nuevo">Ver lo que hiciste</span><span class="btn">Descargar lo entregado (.psc)</span></div>
+      <div class="fila"><span class="num">2</span><span class="tit">Consumo eléctrico</span><span class="ok">Completado</span><span class="btn nuevo">Ver lo que hiciste</span><span class="btn">Descargar lo entregado (.psc)</span></div>
+      <div class="fila"><span class="num">3</span><span class="tit">Promedio de tres notas</span><span class="ok">Completado</span><span class="btn nuevo">Ver lo que hiciste</span><span class="btn">Descargar lo entregado (.psc)</span></div>
+    </div>
+  </section>
+
+  <section>
+    <h2>2 · La vista de lectura (con dos intentos)</h2>
+    <p class="nota">Ruta propia, con la barra «Mis cursos». A la izquierda la consigna y el código final (sin editor: se puede leer y copiar, no editar). A la derecha la conversación con el tutor, en orden. No hay chat, ni Ejecutar, ni Probar. Si el ejercicio se reabrió y se volvió a resolver, arriba aparecen las pestañas de cada intento.</p>
+    <div class="marco">
+      <div class="lectura-head">
+        <span class="volver">← Volver al TP</span>
+        <strong style="font-size:15px">Consumo eléctrico</strong>
+        <span class="tag">Solo lectura</span>
+        <div class="tabs"><span class="tab">Intento 1</span><span class="tab on">Intento 2</span></div>
+      </div>
+      <div class="grid">
+        <div class="col">
+          <div>
+            <p class="eyebrow">Consigna</p>
+            <div class="consigna">Pedí el consumo del mes en kWh y mostrá «Consumo: N kWh». Después calculá el importe a $85 el kWh y mostralo.</div>
+          </div>
+          <div>
+            <p class="eyebrow">Tu código</p>
+<pre class="codigo"><span class="kw">Algoritmo</span> consumo
+    <span class="kw">Definir</span> kwh, importe <span class="kw">Como Real</span>
+    <span class="kw">Leer</span> kwh
+    <span class="kw">Escribir</span> <span class="str">"Consumo: "</span>, kwh, <span class="str">" kWh"</span>
+    importe = kwh * <span class="num2">85</span>
+    <span class="kw">Escribir</span> <span class="str">"Importe: $"</span>, importe
+<span class="kw">FinAlgoritmo</span></pre>
+          </div>
+        </div>
+        <div class="col">
+          <p class="eyebrow">Tu conversación con el tutor</p>
+          <div class="msg al"><div class="quien">Vos</div>La prueba dice que falta un espacio y no lo veo.</div>
+          <div class="msg tu"><div class="quien">Tutor</div>Mirá lo que escribe tu programa justo después del número. ¿Dónde quedó el espacio dentro de las comillas?</div>
+          <div class="msg al"><div class="quien">Vos</div>Ah, lo tenía al final de "kWh ".</div>
+          <div class="msg tu"><div class="quien">Tutor</div>Bien. ¿Qué cambia si lo pasás adelante?</div>
+        </div>
+      </div>
+      <div class="pie-lectura">Cerrado el 07/12/2026 a las 15:42. Esto es un registro: no se puede modificar.</div>
+    </div>
+  </section>
+
+  <section>
+    <h2>3 · Si el ejercicio no es tuyo o no existe</h2>
+    <p class="nota">Mismo mensaje para los dos casos, sin mostrar nada del episodio.</p>
+    <div class="marco">
+      <div class="vacio"><h3>No encontramos ese ejercicio</h3><p>Puede que el link esté mal o que no sea tuyo.</p><span class="btn">Volver a Mis cursos</span></div>
+    </div>
+  </section>
+</div>
+</body>
+</html>
