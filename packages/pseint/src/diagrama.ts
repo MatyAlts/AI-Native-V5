@@ -253,7 +253,14 @@ class Constructor {
   /** Nodos en el orden del fuente (el orden de la lista accesible). */
   orden: string[] = []
 
-  constructor(private lineas: string[]) {}
+  /**
+   * `asigna` es el símbolo de asignación que se dibuja: `=` con el perfil de
+   * la plataforma (la cátedra enseña a asignar con `=`), `<-` con el oficial.
+   */
+  constructor(
+    private lineas: string[],
+    private asigna: string,
+  ) {}
 
   private nodo(tipo: TipoNodo, etiqueta: string, linea: number, alto = ALTO_CAJA): NodoDiagrama {
     const id = `n${this.contador++}`
@@ -320,7 +327,7 @@ class Constructor {
           i.linea,
         )
       case "asignar":
-        return this.simple("proceso", `${destino(i.destino)} <- ${texto(i.e)}`, i.linea)
+        return this.simple("proceso", `${destino(i.destino)} ${this.asigna} ${texto(i.e)}`, i.linea)
       case "leer":
         return this.simple("entrada", `Leer ${i.destinos.map(destino).join(", ")}`, i.linea)
       case "escribir":
@@ -346,7 +353,7 @@ class Constructor {
         const paso = i.paso ? ` Con Paso ${texto(i.paso)}` : ""
         const cab = this.nodo(
           "para",
-          `${i.nombre} <- ${texto(i.desde)} Hasta ${texto(i.hasta)}${paso}`,
+          `${i.nombre} ${this.asigna} ${texto(i.desde)} Hasta ${texto(i.hasta)}${paso}`,
           i.linea,
         )
         return this.cicloArriba(cab, i.cuerpo, false)
@@ -683,8 +690,9 @@ function diagramaDe(
   fin: string,
   linea: number,
   cuerpo: Instr[],
+  asigna: string,
 ): Diagrama {
-  const c = new Constructor(lineas)
+  const c = new Constructor(lineas, asigna)
   const bloques = [c.simple("inicio", inicio, linea)]
   bloques.push(...cuerpo.map((i) => c.instruccion(i)))
   const lineaFin = lineaDeCierre(
@@ -696,7 +704,11 @@ function diagramaDe(
   return terminar(nombre, c.secuencia(bloques)!, c.orden)
 }
 
-function cabeceraDeFuncion(f: Funcion, lineas: string[]): { inicio: string; fin: string } {
+function cabeceraDeFuncion(
+  f: Funcion,
+  lineas: string[],
+  asigna: string,
+): { inicio: string; fin: string } {
   const palabra = /^\s*(SubProceso|SubAlgoritmo)\b/i.exec(lineas[f.linea - 1] ?? "")
   const clase = palabra
     ? palabra[1]!.toLowerCase() === "subproceso"
@@ -714,7 +726,7 @@ function cabeceraDeFuncion(f: Funcion, lineas: string[]): { inicio: string; fin:
             : ""),
     )
     .join(", ")
-  const retorno = f.retorno ? `${f.retorno.nombre} <- ` : ""
+  const retorno = f.retorno ? `${f.retorno.nombre} ${asigna} ` : ""
   return { inicio: `${clase} ${retorno}${f.nombre}(${params})`, fin: `Fin${clase}` }
 }
 
@@ -723,7 +735,8 @@ function cabeceraDeFuncion(f: Funcion, lineas: string[]): { inicio: string; fin:
  * y después cada `Funcion`/`SubProceso` en el orden del fuente. Con un error
  * de sintaxis no dibuja nada y devuelve el error (línea y mensaje). El
  * `perfil` decide qué es sintaxis válida (con `igualAsigna`, `x = 5` es una
- * asignación); por defecto, el oficial.
+ * asignación, y las asignaciones se dibujan con `=`; con el oficial, con `<-`);
+ * por defecto, el oficial.
  */
 export function construirDiagramas(
   fuente: string,
@@ -739,6 +752,7 @@ export function construirDiagramas(
   const lineas = fuente.replace(/\r\n?/g, "\n").split("\n")
   const esProceso = /^\s*Proceso\b/i.test(lineas[programa.linea - 1] ?? "")
   const clase = esProceso ? "Proceso" : "Algoritmo"
+  const asigna = perfil.igualAsigna ? "=" : "<-"
   const diagramas = [
     diagramaDe(
       lineas,
@@ -747,12 +761,13 @@ export function construirDiagramas(
       `Fin${clase}`,
       programa.linea,
       programa.cuerpo,
+      asigna,
     ),
   ]
   // `funciones` es un Map: conserva el orden en que aparecen en el fuente.
   for (const f of programa.funciones.values()) {
-    const { inicio, fin } = cabeceraDeFuncion(f, lineas)
-    diagramas.push(diagramaDe(lineas, f.nombre, inicio, fin, f.linea, f.cuerpo))
+    const { inicio, fin } = cabeceraDeFuncion(f, lineas, asigna)
+    diagramas.push(diagramaDe(lineas, f.nombre, inicio, fin, f.linea, f.cuerpo, asigna))
   }
   return { ok: true, diagramas }
 }

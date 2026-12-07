@@ -549,7 +549,10 @@ class Parser {
       const destino = this.destino("la asignación")
       if (!this.esAsignacion()) {
         if (this.es("=") || this.es("==")) throw new ErrorSintaxis(linea, this.mensajeIgual())
-        throw new ErrorSintaxis(linea, "Instrucción no válida: falta <- para asignar.")
+        throw new ErrorSintaxis(
+          linea,
+          `Instrucción no válida: falta ${this.perfil.igualAsigna ? "=" : "<-"} para asignar.`,
+        )
       }
       this.avanzar()
       const e = this.expresion()
@@ -576,7 +579,7 @@ class Parser {
   /** Una instrucción `x = 3` (perfil oficial) o `x == 3` (cualquier perfil). */
   private mensajeIgual(): string {
     if (this.perfil.igualAsigna) {
-      return "Instrucción no válida: == compara, no asigna. Para asignar un valor se usa <- o =. Por ejemplo: x <- 3"
+      return "Instrucción no válida: == compara, no asigna. Para asignar un valor se usa =. Por ejemplo: x = 3"
     }
     return "Para asignar un valor se usa <-, no =. Por ejemplo: x <- 3"
   }
@@ -735,7 +738,10 @@ class Parser {
     const id = this.identificador("la variable del Para")
     this.usarVariable(id.nombre, id.clave, id.linea)
     if (!this.esAsignacion()) {
-      throw new ErrorSintaxis(linea, `Falta <- para darle el valor inicial a ${id.nombre}.`)
+      throw new ErrorSintaxis(
+        linea,
+        `Falta ${this.perfil.igualAsigna ? "=" : "<-"} para darle el valor inicial a ${id.nombre}.`,
+      )
     }
     this.avanzar()
     const desde = this.expresion()

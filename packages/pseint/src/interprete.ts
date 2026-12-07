@@ -162,6 +162,11 @@ export class Interprete {
    * la línea donde se usa, como PSeInt oficial con `force_define_vars`.
    */
   forzarDefinir = false
+  /**
+   * Símbolo de asignación que nombran los mensajes: `=` con el perfil de la
+   * plataforma (`igualAsigna`, la cátedra asigna con `=`), `<-` con el oficial.
+   */
+  asigna = "<-"
   /** Con `depurando`, la instrucción que sigue (vale al recibir `PASO`). */
   punto: PuntoDePaso | null = null
   private ambito: string
@@ -238,7 +243,7 @@ export class Interprete {
   private sinValor(nombre: string, linea: number): never {
     this.error(
       linea,
-      `La variable ${nombre} se usa sin tener un valor: asignale uno con <- o con Leer antes de usarla.`,
+      `La variable ${nombre} se usa sin tener un valor: asignale uno con ${this.asigna} o con Leer antes de usarla.`,
     )
   }
 
@@ -552,7 +557,7 @@ export class Interprete {
         if (!f) {
           this.error(
             s.linea,
-            `${s.nombre} es una función predefinida: su resultado se usa en una expresión, por ejemplo  x <- ${s.nombre}(...)`,
+            `${s.nombre} es una función predefinida: su resultado se usa en una expresión, por ejemplo  x ${this.asigna} ${s.nombre}(...)`,
           )
         }
         yield* this.llamar(f, s.args, marco, s.linea)
