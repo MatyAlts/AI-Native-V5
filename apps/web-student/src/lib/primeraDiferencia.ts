@@ -297,6 +297,36 @@ export function explicarDiferencia(esperado: string, obtenido: string): string |
     return `Te sobra ${sobra}${dondeEsta(b, i, b.length - s)}.`
   }
 
+  // Solo cambian los espacios: el mismo texto con un blanco de menos, de más o
+  // corrido de lugar. Caso real (revisión del Pre, 07/12/2026): el alumno
+  // escribió `"kWh "` en vez de `" kWh"` y salía «250kWh » contra «250 kWh».
+  // Sin esta rama caía en «Se esperaba «250» y salió «250kWh»», que no dice
+  // que el problema es un espacio.
+  const sinBlancos = (t: string) => t.replace(/\s/gu, "")
+  if (sinBlancos(va) === sinBlancos(salio)) {
+    const primeroVa = a[i]
+    const primeroSalio = b[i]
+    let msg: string
+    if (esBlanco(primeroVa) && !esBlanco(primeroSalio)) {
+      msg = `Te falta ${nombreBlanco(primeroVa ?? " ")}${dondeEsta(a, i, i + 1)}`
+    } else if (esBlanco(primeroSalio) && !esBlanco(primeroVa)) {
+      msg = `Te sobra ${nombreBlanco(primeroSalio ?? " ")}${dondeEsta(b, i, i + 1)}`
+    } else {
+      msg = `Cambian los espacios${dondeEsta(a, i, i + 1)}`
+    }
+    // El blanco corrido: falta en un lugar y sobra en otro del mismo tramo.
+    const corrido =
+      esBlanco(primeroVa) &&
+      !esBlanco(primeroSalio) &&
+      esBlanco(parSalio[parSalio.length - 1]) &&
+      parVa.slice(1).join("") === parSalio.slice(0, -1).join("")
+    if (corrido) {
+      const j = i + parSalio.length - 1
+      msg += `, y te sobra ${nombreBlanco(b[j] ?? " ")}${dondeEsta(b, j, j + 1)}`
+    }
+    return `${msg}. Las pruebas comparan los espacios tal cual.`
+  }
+
   // Mayúsculas y minúsculas en más de una letra («HOLA» contra «hola»).
   if (va.toLowerCase() === salio.toLowerCase() && palabraVa !== "" && palabraSalio !== "") {
     return `Cambian mayúsculas y minúsculas: se esperaba ${comillas(palabraVa)} y salió ${comillas(palabraSalio)}.`

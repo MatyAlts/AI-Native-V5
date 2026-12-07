@@ -24,7 +24,23 @@ export function comisionDelPath(pathname: string): string | null {
   return m?.[1] ? decodeURIComponent(m[1]) : null
 }
 
-type CursoBarra = Pick<MateriaInscripta, "comision_id" | "nombre" | "materia_id">
+type CursoBarra = Pick<MateriaInscripta, "comision_id" | "nombre" | "materia_id"> &
+  Partial<Pick<MateriaInscripta, "comision_nombre" | "comision_codigo">>
+
+/**
+ * Texto del link de cada curso. Es el nombre de la materia, salvo que el alumno
+ * tenga dos cursos con el mismo nombre (por ejemplo, la comisión real y la de
+ * prueba del Pre): ahí se le suma la comisión, porque si no hay dos filas
+ * iguales y no se sabe a cuál entra (revisión de la comisión Test, 07/12/2026).
+ */
+export function etiquetaCurso(c: CursoBarra, cursos: readonly CursoBarra[]): string {
+  const repetido = cursos.some(
+    (o) => o.comision_id !== c.comision_id && o.nombre.trim() === c.nombre.trim(),
+  )
+  if (!repetido) return c.nombre
+  const comision = c.comision_nombre?.trim() || c.comision_codigo?.trim()
+  return comision ? `${c.nombre} · ${comision}` : c.nombre
+}
 
 export interface BarraCursosProps {
   cursos: CursoBarra[]
@@ -63,7 +79,7 @@ export function BarraCursos({ cursos, comisionActiva }: BarraCursosProps) {
                 : "border-transparent text-body hover:bg-sidebar-bg-edge"
             }`}
           >
-            {c.nombre}
+            {etiquetaCurso(c, cursos)}
           </Link>
         )
       })}
