@@ -40,6 +40,7 @@ import {
 } from "../lib/api"
 import {
   type EstadoUnidad,
+  cantidadCalificados,
   cantidadEntregados,
   entregaPorTp,
   estadoUnidad,
@@ -124,7 +125,13 @@ export function CursoView({ comisionId, getToken, hoy }: CursoViewProps) {
       numero: i + 1,
       total: tps.length,
       entregados,
-      estado: estadoUnidad(u.fecha_apertura, hoy, tps.length, entregados),
+      estado: estadoUnidad(
+        u.fecha_apertura,
+        hoy,
+        tps.length,
+        entregados,
+        cantidadCalificados(tps, porTp),
+      ),
     }
   })
   // Solo con las unidades cargadas: mientras cargan, todo TP pareceria suelto.
@@ -324,6 +331,7 @@ export function BarraAvance({
 
 const CHIP_UNIDAD: Record<EstadoUnidad, string> = {
   completa: "bg-success-soft text-success",
+  entregada: "bg-accent-brand-soft text-accent-brand-deep",
   en_curso: "bg-warning-soft text-warning",
   proxima: "bg-surface-alt text-muted",
 }
@@ -348,7 +356,9 @@ function TarjetaUnidad({
     ? `Abre el ${formatearFecha(unidad.fecha_apertura ?? "")}`
     : estado === "completa"
       ? "Completa"
-      : "En curso"
+      : estado === "entregada"
+        ? "Entregada · falta corrección"
+        : "En curso"
 
   const titulo = tituloSinPrefijo(unidad.nombre)
   // Si se le saco el prefijo, lo visual ("Unidad N" + titulo) se oculta al
