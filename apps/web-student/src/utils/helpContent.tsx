@@ -164,12 +164,13 @@ export const helpContent: HelpContentMap = {
       <ul className="list-disc list-inside space-y-2 ml-4">
         <li>
           <strong>Unidades:</strong> cada tarjeta es una unidad. Hace click para ver su introduccion
-          y sus trabajos practicos. La tarjeta te dice en que estado esta (Completa, En curso o
-          cuando abre), cuantos trabajos tiene y cuantos ya entregaste.
+          y sus trabajos practicos. La tarjeta te dice en que estado esta (En curso, Entregada ·
+          falta correccion, Completa o cuando abre), cuantos trabajos tiene y cuantos ya entregaste.
+          Una unidad queda Completa cuando tu docente corrigio todos sus trabajos.
         </li>
         <li>
-          <strong>Tu avance:</strong> arriba a la derecha, cuantas unidades completaste (todas sus
-          entregas mandadas).
+          <strong>Tu avance:</strong> arriba a la derecha, cuantas unidades completaste (todos sus
+          trabajos corregidos).
         </li>
         <li>
           <strong>Unidades que todavia no abrieron:</strong> muestran la fecha en que abren. Hasta

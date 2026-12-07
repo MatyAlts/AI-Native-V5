@@ -24,10 +24,13 @@ import type { ReactNode } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { setupFetchMock } from "./_mocks"
 
-const clerk = vi.hoisted(() => ({ signedIn: true }))
+const clerk = vi.hoisted(() => ({ signedIn: true, loaded: true }))
 
 vi.mock("@clerk/clerk-react", () => ({
-  useAuth: () => ({ isLoaded: true, isSignedIn: clerk.signedIn }),
+  useAuth: () => ({
+    isLoaded: clerk.loaded,
+    isSignedIn: clerk.loaded ? clerk.signedIn : undefined,
+  }),
   useUser: () => ({
     isLoaded: true,
     user: clerk.signedIn
@@ -89,6 +92,7 @@ beforeEach(() => {
   // enganchar su cartel al campo del codigo.
   Element.prototype.scrollIntoView = vi.fn()
   clerk.signedIn = true
+  clerk.loaded = true
   window.localStorage.clear()
   loc = { ...window.location, href: HREF_INICIAL, assign: vi.fn(), replace: vi.fn() }
   vi.stubGlobal("location", loc)
@@ -143,5 +147,16 @@ describe("HU-022 · el layout del alumno con Clerk", () => {
     await montar()
     await screen.findByText("Volver al panel docente")
     expect(window.localStorage.getItem("modo-vista")).toBe("alumno")
+  })
+})
+
+describe("P7 · al recargar, mientras Clerk confirma la sesión", () => {
+  it("muestra «Cargando...» y no la pantalla de iniciar sesión", async () => {
+    clerk.loaded = false
+    fetchs([], [])
+    await montar()
+    expect(await screen.findByTestId("clerk-cargando")).toBeTruthy()
+    expect(screen.queryByText("Bienvenido a Plataforma N4")).toBeNull()
+    expect(screen.queryByText("Iniciar sesion")).toBeNull()
   })
 })
