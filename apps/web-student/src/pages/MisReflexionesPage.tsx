@@ -207,8 +207,8 @@ function EmptyState() {
     >
       <p className="text-base font-medium text-ink mb-2">Todavía no escribiste reflexiones</p>
       <p className="text-sm text-muted max-w-md mx-auto leading-relaxed">
-        Cuando cerres un episodio del tutor, vas a poder dejar una reflexion sobre lo que pensaste
-        mientras lo resolvias. Las vas a poder releer aca cuando quieras.
+        Cuando cerrés un episodio del tutor, vas a poder dejar una reflexión sobre lo que pensaste
+        mientras lo resolvías. Las vas a poder releer acá cuando quieras.
       </p>
     </div>
   )

@@ -182,7 +182,7 @@ export function ReflectionModal({ isOpen, episodeId, onClose }: ReflectionModalP
       setError(
         status === 409
           ? "Todavía estamos terminando de cerrar tu episodio. Esperá unos segundos y volvé a enviar — lo que escribiste no se pierde."
-          : `No pudimos enviar tu reflexion. Probá de nuevo; lo que escribiste no se pierde. (detalle: ${e})`,
+          : `No pudimos enviar tu reflexión. Probá de nuevo; lo que escribiste no se pierde. (detalle: ${e})`,
       )
       setSubmitting(false)
       setEsperandoCierre(false)

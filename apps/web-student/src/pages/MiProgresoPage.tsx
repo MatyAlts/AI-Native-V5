@@ -695,7 +695,7 @@ function EpisodiosSection({
           data-testid="mi-progreso-episodios-empty"
           className="mt-4 rounded-xl border border-border bg-surface p-6"
         >
-          <p className="text-sm font-medium text-ink mb-1">Todavia no cerraste episodios</p>
+          <p className="text-sm font-medium text-ink mb-1">Todavía no cerraste episodios</p>
           <p className="text-sm text-muted leading-relaxed max-w-lg">
             Cuando resuelvas una tarea con el tutor y cierres el episodio, va a aparecer acá con el
             modo de trabajo que registró la plataforma.
@@ -875,7 +875,7 @@ function NoMateriasState({ onGoHome }: { onGoHome: () => void }) {
       data-testid="mi-progreso-no-materias"
       className="rounded-xl border border-border bg-surface p-8 text-center"
     >
-      <p className="text-base font-medium text-ink mb-2">Todavia no estas en ninguna comision</p>
+      <p className="text-base font-medium text-ink mb-2">Todavía no estás en ninguna comisión</p>
       <p className="text-sm text-muted max-w-md mx-auto leading-relaxed mb-4">
         Cuando te unas a la comisión de tu materia y empieces a trabajar con el tutor, vas a ver acá
         tu progreso.
