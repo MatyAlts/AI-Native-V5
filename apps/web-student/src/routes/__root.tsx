@@ -341,7 +341,7 @@ function ClerkRootLayout() {
           <div className="text-center space-y-4">
             <h2 className="text-2xl font-bold text-ink">Bienvenido a Plataforma N4</h2>
             <p className="text-muted-soft">
-              Inicia sesion para acceder a tus materias y tareas practicas.
+              Iniciá sesión para acceder a tus materias y trabajos prácticos.
             </p>
             <SignInButton mode="modal">
               <button
