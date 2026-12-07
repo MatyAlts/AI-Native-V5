@@ -39,6 +39,7 @@ import {
   listMisMaterias,
   listStudentEpisodes,
 } from "../lib/api"
+import { type SeñalAlumno, señalesParaAlumno } from "../lib/senalesAlumno"
 
 // ── Tipos de los endpoints F9 (fetch inline: NO tocamos lib/api.ts) ──────
 // FOLLOW-UP: si esta vista se estabiliza, promover fetchCiiEvolution /
@@ -139,8 +140,8 @@ export const MODOS: Record<number, ModoApropiacion> = {
     color: "var(--color-appropriation-delegacion)",
   },
   1: {
-    label: "Resolviste, con poca reflexion",
-    short: "Poca reflexion",
+    label: "Resolviste, con poca reflexión",
+    short: "Poca reflexión",
     color: "var(--color-appropriation-superficial)",
   },
   2: {
@@ -184,7 +185,7 @@ const APPROPRIATION_TO_ORDINAL: Record<string, number> = {
  * ... ADR-018": jerga que el alumno no tiene por que conocer.
  */
 export const NOTA_TENDENCIA =
-  "La tendencia resume como vino cambiando tu forma de trabajar con el tutor en tareas parecidas. Es una mirada general de tu recorrido, no una nota."
+  "La tendencia resume cómo vino cambiando tu forma de trabajar con el tutor en tareas parecidas. Es una mirada general de tu recorrido, no una nota."
 
 export interface MiProgresoPageProps {
   /** Comision elegida al entrar (HU-035, `/progreso?comisionId=`). Solo se
@@ -236,13 +237,13 @@ export function MiProgresoPage({ comisionIdInicial }: MiProgresoPageProps = {}) 
         <header className="animate-fade-in-down mb-8 flex items-start justify-between gap-4">
           <div className="min-w-0">
             <p className="text-[11px] font-mono uppercase tracking-[0.12em] text-muted mb-2">
-              Tu progresion pedagogica
+              Tu recorrido
             </p>
             <h1 className="text-3xl font-semibold tracking-tight text-ink leading-none">
               Mi progreso
             </h1>
             <p className="text-sm text-muted leading-relaxed mt-2 max-w-xl">
-              Como fue cambiando tu forma de trabajar con el tutor a lo largo de tareas parecidas.
+              Cómo fue cambiando tu forma de trabajar con el tutor a lo largo de tareas parecidas.
               No es una nota ni un ranking: es tu recorrido, para vos.
             </p>
           </div>
@@ -333,7 +334,7 @@ function TrayectoriaSection({
         id="progreso-trayectoria-title"
         icon={<Sparkles className="h-4 w-4 text-accent-brand" aria-hidden="true" />}
         title="Tu trayectoria en tareas parecidas"
-        subtitle="Cada fila junta tus episodios de un mismo problema logico y muestra como fue tu modo de trabajo, del primero al ultimo."
+        subtitle="Cada fila junta tus episodios de una misma unidad o de ejercicios parecidos, y muestra cómo trabajaste, del primero al último."
       />
 
       {query.isLoading && <div className="skeleton h-40 rounded-xl mt-4" />}
@@ -379,13 +380,13 @@ function TrayectoriaBody({
           className="rounded-xl border border-border bg-surface p-6"
         >
           <p className="text-sm font-medium text-ink mb-1">
-            Todavia no hay trayectoria para mostrar
+            Todavía no hay trayectoria para mostrar
           </p>
           <p className="text-sm text-muted leading-relaxed max-w-lg">
-            Para ver como evoluciona tu forma de trabajar necesitas al menos 3 episodios cerrados en
+            Para ver cómo evoluciona tu forma de trabajar necesitás al menos 3 episodios cerrados en
             tareas del mismo tipo. Ya llevas {data.n_episodes_total}{" "}
-            {data.n_episodes_total === 1 ? "episodio" : "episodios"}: segui resolviendo y esta
-            seccion se va a ir llenando sola.
+            {data.n_episodes_total === 1 ? "episodio" : "episodios"}: seguí resolviendo y esta
+            sección se va a ir llenando sola.
           </p>
         </div>
       </div>
@@ -410,9 +411,9 @@ function TrayectoriaBody({
         <p className="text-xs text-muted-soft leading-relaxed">
           {pending.length}{" "}
           {pending.length === 1
-            ? "tarea mas se va a sumar cuando tenga"
-            : "tareas mas se van a sumar cuando tengan"}{" "}
-          3 o mas episodios cerrados.
+            ? "tarea más se va a sumar cuando tenga"
+            : "tareas más se van a sumar cuando tengan"}{" "}
+          3 o más episodios cerrados.
         </p>
       )}
 
@@ -436,11 +437,11 @@ function TrayectoriaRow({
         <div className="min-w-0">
           <p className="text-sm font-medium text-ink truncate">{nombre}</p>
           <p className="text-xs text-muted mt-0.5">
-            {grupo.n_episodes} intentos en tareas parecidas
+            {grupo.n_episodes} {grupo.n_episodes === 1 ? "intento" : "intentos"}
             {modo && (
               <>
                 <span className="text-muted-soft mx-1.5">·</span>
-                ultimo: {modo.short.toLowerCase()}
+                último: {modo.short.toLowerCase()}
               </>
             )}
           </p>
@@ -600,7 +601,7 @@ function SeñalesSection({
           title="Señales para acompañarte"
         />
         <p data-testid="mi-progreso-señales-error" className="mt-4 text-sm text-muted">
-          Ahora no pudimos cargar las señales. Proba de nuevo mas tarde.
+          Ahora no pudimos cargar las señales. Probá de nuevo más tarde.
         </p>
       </section>
     )
@@ -616,7 +617,7 @@ function SeñalesSection({
         id="progreso-señales-title"
         icon={<Info className="h-4 w-4 text-accent-brand" aria-hidden="true" />}
         title="Señales para acompañarte"
-        subtitle="Pistas pedagogicas, no clinicas: para que sepas donde apoyarte, nunca para calificarte."
+        subtitle="Pistas para que sepas dónde apoyarte. Nunca son una nota."
       />
 
       {cohortInsufficient ? (
@@ -624,27 +625,27 @@ function SeñalesSection({
           data-testid="mi-progreso-señales-insuficiente"
           className="mt-4 rounded-xl border border-border bg-surface p-6"
         >
-          <p className="text-sm font-medium text-ink mb-1">Todavia no comparamos con tu comision</p>
+          <p className="text-sm font-medium text-ink mb-1">Todavía no hay señales para mostrar</p>
           <p className="text-sm text-muted leading-relaxed max-w-lg">
-            Necesitamos datos de al menos 5 estudiantes para poder dar señales sin exponer a nadie.
-            Mientras tanto, tu progreso se mira solo, no contra un ranking.
+            Las señales aparecen cuando hay suficientes episodios cerrados en tu comisión. Mientras
+            tanto, seguí a tu ritmo.
           </p>
         </div>
-      ) : data.alerts.length === 0 ? (
+      ) : señalesParaAlumno(data.alerts).length === 0 ? (
         <div
           data-testid="mi-progreso-señales-ok"
           className="mt-4 rounded-xl border border-border bg-surface p-6"
         >
           <p className="text-sm font-medium text-ink mb-1">Sin señales por ahora</p>
           <p className="text-sm text-muted leading-relaxed max-w-lg">
-            No hay nada que marcar en tu recorrido reciente. Segui a tu ritmo.
+            No hay nada que marcar en tu recorrido reciente. Seguí a tu ritmo.
           </p>
         </div>
       ) : (
         <ul className="mt-4 space-y-3" data-testid="mi-progreso-señales-list">
-          {data.alerts.map((a) => (
-            <li key={a.code}>
-              <SeñalCard alert={a} />
+          {señalesParaAlumno(data.alerts).map((s) => (
+            <li key={s.key}>
+              <SeñalCard señal={s} />
             </li>
           ))}
         </ul>
@@ -653,19 +654,19 @@ function SeñalesSection({
   )
 }
 
-function SeñalCard({ alert }: { alert: StudentAlert }) {
+function SeñalCard({ señal }: { señal: SeñalAlumno }) {
   // Severidad -> tono. Medium/high usan warning-soft (calido, sin alarmar);
   // low se queda en surface neutro. Nunca danger: no es un error del alumno.
-  const strong = alert.severity === "high" || alert.severity === "medium"
+  const strong = señal.severity === "high" || señal.severity === "medium"
   const container = strong ? "border-warning/30 bg-warning-soft" : "border-border bg-surface"
   return (
     <div
       className={`rounded-xl border p-5 ${container}`}
       data-testid="mi-progreso-señal"
-      data-severity={alert.severity}
+      data-severity={señal.severity}
     >
-      <p className="text-sm font-semibold text-ink mb-1">{alert.title}</p>
-      <p className="text-sm text-body leading-relaxed">{alert.detail}</p>
+      <p className="text-sm font-semibold text-ink mb-1">{señal.title}</p>
+      <p className="text-sm text-body leading-relaxed">{señal.detail}</p>
     </div>
   )
 }
@@ -683,7 +684,7 @@ function EpisodiosSection({
         id="progreso-episodios-title"
         icon={<History className="h-4 w-4 text-accent-brand" aria-hidden="true" />}
         title="Tus episodios"
-        subtitle="Cada vez que trabajaste una tarea con el tutor. En orden, del mas reciente al mas viejo."
+        subtitle="Cada vez que trabajaste una tarea con el tutor, del más reciente al más viejo."
       />
 
       {query.isLoading && <div className="skeleton h-32 rounded-xl mt-4" />}
@@ -696,8 +697,8 @@ function EpisodiosSection({
         >
           <p className="text-sm font-medium text-ink mb-1">Todavia no cerraste episodios</p>
           <p className="text-sm text-muted leading-relaxed max-w-lg">
-            Cuando resuelvas una tarea con el tutor y cierres el episodio, va a aparecer aca con el
-            modo de trabajo que registro la plataforma.
+            Cuando resuelvas una tarea con el tutor y cierres el episodio, va a aparecer acá con el
+            modo de trabajo que registró la plataforma.
           </p>
         </div>
       )}
@@ -733,7 +734,7 @@ function EpisodioRow({ episode }: { episode: StudentEpisode }) {
   const label =
     episode.tarea_codigo && episode.tarea_titulo
       ? `${episode.tarea_codigo} · ${episode.tarea_titulo}`
-      : (episode.tarea_titulo ?? episode.tarea_codigo ?? "Tarea (sin titulo)")
+      : (episode.tarea_titulo ?? episode.tarea_codigo ?? "Tarea (sin título)")
   const fecha = episode.closed_at ?? episode.opened_at
   const modo = modoDeEpisodio(episode)
   const paused = episode.estado === "paused"
@@ -876,7 +877,7 @@ function NoMateriasState({ onGoHome }: { onGoHome: () => void }) {
     >
       <p className="text-base font-medium text-ink mb-2">Todavia no estas en ninguna comision</p>
       <p className="text-sm text-muted max-w-md mx-auto leading-relaxed mb-4">
-        Cuando te unas a la comision de tu materia y empieces a trabajar con el tutor, vas a ver aca
+        Cuando te unas a la comisión de tu materia y empieces a trabajar con el tutor, vas a ver acá
         tu progreso.
       </p>
       <button
@@ -908,13 +909,13 @@ const progresoHelp: ReactNode = (
   <div className="space-y-4 text-muted-soft">
     <p className="text-lg font-medium text-[var(--text-inverse)]">Mi progreso</p>
     <p>
-      Esta vista te muestra como fue cambiando tu forma de trabajar con el tutor. No hay nota, no
-      hay ranking, no te compara con nadie por default.
+      Esta vista te muestra cómo fue cambiando tu forma de trabajar con el tutor. No hay nota, no
+      hay ranking y no te compara con nadie.
     </p>
     <ul className="list-disc list-inside space-y-2 ml-4">
       <li>
-        <strong>Trayectoria:</strong> junta tus intentos en tareas parecidas y marca como trabajaste
-        en cada uno, del primero al ultimo.
+        <strong>Trayectoria:</strong> junta tus intentos en tareas parecidas y marca cómo trabajaste
+        en cada uno, del primero al último.
       </li>
       <li>
         <strong>Tres formas de trabajar:</strong> el tutor hizo gran parte (dejaste que el tutor
@@ -922,8 +923,8 @@ const progresoHelp: ReactNode = (
         porque la pensaste vos).
       </li>
       <li>
-        <strong>Señales:</strong> pistas pedagogicas para acompañarte. Solo aparecen si hay datos
-        suficientes de tu comision, y nunca para calificarte.
+        <strong>Señales:</strong> pistas para acompañarte. Solo aparecen si hay datos suficientes de
+        tu comisión, y nunca son una nota.
       </li>
       <li>
         <strong>Es tuyo:</strong> el listado filtra por tu identidad. Solo vos ves esto.
@@ -933,7 +934,7 @@ const progresoHelp: ReactNode = (
       <p className="text-warning font-medium">Sobre la tendencia</p>
       <p className="text-sm mt-1">
         "En ascenso", "Estable" o "En descenso" son una mirada general de tu recorrido, no una
-        verdad absoluta ni una calificacion.
+        verdad absoluta ni una calificación.
       </p>
     </div>
   </div>

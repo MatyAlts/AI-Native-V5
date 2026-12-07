@@ -472,9 +472,9 @@ export function ExerciseListView({
             <span aria-hidden="true">←</span>
             Volver a TPs
           </button>
-          <p className="text-xs font-mono text-muted mb-1">
-            {tarea.codigo} (v{tarea.version})
-          </p>
+          {/* Sin `codigo (vN)`: el código y la versión son datos del docente,
+              y al alumno le mostraban cosas como «TP_U2 (v1)» (revisión del
+              Pre, 07/12/2026). El título alcanza. */}
           <h2 className="text-xl font-semibold text-ink mb-2">{tarea.titulo}</h2>
           {/* Ayuda HUMANA (docente de la comision), no el tutor. Sirve aunque no
               haya episodio: p. ej. el ejercicio no termino de abrirse. */}
@@ -525,8 +525,8 @@ export function ExerciseListView({
           <div className="mb-6 rounded-lg border border-border-soft bg-surface-alt p-4">
             {entrega.estado === "submitted" && (
               <p className="text-sm text-body">
-                <span className="font-medium">Pendiente de correccion.</span> Tu docente revisara la
-                entrega proximamente.
+                <span className="font-medium">Pendiente de corrección.</span> Tu docente va a
+                revisar la entrega próximamente.
               </p>
             )}
             {(entrega.estado === "graded" || entrega.estado === "returned") && (
