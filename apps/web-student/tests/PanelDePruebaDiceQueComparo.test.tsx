@@ -105,7 +105,7 @@ describe("el caso real: input() sin print()", () => {
   it("dice que el programa no imprimio nada, en vez de mostrar el prompt como obtenido", async () => {
     await correrPruebas(CASO_REAL)
     // Esto es lo que explica el veredicto: se comparo la cadena vacia.
-    expect(screen.getByText(/tu programa no imprimio nada/i)).toBeTruthy()
+    expect(screen.getByText(/tu programa no imprimió nada/i)).toBeTruthy()
   })
 
   it("el prompt NO aparece como el valor obtenido", async () => {

@@ -63,7 +63,7 @@ export function MisReflexionesPage() {
             </h1>
             <p className="text-sm text-muted leading-relaxed mt-2 max-w-xl">
               Todo lo que pensaste cuando cerraste cada episodio. Son tuyas — nadie te calificó,
-              nadie te respondió. Releerlas mientras todavía esta fresco es parte del proceso.
+              nadie te respondió. Releerlas mientras todavía está fresco es parte del proceso.
             </p>
           </div>
           <HelpButton title="Mis reflexiones" content={helpContent.reflexiones} />
@@ -94,7 +94,7 @@ export function MisReflexionesPage() {
                   className="press-shrink px-4 py-2 rounded-md border border-border bg-surface text-sm font-medium text-body hover:bg-surface-alt disabled:opacity-50"
                   data-testid="mis-reflexiones-load-more"
                 >
-                  {isFetchingNextPage ? "Cargando..." : "Cargar mas reflexiones"}
+                  {isFetchingNextPage ? "Cargando..." : "Cargar más reflexiones"}
                 </button>
               </div>
             )}
@@ -116,7 +116,7 @@ function ReflectionCard({ reflection }: ReflectionCardProps) {
   const tareaLabel =
     reflection.tarea_codigo && reflection.tarea_titulo
       ? `${reflection.tarea_codigo} · ${reflection.tarea_titulo}`
-      : (reflection.tarea_titulo ?? reflection.tarea_codigo ?? "TP (sin titulo)")
+      : (reflection.tarea_titulo ?? reflection.tarea_codigo ?? "TP (sin título)")
 
   return (
     <article

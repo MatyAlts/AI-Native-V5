@@ -57,7 +57,7 @@ describe("MateriaCard", () => {
     const materia = makeMateria({ comision_nombre: null, comision_codigo: "B" })
     render(<MateriaCard materia={materia} onEnter={() => {}} />)
     const kicker = screen.getByTestId("materia-card-kicker")
-    expect(kicker.textContent).toContain("Comision B")
+    expect(kicker.textContent).toContain("Comisión B")
   })
 
   it("dispara onEnter con la materia cuando se clickea el CTA", () => {

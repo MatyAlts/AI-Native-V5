@@ -202,7 +202,7 @@ export async function salirDeComision(comisionId: string, getToken?: TokenGetter
     method: "DELETE",
     headers: await authHeaders(getToken),
   })
-  if (!r.ok) throw new Error(`salir de la comision failed: ${r.status}`)
+  if (!r.ok) throw new Error(`salir de la comisión failed: ${r.status}`)
 }
 
 export async function closeEpisode(
@@ -596,15 +596,15 @@ export async function requestExecution(
   })
   if (r.status === 429) {
     const body = (await r.json().catch(() => ({}))) as { detail?: string }
-    throw new ExecutionQuotaError(body.detail ?? "Alcanzaste el limite de ejecuciones.")
+    throw new ExecutionQuotaError(body.detail ?? "Alcanzaste el límite de ejecuciones.")
   }
   if (r.status === 503) {
     const body = (await r.json().catch(() => ({}))) as { detail?: string }
     throw new ExecutionUnavailableError(
-      body.detail ?? "El servicio de ejecucion no esta disponible.",
+      body.detail ?? "El servicio de ejecución no está disponible.",
     )
   }
-  if (!r.ok) throw new ExecutionUnavailableError(`No se pudo pedir la ejecucion (${r.status})`)
+  if (!r.ok) throw new ExecutionUnavailableError(`No se pudo pedir la ejecución (${r.status})`)
   return (await r.json()) as { execution_id: string; quota_remaining: number }
 }
 
@@ -616,7 +616,7 @@ export async function getExecution(
   const r = await fetch(`/api/v1/executions/${executionId}`, {
     headers: await authHeaders(getToken),
   })
-  if (!r.ok) throw new ExecutionUnavailableError(`No se pudo consultar la ejecucion (${r.status})`)
+  if (!r.ok) throw new ExecutionUnavailableError(`No se pudo consultar la ejecución (${r.status})`)
   return (await r.json()) as ExecutionStatus
 }
 
@@ -1493,7 +1493,7 @@ export async function getCalificacion(
     headers: await authHeaders(getToken),
   })
   if (r.status === 404) return null
-  if (!r.ok) throw new Error(`get calificacion failed: ${r.status}`)
+  if (!r.ok) throw new Error(`get calificación failed: ${r.status}`)
   return (await r.json()) as Calificacion
 }
 

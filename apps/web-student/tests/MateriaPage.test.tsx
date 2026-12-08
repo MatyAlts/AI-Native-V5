@@ -41,7 +41,7 @@ describe("MateriaContextLine", () => {
   it("cae a 'Comision X' cuando comision_nombre es null", () => {
     const materia = makeMateria({ comision_nombre: null, comision_codigo: "B" })
     render(<MateriaContextLine materia={materia} />)
-    expect(screen.getByTestId("materia-header-comision").textContent).toBe("Comision B")
+    expect(screen.getByTestId("materia-header-comision").textContent).toBe("Comisión B")
   })
 
   it("renderiza el contenedor con data-testid='materia-context-line'", () => {

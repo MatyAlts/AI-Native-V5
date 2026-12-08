@@ -25,7 +25,7 @@ export interface MateriaCardProps {
 
 export function MateriaCard({ materia, onEnter }: MateriaCardProps) {
   const horario = materia.horario_resumen
-  const comisionLabel = materia.comision_nombre ?? `Comision ${materia.comision_codigo}`
+  const comisionLabel = materia.comision_nombre ?? `Comisión ${materia.comision_codigo}`
 
   return (
     <article

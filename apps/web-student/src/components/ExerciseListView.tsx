@@ -305,7 +305,7 @@ export function ExerciseListView({
       const artefacto = datos.artefactos.find((a) => a.orden === ejercicio.orden)
       if (!artefacto) {
         setDescargaError(
-          `No encontramos el codigo entregado del ejercicio ${ejercicio.orden}. Proba con el borrador o consulta a tu docente.`,
+          `No encontramos el código entregado del ejercicio ${ejercicio.orden}. Probá con el borrador o consultá a tu docente.`,
         )
         return
       }
@@ -315,7 +315,7 @@ export function ExerciseListView({
         if (!artefacto.episode_id) throw new Error("sin episodio")
         messages = (await getEpisodeState(artefacto.episode_id)).messages
       } catch {
-        aviso = `Descargamos el codigo del ejercicio ${ejercicio.orden}, pero la charla con el tutor no se pudo incluir.`
+        aviso = `Descargamos el código del ejercicio ${ejercicio.orden}, pero la charla con el tutor no se pudo incluir.`
       }
       const { filename, content } = archivoDeDescarga(artefacto, messages, {
         ejercicioTitulo: ejercicio.titulo,
@@ -344,7 +344,7 @@ export function ExerciseListView({
     if (!entrega) return
     const confirmed = await confirm({
       title: "Entregar TP",
-      message: "Una vez entregada, tu docente sera notificado para corregirla. ¿Confirmas?",
+      message: "Una vez entregada, tu docente será notificado para corregirla. ¿Confirmás?",
       confirmLabel: "Confirmar",
     })
     if (!confirmed) return
@@ -376,7 +376,7 @@ export function ExerciseListView({
       const fresca = await entregasApi.getById(entrega.id)
       if (!puedeEditarLaEntrega(fresca.estado)) {
         setEntrega(fresca)
-        setSubmitError("Esta entrega ya no admite cambios. Actualiza la pagina para ver su estado.")
+        setSubmitError("Esta entrega ya no admite cambios. Actualizá la página para ver su estado.")
         return
       }
       const ordenes = ejercicios.map((e) => e.orden)
@@ -539,7 +539,7 @@ export function ExerciseListView({
                 <p className="text-sm text-body">
                   {entrega.estado === "graded" ? (
                     <>
-                      <span className="font-medium">Calificada.</span> Tu docente ya corrigio la
+                      <span className="font-medium">Calificada.</span> Tu docente ya corrigió la
                       entrega.
                     </>
                   ) : (
@@ -555,7 +555,7 @@ export function ExerciseListView({
                   onClick={() => onViewGrade(entrega)}
                   className="shrink-0 px-3 py-1.5 rounded border border-border bg-surface text-xs font-medium text-body hover:bg-surface-alt"
                 >
-                  Ver calificacion →
+                  Ver calificación →
                 </button>
               </div>
             )}
@@ -779,7 +779,7 @@ export function ExerciseListView({
               {submitting ? "Enviando..." : "Entregar TP"}
             </button>
             <p className="text-xs text-center text-muted mt-2">
-              Al entregar, tu docente recibira notificacion para corregirla.
+              Al entregar, tu docente recibirá una notificación para corregirla.
             </p>
           </div>
         )}
@@ -787,7 +787,7 @@ export function ExerciseListView({
         {/* Estado: ya entregada — no puede re-entregar */}
         {entrega && entrega.estado === "submitted" && (
           <div className="mt-6 py-3 rounded-lg text-center text-sm text-muted border border-border-soft">
-            TP entregada. Esperando correccion del docente.
+            TP entregada. Esperando corrección del docente.
           </div>
         )}
       </div>

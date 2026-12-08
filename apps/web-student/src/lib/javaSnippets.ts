@@ -421,7 +421,7 @@ const STATIC_SNIPPETS: readonly SnippetSpec[] = [
   {
     label: "psvm",
     detail: "public static void main(String[] args)",
-    documentation: "Metodo main. El runner ejecuta `java Main`, asi que la clase debe tenerlo.",
+    documentation: "Método main. El runner ejecuta `java Main`, así que la clase debe tenerlo.",
     insertText: "public static void main(String[] args) {\n    $0\n}",
   },
   {
@@ -611,7 +611,7 @@ export function registerJavaSnippets(
             detail: `Constructor sin argumentos de ${bloque.name}`,
             // Java deja de dar el constructor por omision apenas escribis otro:
             // el vacio hay que volver a declararlo a mano, y eso sorprende.
-            documentation: `Constructor vacio de ${bloque.name}.`,
+            documentation: `Constructor vacío de ${bloque.name}.`,
             insertText: emptyConstructorSource(bloque.name),
             insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet,
             range,
@@ -625,7 +625,7 @@ export function registerJavaSnippets(
             label: "tostring",
             kind: monaco.languages.CompletionItemKind.Snippet,
             detail: `toString() de ${bloque.name}`,
-            documentation: `Representacion en texto de ${bloque.name} con todos sus campos.`,
+            documentation: `Representación en texto de ${bloque.name} con todos sus campos.`,
             insertText: toStringSource(bloque.name, camposClase),
             insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet,
             range,

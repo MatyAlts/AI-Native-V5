@@ -103,7 +103,7 @@ export function TrabajoCorregidoView({ entrega, onBack }: TrabajoCorregidoViewPr
     <div className="flex-1 overflow-y-auto" data-testid="trabajo-corregido-view">
       <GradeDetailView entrega={entrega} onBack={onBack} />
 
-      <section className="max-w-2xl mx-auto px-6 pb-10" aria-label="Codigo que entregaste">
+      <section className="max-w-2xl mx-auto px-6 pb-10" aria-label="Código que entregaste">
         <h3 className="text-base font-semibold text-ink mb-4">Lo que entregaste</h3>
 
         {carga.tipo === "cargando" && (

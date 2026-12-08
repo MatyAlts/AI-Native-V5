@@ -552,7 +552,7 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
         if (cancelled) return
         if (!t) {
           window.sessionStorage.removeItem(ACTIVE_EPISODE_KEY)
-          setError("La TP del episodio anterior ya no esta disponible.")
+          setError("La TP del episodio anterior ya no está disponible.")
           return
         }
         setTarea(t)
@@ -1651,7 +1651,7 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
           return (
             <span
               className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border font-medium ${act.cls}`}
-              title="Nivel de la actividad que estas haciendo ahora. NO es la clasificacion final del episodio (esa la calcula el sistema al cerrar)."
+              title="Nivel de la actividad que estás haciendo ahora. NO es la clasificación final del episodio (esa la calcula el sistema al cerrar)."
             >
               <span
                 aria-hidden="true"
@@ -2062,7 +2062,7 @@ function DeadlineChip({ fechaFin }: { fechaFin: string }) {
       : "bg-surface-alt border-border-soft text-muted"
   return (
     <span
-      title="Fecha limite de entrega de este trabajo practico."
+      title="Fecha límite de entrega de este trabajo práctico."
       className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border font-medium ${cls}`}
     >
       <Clock aria-hidden="true" className="h-3 w-3" />
@@ -2314,7 +2314,7 @@ const FEEDBACK_SUBGRUPO: Record<
   },
   desenganchado: {
     tono: "neutro",
-    titulo: "Quedo a mitad de camino",
+    titulo: "Quedó a mitad de camino",
     mensaje:
       "En este episodio hubo poca actividad sobre el problema: ni trabajo sostenido sobre el código ni diálogo con el tutor. Cuando tengas un rato sin apuro, retomalo y dale una vuelta tranquilo.",
   },
@@ -2331,7 +2331,7 @@ const FEEDBACK_SUBGRUPO: Record<
     tono: "neutro",
     titulo: "Muchas consultas seguidas",
     mensaje:
-      "Consultaste al tutor muy seguido. Proba dar un paso propio entre consulta y consulta.",
+      "Consultaste al tutor muy seguido. Probá dar un paso propio entre consulta y consulta.",
   },
   indeterminado: {
     tono: "neutro",

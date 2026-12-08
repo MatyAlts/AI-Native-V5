@@ -257,7 +257,7 @@ export function ReflectionModal({ isOpen, episodeId, onClose }: ReflectionModalP
             className="block bg-surface-soft text-muted px-3 py-2 text-sm rounded"
             data-testid="reflexion-esperando-cierre"
           >
-            Estamos terminando de cerrar tu episodio. Tu reflexion se envia en cuanto termine — no
+            Estamos terminando de cerrar tu episodio. Tu reflexión se envía en cuanto termine — no
             cierres esta ventana.
           </output>
         )}

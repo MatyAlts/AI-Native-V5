@@ -12,7 +12,7 @@ import { buildPedagogicalFeedback } from "../src/pages/EpisodePage"
 import { MODOS, modoDeEpisodio } from "../src/pages/MiProgresoPage"
 
 const MENSAJE =
-  "Consultaste al tutor muy seguido. Proba dar un paso propio entre consulta y consulta."
+  "Consultaste al tutor muy seguido. Probá dar un paso propio entre consulta y consulta."
 
 function clasificacion(pasivaPorSobreuso: boolean) {
   return {

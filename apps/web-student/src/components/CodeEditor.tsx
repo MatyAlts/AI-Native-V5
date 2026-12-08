@@ -1701,8 +1701,8 @@ def __tutor_run_tests(student_code, cases_json):
       // del alumno: la trazabilidad no debe registrar como actividad pedagogica
       // algo que no llego a ejecutarse.
       setError(
-        "El servicio de ejecucion no pudo correr tu codigo. No es un error tuyo: " +
-          "volve a intentar en un momento. Podes seguir con el tutor mientras tanto.",
+        "El servicio de ejecución no pudo correr tu código. No es un error tuyo: " +
+          "volvé a intentar en un momento. Podés seguir con el tutor mientras tanto.",
       )
       setRunning(false)
       return
@@ -1805,7 +1805,7 @@ def __tutor_run_tests(student_code, cases_json):
     // no-op silencioso, que es justo lo que esta change elimina.
     if (!hasRuntime) {
       setError(
-        `No hay entorno de ejecucion de ${languageLabel} todavia. Podes seguir escribiendo codigo y consultando al tutor: tus ediciones se registran igual.`,
+        `No hay entorno de ejecucion de ${languageLabel} todavía. Podés seguir escribiendo código y consultando al tutor: tus ediciones se registran igual.`,
       )
       setOutputTab("consola")
       return
@@ -1816,7 +1816,7 @@ def __tutor_run_tests(student_code, cases_json):
     // que nunca se ejecuto. Ver el comentario de `puedeEjecutar`.
     if (!puedeEjecutar) {
       setError(
-        `Este ejercicio todavia no tiene casos de prueba, y en ${languageLabel} el codigo se corre contra ellos en el servidor. Avisale a tu docente. Podes seguir escribiendo codigo y consultando al tutor: tus ediciones se registran igual.`,
+        `Este ejercicio todavía no tiene casos de prueba, y en ${languageLabel} el código se corre contra ellos en el servidor. Avisale a tu docente. Podés seguir escribiendo código y consultando al tutor: tus ediciones se registran igual.`,
       )
       setOutputTab("consola")
       return
@@ -2321,7 +2321,7 @@ def __tutor_run_tests(student_code, cases_json):
   // el runner Python captura su propia stdout.
   const runTests = async () => {
     if (!hasRuntime) {
-      setError(`No hay entorno de ejecucion de ${languageLabel} todavia.`)
+      setError(`No hay entorno de ejecucion de ${languageLabel} todavía.`)
       setOutputTab("consola")
       return
     }
@@ -2505,7 +2505,7 @@ def __tutor_run_tests(student_code, cases_json):
               con motivo. */}
           {!hasRuntime && (
             <span className="text-xs text-muted" data-testid="sin-runtime-aviso">
-              Ejecutar {languageLabel} todavia no esta disponible. El tutor si.
+              Ejecutar {languageLabel} todavía no está disponible. El tutor sí.
             </span>
           )}
 
@@ -2517,12 +2517,12 @@ def __tutor_run_tests(student_code, cases_json):
               disabled={!hasRuntime || loading || running || testing}
               data-testid="run-tests-button"
               title={
-                hasRuntime ? undefined : `No hay entorno de ejecucion de ${languageLabel} todavia`
+                hasRuntime ? undefined : `No hay entorno de ejecucion de ${languageLabel} todavía`
               }
               aria-label={
                 hasRuntime
-                  ? "Probar mi codigo contra los tests del ejercicio"
-                  : `Probar no disponible: no hay entorno de ejecucion de ${languageLabel} todavia`
+                  ? "Probar mi código contra los tests del ejercicio"
+                  : `Probar no disponible: no hay entorno de ejecución de ${languageLabel} todavía`
               }
               className="inline-flex items-center gap-1.5 rounded-md border border-accent-brand/40 bg-accent-brand/5 px-3 py-1.5 text-sm font-medium text-accent-brand transition-colors hover:bg-accent-brand/10 disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-brand/40"
             >
@@ -2561,19 +2561,19 @@ def __tutor_run_tests(student_code, cases_json):
             aria-keyshortcuts="Control+Enter Meta+Enter"
             title={
               !hasRuntime
-                ? `No hay entorno de ejecucion de ${languageLabel} todavia`
+                ? `No hay entorno de ejecucion de ${languageLabel} todavía`
                 : puedeEjecutar
                   ? undefined
-                  : "Este ejercicio todavia no tiene casos de prueba"
+                  : "Este ejercicio todavía no tiene casos de prueba"
             }
             aria-label={
               !hasRuntime
-                ? `Ejecutar no disponible: no hay entorno de ejecucion de ${languageLabel} todavia`
+                ? `Ejecutar no disponible: no hay entorno de ejecución de ${languageLabel} todavía`
                 : !puedeEjecutar
-                  ? "Ejecutar no disponible: este ejercicio todavia no tiene casos de prueba"
+                  ? "Ejecutar no disponible: este ejercicio todavía no tiene casos de prueba"
                   : running
-                    ? `Ejecutando codigo ${languageLabel}`
-                    : `Ejecutar codigo ${languageLabel}`
+                    ? `Ejecutando código ${languageLabel}`
+                    : `Ejecutar código ${languageLabel}`
             }
             className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold rounded-md bg-emerald-600 hover:bg-emerald-700 disabled:bg-border-strong disabled:cursor-not-allowed text-white shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-1"
           >
@@ -3096,7 +3096,7 @@ function TestResultCard({ result, index }: { result: TestCaseResult; index: numb
               label="Obtenido"
               value={r.comparacion}
               tone="actual"
-              vacio="tu programa no imprimio nada"
+              vacio="tu programa no imprimió nada"
             />
           )}
           {/* La pantalla, SOLO cuando difiere de lo comparado — o sea cuando

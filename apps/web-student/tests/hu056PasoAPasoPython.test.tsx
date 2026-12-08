@@ -313,7 +313,7 @@ describe("N01 · Ejecutar y Probar en Python no cambian", () => {
     const onCodeExecuted = vi.fn()
     await renderPython("print('ok')\n", { onCodeExecuted })
     await act(async () => {
-      screen.getByRole("button", { name: /^Ejecutar codigo/ }).click()
+      screen.getByRole("button", { name: /^Ejecutar código/ }).click()
     })
     await waitFor(() => expect(onCodeExecuted).toHaveBeenCalledTimes(1))
     expect(llamo("__tutor_correr_con_entradas")).toBe(true)

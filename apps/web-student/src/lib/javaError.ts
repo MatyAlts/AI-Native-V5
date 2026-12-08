@@ -49,14 +49,14 @@ const EXCEPTION_RE =
  * año se come seguido y cuyo nombre no le dice nada.
  */
 const EXPLICACIONES: Record<string, string> = {
-  ArithmeticException: "Error aritmetico (por ejemplo, division por cero)",
-  ArrayIndexOutOfBoundsException: "Accediste a una posicion que no existe en el arreglo",
-  StringIndexOutOfBoundsException: "Accediste a una posicion que no existe en el texto",
-  NullPointerException: "Usaste una variable que todavia no apunta a ningun objeto",
-  NumberFormatException: "Intentaste convertir a numero un texto que no lo es",
+  ArithmeticException: "Error aritmético (por ejemplo, división por cero)",
+  ArrayIndexOutOfBoundsException: "Accediste a una posición que no existe en el arreglo",
+  StringIndexOutOfBoundsException: "Accediste a una posición que no existe en el texto",
+  NullPointerException: "Usaste una variable que todavía no apunta a ningún objeto",
+  NumberFormatException: "Intentaste convertir a número un texto que no lo es",
   InputMismatchException: "La entrada leida no tiene el tipo que el programa esperaba",
-  NoSuchElementException: "El programa pidio mas entradas de las que hay disponibles",
-  StackOverflowError: "Recursion sin caso base: el programa se llamo a si mismo sin parar",
+  NoSuchElementException: "El programa pidió más entradas de las que hay disponibles",
+  StackOverflowError: "Recursión sin caso base: el programa se llamó a sí mismo sin parar",
 }
 
 function nombreCorto(fqn: string): string {
@@ -93,7 +93,7 @@ function parseCompilation(compileOutput: string): JavaError | null {
       const numero = Number.parseInt(match[1] ?? "", 10)
       return {
         kind: "compilation",
-        message: match[2]?.trim() ?? "Error de compilacion",
+        message: match[2]?.trim() ?? "Error de compilación",
         line: Number.isFinite(numero) && numero > 0 ? numero : null,
       }
     }
@@ -101,7 +101,7 @@ function parseCompilation(compileOutput: string): JavaError | null {
 
   return {
     kind: "compilation",
-    message: compileOutput.trim().split("\n")[0] ?? "Error de compilacion",
+    message: compileOutput.trim().split("\n")[0] ?? "Error de compilación",
     line: null,
   }
 }

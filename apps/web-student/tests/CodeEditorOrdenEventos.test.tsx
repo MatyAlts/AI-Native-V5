@@ -88,7 +88,7 @@ describe("orden de eventos: edicion antes que ejecucion (BUG-11)", () => {
     expect(orden).toEqual([])
 
     await act(async () => {
-      screen.getByRole("button", { name: /^Ejecutar codigo/ }).click()
+      screen.getByRole("button", { name: /^Ejecutar código/ }).click()
     })
     await waitFor(() => expect(orden).toContain("codigo_ejecutado"))
 
@@ -156,7 +156,7 @@ describe("orden de eventos: edicion antes que ejecucion (BUG-11)", () => {
         ed.__tipear("class Main { int x = 1; }")
       })
       await act(async () => {
-        screen.getByRole("button", { name: /^Ejecutar codigo/ }).click()
+        screen.getByRole("button", { name: /^Ejecutar código/ }).click()
       })
       await vi.advanceTimersByTimeAsync(3000)
       expect(onEditDebounced).toHaveBeenCalledTimes(1)
@@ -180,7 +180,7 @@ describe("orden de eventos: edicion antes que ejecucion (BUG-11)", () => {
     )
     await esperarEditor(1)
     await act(async () => {
-      screen.getByRole("button", { name: /^Ejecutar codigo/ }).click()
+      screen.getByRole("button", { name: /^Ejecutar código/ }).click()
     })
     expect(onEditDebounced).not.toHaveBeenCalled()
   })

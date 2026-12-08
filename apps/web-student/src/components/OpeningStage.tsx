@@ -223,19 +223,19 @@ function humanizeErrorHint(message: string): string | null {
     return "El servidor recibio muchas solicitudes en poco tiempo. Espera unos segundos y reintenta."
   }
   if (m.includes("404") || m.includes("not found")) {
-    return "La tarea o el ejercicio no se encontro. Volve a la lista y refresca."
+    return "La tarea o el ejercicio no se encontró. Volvé a la lista y refrescá."
   }
   if (m.includes("422") || m.includes("unprocessable")) {
-    return "Hay una validacion pendiente. Si el TP requiere ejercicios previos, completa el anterior primero."
+    return "Hay una validación pendiente. Si el TP requiere ejercicios previos, completá el anterior primero."
   }
   if (m.includes("403") || m.includes("forbidden")) {
-    return "No tenes permiso para abrir este episodio en esta comision. Verifica con tu docente."
+    return "No tenés permiso para abrir este episodio en esta comisión. Verificá con tu docente."
   }
   if (m.includes("500") || m.includes("502") || m.includes("503") || m.includes("504")) {
     return "El backend tuvo un error inesperado. Reintenta en unos segundos; si persiste, avisale al docente."
   }
   if (m.includes("network") || m.includes("failed to fetch")) {
-    return "Problema de conexion. Verifica tu red y reintenta."
+    return "Problema de conexión. Verificá tu red y reintentá."
   }
   return null
 }

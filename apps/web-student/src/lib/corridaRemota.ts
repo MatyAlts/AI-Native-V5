@@ -94,7 +94,7 @@ export function mensajeDeCorrida(r: CorridaRemotaResumen): string | null {
 /** Lo que siempre es cierto de un timeout, sin adivinar la causa. */
 export const MENSAJE_TIMEOUT =
   "Tu programa supero el limite de tiempo y se interrumpio. Suele ser un bucle que nunca " +
-  "termina: revisa si la condicion del while llega a cambiar alguna vez."
+  "termina: revisá si la condición del while llega a cambiar alguna vez."
 
 /**
  * La pista del Scanner, y por que va SEPARADA y condicionada.
@@ -119,5 +119,5 @@ export const MENSAJE_TIMEOUT =
  * sistema no verifico.
  */
 export const PISTA_ENTRADA_VACIA =
-  'La caja "Entrada" esta vacia: si tu programa lee datos con Scanner, un bucle que valida ' +
+  'La caja "Entrada" está vacía: si tu programa lee datos con Scanner, un bucle que valida ' +
   "la entrada gira para siempre cuando no hay nada que leer."

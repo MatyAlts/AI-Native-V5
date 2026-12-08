@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect } from "react"
 import { SELECTED_TENANT_STORAGE_KEY } from "../auth"
 import { elegirTenantInicial } from "../lib/tenantInicial"
 
@@ -10,76 +10,40 @@ interface Universidad {
 }
 
 /**
- * Dropdown del header alumno para cambiar de universidad activa.
+ * Elige la universidad activa del alumno. No dibuja nada.
  *
- * Mismo patrón que el TenantSelector del admin y del docente. Por
- * limitación del piloto actual, el alumno solo está realmente inscripto
- * en una comisión por universidad — al cambiar de tenant, las "Mis
- * materias" se recalcula filtrando por inscripciones del tenant nuevo.
+ * Hasta el 08/12/2026 era un desplegable «Universidad» (UM / UTN) en el
+ * header. Se sacó de la vista del alumno porque no le dice nada: el alumno
+ * no elige universidad, cursa en una comisión (revisión de la comisión Test
+ * del Pre, 07/12). Lo que NO se sacó es la elección: cada pedido a la API
+ * lleva `x-selected-tenant` con este valor (`main.tsx`), y sin él las
+ * «Mis materias» no se resuelven. La regla es la de siempre: la última
+ * universidad elegida si sigue siendo válida; si no, la primera por nombre
+ * (`lib/tenantInicial.ts`).
+ *
+ * Consecuencia aceptada: una cuenta inscripta en dos universidades queda en
+ * una sola y no puede pasar a la otra desde la web del alumno.
  */
 export function TenantSelector() {
-  const [universidades, setUniversidades] = useState<Universidad[]>([])
-  const [selected, setSelected] = useState<string>(
-    () => localStorage.getItem(SELECTED_TENANT_STORAGE_KEY) ?? "",
-  )
-  const [loading, setLoading] = useState(true)
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: fetch de universidades corre una sola vez al montar; agregar "selected" refetchearía en cada cambio manual de tenant (no es loop, pero cambia el comportamiento intencional de "una sola carga inicial").
   useEffect(() => {
     let cancelled = false
+    const persistido = localStorage.getItem(SELECTED_TENANT_STORAGE_KEY) ?? ""
     fetch("/api/v1/universidades/mine?limit=100")
       .then((r) => r.json())
       .then((body: { data: Universidad[] }) => {
         if (cancelled) return
-        setUniversidades(body.data ?? [])
-        // El backend ordena por UUID (arbitrario): se respeta la ultima eleccion
-        // persistida y, sin ella, se ordena por nombre. Ver lib/tenantInicial.ts.
-        const inicial = elegirTenantInicial(body.data ?? [], selected)
-        if (inicial && inicial !== selected) {
-          setSelected(inicial)
+        const inicial = elegirTenantInicial(body.data ?? [], persistido)
+        if (inicial && inicial !== persistido) {
           localStorage.setItem(SELECTED_TENANT_STORAGE_KEY, inicial)
         }
       })
       .catch(() => {
         /* best-effort */
       })
-      .finally(() => {
-        if (!cancelled) setLoading(false)
-      })
     return () => {
       cancelled = true
     }
   }, [])
 
-  function handleChange(e: React.ChangeEvent<HTMLSelectElement>) {
-    const tenantId = e.target.value
-    setSelected(tenantId)
-    localStorage.setItem(SELECTED_TENANT_STORAGE_KEY, tenantId)
-    // Volver al home y limpiar query params: los ids del tenant viejo
-    // (materiaId, comisionId) son inválidos para el tenant nuevo.
-    window.location.replace(`${window.location.origin}/`)
-  }
-
-  if (loading || universidades.length <= 1) {
-    return null
-  }
-
-  return (
-    <div className="flex items-center gap-1.5">
-      <span className="text-[10px] font-semibold uppercase tracking-wider text-muted">
-        Universidad
-      </span>
-      <select
-        value={selected}
-        onChange={handleChange}
-        className="text-xs bg-white text-ink border border-border rounded px-2 py-1 cursor-pointer focus:outline-none"
-      >
-        {universidades.map((u) => (
-          <option key={u.tenant_id} value={u.tenant_id}>
-            {u.codigo}
-          </option>
-        ))}
-      </select>
-    </div>
-  )
+  return null
 }

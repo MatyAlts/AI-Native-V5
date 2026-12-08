@@ -45,12 +45,12 @@ export const alumnoOnboarding: OnboardingFlow<EstadoAlumno> = {
     {
       id: "unirse-a-comision",
       anchor: "codigo-comision",
-      title: "Empeza por tu comision",
+      title: "Empezá por tu comisión",
       body: (
         <>
-          <p>Tu docente te pasa un codigo de aula. Pegalo aca y entras a la comision.</p>
+          <p>Tu docente te pasa un código de aula. Pegalo acá y entrás a la comisión.</p>
           <p>
-            Recien despues de eso vas a ver tus materias y los trabajos practicos que tu docente
+            Recién después de eso vas a ver tus materias y los trabajos prácticos que tu docente
             publico.
           </p>
         </>
@@ -73,15 +73,15 @@ export const alumnoOnboarding: OnboardingFlow<EstadoAlumno> = {
       route: "/",
       anchor: "mis-materias",
       placement: "top",
-      title: "Abri tu primer trabajo practico",
+      title: "Abrí tu primer trabajo práctico",
       body: (
         <>
           <p>
-            Entra a una materia y elegi un trabajo practico. Al abrirlo arranca un episodio: lo que
+            Entrá a una materia y elegí un trabajo práctico. Al abrirlo arranca un episodio: lo que
             escribas, lo que pruebes y lo que le preguntes al tutor queda registrado como parte de
             tu recorrido.
           </p>
-          <p>Podes salir y retomarlo mas tarde. No se pierde nada.</p>
+          <p>Podés salir y retomarlo más tarde. No se pierde nada.</p>
         </>
       ),
       unlockWhen: cuando((e) => e.tieneInscripcion && e.hayTpsDisponibles),
@@ -103,11 +103,11 @@ export const alumnoOnboarding: OnboardingFlow<EstadoAlumno> = {
       body: (
         <>
           <p>
-            Te hace preguntas para que llegues vos. Contale que estas pensando, donde te trabaste y
-            que probaste hasta ahora.
+            Te hace preguntas para que llegues vos. Contale qué estás pensando, dónde te trabaste y
+            qué probaste hasta ahora.
           </p>
           <p>
-            Preguntar no te resta. Preguntar bien es parte del trabajo, y tambien queda anotado.
+            Preguntar no te resta. Preguntar bien es parte del trabajo, y también queda anotado.
           </p>
         </>
       ),
@@ -120,7 +120,7 @@ export const alumnoOnboarding: OnboardingFlow<EstadoAlumno> = {
       route: "/episodio",
       anchor: "editor-codigo",
       placement: "top",
-      title: "Aca escribis y probas tu codigo",
+      title: "Acá escribís y probás tu código",
       body: (
         <>
           <p>
@@ -147,7 +147,7 @@ export const alumnoOnboarding: OnboardingFlow<EstadoAlumno> = {
       body: (
         <>
           <p>
-            Este boton le manda un reporte a tu docente con el ejercicio y el episodio adjuntos.
+            Este botón le manda un reporte a tu docente con el ejercicio y el episodio adjuntos.
             Sirve solo para errores de la plataforma.
           </p>
           <p>Las dudas sobre el ejercicio preguntaselas al tutor.</p>
@@ -165,12 +165,12 @@ export const alumnoOnboarding: OnboardingFlow<EstadoAlumno> = {
       route: "/materia",
       anchor: "entrega-progreso",
       placement: "bottom",
-      title: "Como se entrega un trabajo practico",
+      title: "Cómo se entrega un trabajo práctico",
       body: (
         <>
           <p>
-            Un trabajo practico se entrega cuando completaste todos sus ejercicios. El avance lo ves
-            arriba, y el boton de entregar se habilita cuando no queda ninguno pendiente.
+            Un trabajo práctico se entrega cuando completaste todos sus ejercicios. El avance lo ves
+            arriba, y el botón de entregar se habilita cuando no queda ninguno pendiente.
           </p>
           <p>Si el trabajo tiene un solo ejercicio, alcanza con cerrarlo desde el episodio.</p>
         </>
