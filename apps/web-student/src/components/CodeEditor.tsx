@@ -711,6 +711,16 @@ export function CodeEditor({
     if (editorRef.current) return // ya cargado
 
     let disposed = false
+    // HU-102: en una recarga (F5) o al cerrar la pestaña React NO corre la
+    // limpieza de abajo, así que el flush del desmontaje nunca llega y lo
+    // escrito dentro del último segundo del debounce se perdía (borrador y
+    // `edicion_codigo`). `pagehide` es lo único que el navegador garantiza al
+    // irse (también en móviles, donde `beforeunload` no es confiable). Es el
+    // MISMO flush del debounce, las corridas y el desmontaje: cancela el timer
+    // y, si nada cambió desde la última emisión, no emite ni guarda nada — por
+    // eso un `pagehide` sin tipear no escribe la plantilla como borrador.
+    const alIrseDeLaPagina = () => flushEdicionPendiente()
+    window.addEventListener("pagehide", alIrseDeLaPagina)
     ;(async () => {
       const monaco = await import(/* @vite-ignore */ "monaco-editor")
       if (disposed || !editorContainerRef.current) return
@@ -1055,6 +1065,7 @@ export function CodeEditor({
 
     return () => {
       disposed = true
+      window.removeEventListener("pagehide", alIrseDeLaPagina)
       // FLUSH, no cancel. Cancelar acá tiraba la última edición del alumno:
       // si escribía y navegaba antes de que venciera el debounce, esos
       // keystrokes nunca llegaban al CTR. Justo la ventana en la que más se
