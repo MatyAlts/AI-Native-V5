@@ -164,8 +164,9 @@ export const helpContent: HelpContentMap = {
           Una unidad queda Completa cuando tu docente corrigió todos sus trabajos.
         </li>
         <li>
-          <strong>Tu avance:</strong> arriba a la derecha, cuántas unidades completaste (todos sus
-          trabajos corregidos).
+          <strong>Tu avance:</strong> arriba a la derecha, cuántas unidades tenés corregidas (todos
+          sus trabajos con nota). Si entregaste una unidad y tu docente todavía no la corrigió,
+          abajo dice cuántas están entregadas esperando corrección.
         </li>
         <li>
           <strong>Unidades que todavía no abrieron:</strong> muestran la fecha en que abren. Hasta

@@ -1098,6 +1098,9 @@ export interface StudentEpisode {
   /** Ver `Classification.pasiva_por_sobreuso` (HU-007). Ausente = false. */
   pasiva_por_sobreuso?: boolean
   classified_at: string | null
+  /** Ejercicio del banco que trabajo el episodio (HU-068); null en un TP de un
+   * solo bloque. "Mi progreso" lo usa para nombrar el episodio (HU-104). */
+  ejercicio_id?: string | null
 }
 
 export interface StudentEpisodesResponse {
