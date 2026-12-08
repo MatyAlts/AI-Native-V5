@@ -90,6 +90,10 @@ import { helpContent } from "../utils/helpContent"
 
 const ACTIVE_EPISODE_KEY = "active-episode-id"
 
+/** HU-106: cuanto espera una pregunta al tutor a que la ultima edicion llegue
+ * por la cola del CTR. Pasado el tope la pregunta sale igual. */
+const TOPE_SINCRONIZAR_CODIGO_MS = 2000
+
 /** Mensaje cuando el estado del episodio da 404 aun despues de los reintentos. */
 const EPISODIO_NO_SE_ABRIO =
   "El ejercicio no terminó de abrirse. Puede ser una demora del sistema: probá de nuevo en unos segundos."
@@ -357,13 +361,14 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
   const entregaObtenidaRef = useRef<string | null>(null)
 
   // P-17: cliente CTR con cola persistente (localStorage) + reintentos con
-  // backoff + preservacion de orden por episodio. Hoy solo cablea los eventos
-  // `pestana_*` (side-channel de bajo riesgo, ver nota abajo). Ante una falla
+  // backoff + preservacion de orden por episodio. Por la cola van los
+  // `pestana_*` y, via `emitirConCola`, edicion_codigo, codigo_ejecutado,
+  // tests_ejecutados, pega_intentada y copia_intentada (su `emit*` directo
+  // queda solo como respaldo antes de que el cliente monte; lectura_enunciado
+  // sigue por fetch directo). Ante una falla
   // de red el evento queda en la cola y se reintenta — no se pierde en silencio.
-  // El resto de los eventos CTR sigue en `emit*` (fetch directo) a proposito:
-  // codigo_ejecutado / edicion_codigo / lectura_enunciado van entrelazados con
-  // el ciclo del episodio (Pyodide, debounce del editor, cierre) y su re-cableo
-  // es riesgoso para el orden/semantica del CTR; se difiere. El cliente usa el
+  // `flush()` espera el drenaje real: lo usa `handleSend` (HU-106) para que el
+  // tutor reciba la ultima edicion antes que la pregunta. El cliente usa el
   // fetch global parcheado (interceptor P-18) => hereda el Bearer sin getToken.
   const ctrClientRef = useRef<CTRClient | null>(null)
   // Aviso visible (no bloqueante) cuando el CTR descarta un evento por
@@ -722,6 +727,27 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
     }
   }, [episodeId, salir, ejercicioOrden, entregaId, ejercicioIdCtx, applyLanguage, reloadKey])
 
+  // HU-106: el tutor-service actualiza su `current_code` con el `edicion_codigo`,
+  // que el editor larga recien tras 1 s de pausa y que viaja por la cola del CTR.
+  // Antes de preguntar se vacia el debounce del editor y se espera a que la cola
+  // drene, para que el tutor no conteste sobre el codigo de hace un segundo
+  // (piloto 08/12/2026). Con tope: un CTR caido no puede trabar al tutor.
+  async function sincronizarCodigoConTutor() {
+    flushEditorRef.current?.()
+    const client = ctrClientRef.current
+    if (!client) return
+    let tope: ReturnType<typeof setTimeout> | undefined
+    await Promise.race([
+      client.flush().catch((e: unknown) => {
+        console.warn("flush del CTR antes de preguntar fallo (best-effort):", e)
+      }),
+      new Promise<void>((resolve) => {
+        tope = setTimeout(resolve, TOPE_SINCRONIZAR_CODIGO_MS)
+      }),
+    ])
+    clearTimeout(tope)
+  }
+
   // UI-8: enviar un mensaje al tutor. Si el stream falla (LLM saturado, red,
   // sesion pausada), NO cerramos el episodio ni ofrecemos salir — un error
   // transitorio no debe romper el episodio ni la cadena CTR. Mostramos un aviso
@@ -743,12 +769,15 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
     }
     setSendError(null)
     setLastFailedMessage(null)
+    // `streaming` se prende ANTES de esperar la sincronizacion del codigo (abajo):
+    // durante esa espera el alumno no puede mandar la misma pregunta dos veces.
     setStreaming(true)
 
     const tutorMessage: Message = { role: "tutor", content: "", ts: Date.now() }
     setMessages((m) => [...m, tutorMessage])
 
     try {
+      await sincronizarCodigoConTutor()
       for await (const event of sendMessage(episodeId, userMessage, messageUuid)) {
         if (event.type === "chunk") {
           tutorMessage.content += event.content
