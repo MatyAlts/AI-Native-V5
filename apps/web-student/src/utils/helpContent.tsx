@@ -43,8 +43,8 @@ export const helpContent: HelpContentMap = {
         <li>
           <strong>Diagrama (PSeInt):</strong> en el panel de salida, la pestaña Diagrama dibuja tu
           algoritmo como diagrama de flujo y se actualiza mientras escribís. Si hay un error de
-          sintaxis, te muestra la línea y deja el último diagrama sin errores. Mirarlo no ejecuta tu
-          código.
+          sintaxis, te muestra la línea y deja el último diagrama sin errores. Con Ver en grande lo
+          abrís en una ventana más amplia (se cierra con Escape). Mirarlo no ejecuta tu código.
         </li>
         <li>
           <strong>Mis notas:</strong> anotá tu razonamiento y tus dudas mientras resolvés. El tutor
