@@ -324,3 +324,29 @@ describe("descarga de lo entregado", () => {
     await waitFor(() => expect(screen.getByTestId("descarga-error").textContent).toMatch(/charla/i))
   })
 })
+
+describe("P5 · «Ver lo que hiciste» en la lista", () => {
+  it("aparece en los completados, con todos los intentos, y no en los pendientes", async () => {
+    const e = entrega("submitted", [true, false])
+    const primero = e.ejercicio_estados[0]
+    if (primero) primero.episodios_anteriores = ["episode-viejo"]
+    stubRed({ entrega: e })
+    const onVer = vi.fn()
+    render(
+      <ExerciseListView
+        tarea={TAREA}
+        comisionId={COMISION_ID}
+        onSelectEjercicio={vi.fn()}
+        onViewGrade={vi.fn()}
+        onBack={vi.fn()}
+        onVerIntentos={onVer}
+      />,
+      { wrapper: ConfirmProvider },
+    )
+    const boton = await screen.findByTestId("ejercicio-ver-1")
+    expect(boton.getAttribute("href")).toBe("/lectura/episode-1?intentos=episode-viejo,episode-1")
+    expect(screen.queryByTestId("ejercicio-ver-2")).toBeNull()
+    fireEvent.click(boton)
+    expect(onVer).toHaveBeenCalledWith(["episode-viejo", "episode-1"])
+  })
+})
