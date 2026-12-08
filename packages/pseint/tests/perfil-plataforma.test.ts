@@ -353,8 +353,8 @@ describe("C05 el servidor corre con el perfil de la plataforma", () => {
     expect(cli.stdout).toBe(nav.salida)
   })
 
-  it("el runtime del CTR distingue el intérprete nuevo: pseint-ts-1.3.0", () => {
-    expect(VERSION).toBe("1.3.0")
+  it("el runtime del CTR distingue el intérprete nuevo: pseint-ts-1.4.0 (HU-099 subió desde 1.3.0)", () => {
+    expect(VERSION).toBe("1.4.0")
   })
 })
 
