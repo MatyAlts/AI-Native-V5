@@ -145,7 +145,13 @@ function numero(v: number): string {
   return String(v)
 }
 
-function texto(e: Expr): string {
+/**
+ * `compara` es el símbolo con que se dibuja la igualdad (el AST la guarda como
+ * "="): `==` con el perfil de la plataforma, donde `=` asigna y solo `==`
+ * compara (HU-099); `=` con el oficial.
+ */
+function texto(e: Expr, compara = "="): string {
+  const t = (x: Expr): string => texto(x, compara)
   switch (e.k) {
     case "num":
       return numero(e.v)
@@ -156,21 +162,21 @@ function texto(e: Expr): string {
     case "var":
       return e.nombre
     case "idx":
-      return `${e.nombre}[${e.indices.map(texto).join(", ")}]`
+      return `${e.nombre}[${e.indices.map(t).join(", ")}]`
     case "call":
-      return `${e.nombre}(${e.args.map(texto).join(", ")})`
+      return `${e.nombre}(${e.args.map(t).join(", ")})`
     case "un": {
       const p = e.op === "NO" ? 3 : 7
-      const dentro = precedencia(e.e) < p ? `(${texto(e.e)})` : texto(e.e)
+      const dentro = precedencia(e.e) < p ? `(${t(e.e)})` : t(e.e)
       return e.op === "NO" ? `NO ${dentro}` : `${e.op}${dentro}`
     }
     case "bin": {
       const p = precedencia(e)
       // Todos los operadores asocian a izquierda: el de la derecha con la
       // misma precedencia lleva paréntesis.
-      const l = precedencia(e.l) < p ? `(${texto(e.l)})` : texto(e.l)
-      const r = precedencia(e.r) <= p ? `(${texto(e.r)})` : texto(e.r)
-      return `${l} ${e.op} ${r}`
+      const l = precedencia(e.l) < p ? `(${t(e.l)})` : t(e.l)
+      const r = precedencia(e.r) <= p ? `(${t(e.r)})` : t(e.r)
+      return `${l} ${e.op === "=" ? compara : e.op} ${r}`
     }
   }
 }
@@ -184,8 +190,8 @@ function nombreTipo(escrito: string): string {
   return escrito.charAt(0).toUpperCase() + escrito.slice(1).toLowerCase()
 }
 
-function destino(d: { nombre: string; indices: Expr[] | null }): string {
-  return d.indices ? `${d.nombre}[${d.indices.map(texto).join(", ")}]` : d.nombre
+function destino(d: { nombre: string; indices: Expr[] | null }, compara = "="): string {
+  return d.indices ? `${d.nombre}[${d.indices.map((x) => texto(x, compara)).join(", ")}]` : d.nombre
 }
 
 // ── Construcción ─────────────────────────────────────────────────────────
@@ -256,11 +262,16 @@ class Constructor {
   /**
    * `asigna` es el símbolo de asignación que se dibuja: `=` con el perfil de
    * la plataforma (la cátedra enseña a asignar con `=`), `<-` con el oficial.
+   * `compara` es el de la igualdad: `==` con la plataforma (HU-099), `=` con
+   * el oficial.
    */
   constructor(
     private lineas: string[],
     private asigna: string,
+    private compara: string,
   ) {}
+
+  private texto = (e: Expr): string => texto(e, this.compara)
 
   private nodo(tipo: TipoNodo, etiqueta: string, linea: number, alto = ALTO_CAJA): NodoDiagrama {
     const id = `n${this.contador++}`
@@ -323,21 +334,29 @@ class Constructor {
       case "dimension":
         return this.simple(
           "proceso",
-          `Dimension ${i.decls.map((d) => `${d.nombre}[${d.dims.map(texto).join(", ")}]`).join(", ")}`,
+          `Dimension ${i.decls.map((d) => `${d.nombre}[${d.dims.map(this.texto).join(", ")}]`).join(", ")}`,
           i.linea,
         )
       case "asignar":
-        return this.simple("proceso", `${destino(i.destino)} ${this.asigna} ${texto(i.e)}`, i.linea)
+        return this.simple(
+          "proceso",
+          `${destino(i.destino, this.compara)} ${this.asigna} ${this.texto(i.e)}`,
+          i.linea,
+        )
       case "leer":
-        return this.simple("entrada", `Leer ${i.destinos.map(destino).join(", ")}`, i.linea)
+        return this.simple(
+          "entrada",
+          `Leer ${i.destinos.map((d) => destino(d, this.compara)).join(", ")}`,
+          i.linea,
+        )
       case "escribir":
         return this.simple(
           "salida",
-          `Escribir ${i.exprs.map(texto).join(", ")}${i.saltar ? "" : " Sin Saltar"}`,
+          `Escribir ${i.exprs.map(this.texto).join(", ")}${i.saltar ? "" : " Sin Saltar"}`,
           i.linea,
         )
       case "llamada":
-        return this.simple("llamada", `${i.nombre}(${i.args.map(texto).join(", ")})`, i.linea)
+        return this.simple("llamada", `${i.nombre}(${i.args.map(this.texto).join(", ")})`, i.linea)
       case "nada":
         // `LimpiarPantalla`, `Esperar…`: se muestra la línea tal como está.
         return this.simple("proceso", this.textoDeLinea(i.linea) || "(sin efecto)", i.linea)
@@ -345,15 +364,15 @@ class Constructor {
         return this.si(i)
       case "mientras":
         return this.cicloArriba(
-          this.nodo("decision", texto(i.cond), i.linea, ALTO_ROMBO),
+          this.nodo("decision", this.texto(i.cond), i.linea, ALTO_ROMBO),
           i.cuerpo,
           true,
         )
       case "para": {
-        const paso = i.paso ? ` Con Paso ${texto(i.paso)}` : ""
+        const paso = i.paso ? ` Con Paso ${this.texto(i.paso)}` : ""
         const cab = this.nodo(
           "para",
-          `${i.nombre} ${this.asigna} ${texto(i.desde)} Hasta ${texto(i.hasta)}${paso}`,
+          `${i.nombre} ${this.asigna} ${this.texto(i.desde)} Hasta ${this.texto(i.hasta)}${paso}`,
           i.linea,
         )
         return this.cicloArriba(cab, i.cuerpo, false)
@@ -378,7 +397,7 @@ class Constructor {
    * ramas bajan y se juntan debajo, sobre el eje.
    */
   private si(i: Extract<Instr, { k: "si" }>): Bloque {
-    const rombo = this.nodo("decision", texto(i.cond), i.linea, ALTO_ROMBO)
+    const rombo = this.nodo("decision", this.texto(i.cond), i.linea, ALTO_ROMBO)
     const v = this.cuerpo(i.entonces)
     const f = i.sino ? this.cuerpo(i.sino) : null
     const medio = rombo.alto / 2
@@ -501,7 +520,7 @@ class Constructor {
    */
   private repetir(i: Extract<Instr, { k: "repetir" }>): Bloque {
     const c = this.cuerpo(i.cuerpo)
-    const rombo = this.nodo("decision", texto(i.cond), i.cond.linea, ALTO_ROMBO)
+    const rombo = this.nodo("decision", this.texto(i.cond), i.cond.linea, ALTO_ROMBO)
     const repite = i.hastaQue ? "F" : "V"
     const sale = i.hastaQue ? "V" : "F"
     const yArriba = GAP_V / 4
@@ -547,9 +566,9 @@ class Constructor {
    * coincide, el algoritmo sigue de largo). Las ramas se juntan debajo.
    */
   private segun(i: Extract<Instr, { k: "segun" }>): Bloque {
-    const rombo = this.nodo("decision", texto(i.e), i.linea, ALTO_ROMBO)
+    const rombo = this.nodo("decision", this.texto(i.e), i.linea, ALTO_ROMBO)
     const ramas: { etiqueta: string; b: Bloque | null }[] = i.casos.map((c) => ({
-      etiqueta: c.valores.map(texto).join(", "),
+      etiqueta: c.valores.map(this.texto).join(", "),
       b: this.cuerpo(c.cuerpo),
     }))
     ramas.push({ etiqueta: "De Otro Modo", b: i.otro ? this.cuerpo(i.otro) : null })
@@ -691,8 +710,9 @@ function diagramaDe(
   linea: number,
   cuerpo: Instr[],
   asigna: string,
+  compara: string,
 ): Diagrama {
-  const c = new Constructor(lineas, asigna)
+  const c = new Constructor(lineas, asigna, compara)
   const bloques = [c.simple("inicio", inicio, linea)]
   bloques.push(...cuerpo.map((i) => c.instruccion(i)))
   const lineaFin = lineaDeCierre(
@@ -753,6 +773,7 @@ export function construirDiagramas(
   const esProceso = /^\s*Proceso\b/i.test(lineas[programa.linea - 1] ?? "")
   const clase = esProceso ? "Proceso" : "Algoritmo"
   const asigna = perfil.igualAsigna ? "=" : "<-"
+  const compara = perfil.igualAsigna ? "==" : "="
   const diagramas = [
     diagramaDe(
       lineas,
@@ -762,12 +783,13 @@ export function construirDiagramas(
       programa.linea,
       programa.cuerpo,
       asigna,
+      compara,
     ),
   ]
   // `funciones` es un Map: conserva el orden en que aparecen en el fuente.
   for (const f of programa.funciones.values()) {
     const { inicio, fin } = cabeceraDeFuncion(f, lineas, asigna)
-    diagramas.push(diagramaDe(lineas, f.nombre, inicio, fin, f.linea, f.cuerpo, asigna))
+    diagramas.push(diagramaDe(lineas, f.nombre, inicio, fin, f.linea, f.cuerpo, asigna, compara))
   }
   return { ok: true, diagramas }
 }

@@ -25,7 +25,7 @@ import { PERFIL_OFICIAL, type PerfilPseint } from "./perfil"
 export { PERFIL_OFICIAL, PERFIL_PLATAFORMA, type PerfilPseint } from "./perfil"
 
 /** Versión del intérprete. El runtime del CTR es `pseint-ts-${VERSION}`. */
-export const VERSION = "1.3.0"
+export const VERSION = "1.4.0"
 
 export type EstadoEjecucion = "ok" | "error_sintaxis" | "error_ejecucion" | "limite_excedido"
 

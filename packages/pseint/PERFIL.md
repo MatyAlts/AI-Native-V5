@@ -10,7 +10,9 @@ El intérprete de `@platform/pseint` tiene dos perfiles:
   el perfil UTN-FRM del oficial). Lo usan el alumno (Ejecutar, Probar, Paso a
   paso, Diagrama), el docente (Probar y diagramas de las consignas) y el
   servidor (`cli.ts`, corrección con IA). Decisión de Juani del 29/11/2026,
-  desde la versión 1.3.0 del intérprete (runtime `pseint-ts-1.3.0`).
+  desde la versión 1.3.0 del intérprete (runtime `pseint-ts-1.3.0`). Desde la
+  1.4.0 (runtime `pseint-ts-1.4.0`, HU-099, decisión de Juani del 08/12/2026)
+  con este perfil se compara solo con `==`: ver abajo.
 
 Todas las entradas aceptan el perfil: `ejecutar(f, { leer, perfil })`,
 `ejecutarConEntrada(f, e, { perfil })`, `crearDepurador(f, { leer, perfil })`,
@@ -36,11 +38,23 @@ vale igual para los dos):
   `Dimension` no define: un arreglo también lleva su `Definir v Como Entero`.
   Los **parámetros** de una función no se definen (el oficial da error si se
   los define); la variable de retorno y las locales, sí.
-- **`=` también asigna** (`igualAsigna`, `overload_equal` del oficial): como
-  instrucción, `x = 5` es lo mismo que `x <- 5`, también en `v[i] = 3` y en
-  `Para i = 1 Hasta 3`. Dentro de una expresión `=` sigue comparando:
-  `Si x = 5 Entonces`, `Mientras x = 5`, y en `b = x = 5` el primero asigna y
-  el segundo compara. `x == 5` como instrucción es error de sintaxis.
+- **`=` también asigna, y se compara solo con `==`** (`igualAsigna`): como
+  instrucción, `x = 5` es lo mismo que `x <- 5`, también en `v[i] = 3` y en `Para i = 1 Hasta 3`
+  (`overload_equal` del oficial). **Para comparar se usa solo `==`** (HU-099,
+  decisión de Juani del 08/12/2026, la regla de Python que el alumno ve
+  después en Programación 1): `Si x == 5 Entonces`, `Mientras x == 5`,
+  `Hasta Que x == 5`, `b = x == 5`. Un `=` dentro de una expresión
+  (`Si x = 5`, `Escribir x = 5`, `b = x = 5`, `b <- x = 5`, también combinado
+  con `Y`/`O`) es **error de sintaxis** en su línea: «Para comparar se usa ==,
+  no =. El = guarda un valor en una variable. Por ejemplo: Si x == 5
+  Entonces». Lo da el parser, así que vale igual en Ejecutar, Probar, Paso a
+  paso, Diagrama, `verificarSintaxis` y el servidor (`cli.ts`). `<>`, `<=`,
+  `>=`, `<` y `>` no cambian. `x == 5` como instrucción también es error de
+  sintaxis («== compara, no asigna»). **En esto la plataforma es más estricta
+  que el oficial**: PSeInt con `--overload_equal=1` acepta `Si x = 5` y
+  compara. El Diagrama de la plataforma dibuja la asignación con `=` y la
+  comparación con `==`; el AST guarda la igualdad como `=` con los dos
+  perfiles.
 
 El corpus `tests/paridad-plataforma/` se generó con el binario oficial y esas
 dos opciones (`generar_esperados.py BINARIO --perfil plataforma`), y
@@ -83,14 +97,16 @@ no es salida del algoritmo y no se compara.
   función, ni como una palabra reservada. `y`, `o`, `no` y `mod` son
   reservadas: `Definir x, y` es error de sintaxis.
 - **Asignación**: `<-` (o `:=`); con el perfil de la plataforma, `=` también
-  asigna (ver arriba). Con el perfil oficial, `x = 3` como instrucción es
-  error de sintaxis y `=` es solo el operador de comparación.
+  asigna y la igualdad se escribe `==` (ver arriba). Con el perfil oficial,
+  `x = 3` como instrucción es error de sintaxis y `=` es el operador de
+  comparación (`==` también compara).
 - **Arreglos**: `Dimension v[n]` o `Dimension m[f, c]`. **Los arreglos empiezan
   en 1**: `v[0]` y `v[n+1]` son errores de ejecución. Se pasan a las funciones
   por referencia salvo que el parámetro diga `Por Valor`.
 - **Parámetros**: por valor salvo `Por Referencia`. Las funciones no ven las
   variables del algoritmo.
-- **Operadores**: `+ - * / ^ MOD` (`%`), `= <> < > <= >=`, `Y O NO`
+- **Operadores**: `+ - * / ^ MOD` (`%`), `= <> < > <= >=` (con la
+  plataforma la igualdad es `==`), `Y O NO`
   (`& | ~`). `/` siempre divide con decimales. `^` asocia a izquierda
   (`2^3^2` = 64) y liga más que el menos unario (`-2^2` = -4). `NO` liga menos
   que las comparaciones (`NO n = 5` es `NO (n = 5)`). `Y` liga más que `O`.

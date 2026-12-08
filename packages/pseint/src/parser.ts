@@ -13,6 +13,14 @@ import { PERFIL_OFICIAL, type PerfilPseint } from "./perfil"
 
 export type Tipo = "entero" | "real" | "caracter" | "logico"
 
+/**
+ * Con el perfil de la plataforma (`igualAsigna`) `=` asigna y solo `==`
+ * compara (HU-099, decisión de Juani del 08/12/2026, la regla de Python). Un
+ * `=` dentro de una expresión es este error de sintaxis.
+ */
+export const MENSAJE_COMPARAR_CON_DOBLE_IGUAL =
+  "Para comparar se usa ==, no =. El = guarda un valor en una variable. Por ejemplo: Si x == 5 Entonces"
+
 export type Expr =
   | { k: "num"; v: number; linea: number }
   | { k: "str"; v: string; linea: number }
@@ -857,6 +865,12 @@ class Parser {
     for (;;) {
       const t = this.act
       if (t.t !== "op" || !["=", "==", "<>", "!=", "<", ">", "<=", ">="].includes(t.v)) return l
+      // HU-099: con la plataforma `=` asigna y solo `==` compara (como en
+      // Python). Un `=` dentro de una expresión es error de sintaxis. El AST
+      // sigue guardando la igualdad como "=" con los dos perfiles.
+      if (t.v === "=" && this.perfil.igualAsigna) {
+        throw new ErrorSintaxis(t.linea, MENSAJE_COMPARAR_CON_DOBLE_IGUAL)
+      }
       this.avanzar()
       const op = t.v === "==" ? "=" : t.v === "!=" ? "<>" : t.v
       l = this.binaria(op, l, this.suma(), t.linea)
