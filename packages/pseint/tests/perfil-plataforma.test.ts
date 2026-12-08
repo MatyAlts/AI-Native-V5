@@ -69,7 +69,7 @@ const P = PERFIL_PLATAFORMA
 const ASIGNA_IGUAL = `Algoritmo asigna
 	Definir x Como Entero
 	x = 5
-	Si x = 5 Entonces
+	Si x == 5 Entonces
 		Escribir "igual"
 	SiNo
 		Escribir "distinto"
@@ -145,7 +145,7 @@ FinAlgoritmo
     expect(r.salida).toBe("igual\n5\n")
   })
 
-  it("`Si x = 5` compara: con otro valor toma el SiNo", async () => {
+  it("`Si x == 5` compara: con otro valor toma el SiNo (HU-099: con la plataforma se compara con ==)", async () => {
     const r = await ejecutarConEntrada(ASIGNA_IGUAL.replace("x = 5\n\tSi", "x = 4\n\tSi"), "", {
       perfil: P,
     })
