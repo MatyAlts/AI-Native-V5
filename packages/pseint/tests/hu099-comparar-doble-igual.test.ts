@@ -76,7 +76,10 @@ async function errorDeComparar(fuente: string, linea: number): Promise<void> {
   expect(r.error!.linea, fuente).toBe(linea)
   expect(r.error!.mensaje, fuente).toMatch(MENSAJE)
   const v = verificarSintaxis(fuente, P)
-  expect(v.map((e) => e.linea), fuente).toEqual([linea])
+  expect(
+    v.map((e) => e.linea),
+    fuente,
+  ).toEqual([linea])
   expect(v[0]!.mensaje).toMatch(MENSAJE)
 }
 
@@ -166,17 +169,25 @@ FinAlgoritmo
   })
 
   it("b = x == 5 guarda el resultado de la comparación", async () => {
-    const r = await ejecutarConEntrada(prog("\tb = x == 5\n\tEscribir b\n\tb <- x == 4\n\tEscribir b"), "", {
-      perfil: P,
-    })
+    const r = await ejecutarConEntrada(
+      prog("\tb = x == 5\n\tEscribir b\n\tb <- x == 4\n\tEscribir b"),
+      "",
+      {
+        perfil: P,
+      },
+    )
     expect(r.estado, JSON.stringify(r.error)).toBe("ok")
     expect(r.salida).toBe("VERDADERO\nFALSO\n")
   })
 
   it("Hasta Que con ==", async () => {
-    const r = await ejecutarConEntrada(prog("\tRepetir\n\t\tx = x + 1\n\tHasta Que x == 8\n\tEscribir x"), "", {
-      perfil: P,
-    })
+    const r = await ejecutarConEntrada(
+      prog("\tRepetir\n\t\tx = x + 1\n\tHasta Que x == 8\n\tEscribir x"),
+      "",
+      {
+        perfil: P,
+      },
+    )
     expect(r.salida).toBe("8\n")
   })
 })
@@ -266,7 +277,9 @@ describe("N01 <=, >= y <> no disparan el error", () => {
 
 describe("N02 el = de una asignación no es una comparación", () => {
   it("x = 5 y Para i = 1 no dan el error nuevo", () => {
-    expect(verificarSintaxis(prog("\tx = 7\n\tPara i = 1 Hasta 3 Hacer\n\t\tx = x + i\n\tFinPara"), P)).toEqual([])
+    expect(
+      verificarSintaxis(prog("\tx = 7\n\tPara i = 1 Hasta 3 Hacer\n\t\tx = x + i\n\tFinPara"), P),
+    ).toEqual([])
   })
 })
 
