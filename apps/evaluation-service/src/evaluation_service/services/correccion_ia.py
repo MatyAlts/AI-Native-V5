@@ -23,6 +23,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from typing import Any
 from uuid import UUID
 
 import structlog
@@ -226,28 +227,100 @@ async def buscar_existente(
     return (await db.execute(stmt)).scalar_one_or_none()
 
 
+# Rol interno que el evaluation-service agrega a `X-User-Roles` al pedir la
+# corrida al sandbox (HU-108). El execution-service lo lee con el mismo nombre
+# (`execution_service.services.quotas.ROL_CORRECCION_IA`) y cobra la corrida
+# del cupo de la corrección, no del de 30 del editor. Son dos paquetes que no
+# se importan entre sí: si cambia uno, cambia el otro.
+ROL_CORRECCION_IA = "correccion_ia"
+
+
+def tiene_casos_cortados(correccion: CorreccionIA) -> bool:
+    """True si algún caso de su `tests_snapshot` quedó en `error` (HU-108).
+
+    `error` es un caso que no llegó a dar salida: se lo comió el tiempo (el
+    arranque en frío del contenedor, o un bucle) o se cayó el sandbox a mitad.
+    No es lo mismo que `fail` (dio otra salida), que es un resultado del código
+    del alumno y no se arregla repitiendo.
+    """
+    casos = (correccion.tests_snapshot or {}).get("casos") or []
+    return any(isinstance(c, dict) and c.get("estado") == "error" for c in casos)
+
+
+def motivo_de_reintento(correccion: CorreccionIA) -> str | None:
+    """Por qué se puede volver a correr esta corrección, o `None` si no se puede.
+
+    - `"error"`: falló entera (infraestructura, motor, sin nota).
+    - `"caso_cortado"`: terminó con nota (`done`), pero algún caso quedó en
+      `error`, así que esa nota se calculó sobre una corrida incompleta.
+
+    Una `done` sin casos en `error`, una `running` y una `pending` no se
+    reintentan: la primera ya salió bien (o falló por el código, que repetir
+    no cambia), y las otras dos se están pagando ahora mismo.
+    """
+    if correccion.estado == "error":
+        return "error"
+    if correccion.estado == "done" and tiene_casos_cortados(correccion):
+        return "caso_cortado"
+    return None
+
+
 async def reabrir_para_reintento(db: AsyncSession, correccion: CorreccionIA) -> bool:
-    """Deja una corrección fallida lista para volver a correr. Atómico.
+    """Deja una corrección lista para volver a correr. Atómico.
+
+    Reabre dos casos (ver `motivo_de_reintento`): una `error`, y desde HU-108
+    una `done` con algún caso de prueba en `error` (cortado por tiempo o por el
+    sandbox caído a mitad). Antes esa `done` se devolvía igual y «volver a
+    corregir» no tenía efecto: la nota quedaba calculada sobre un caso que
+    nunca corrió.
 
     Devuelve False si no hay nada que reintentar — o porque salió bien, o
     porque sigue en vuelo, o **porque otro request la reabrió primero**. Un
     doble click sobre una `running` NO la reinicia: reiniciarla perdería el
     trabajo que está pagándose ahora mismo.
 
-    **El UPDATE lleva `estado='error'` en el WHERE y se decide por su
-    `rowcount`, no por lo que dice el objeto en memoria.** Chequear en memoria
-    y después escribir deja una ventana: dos requests que leen la fila antes de
-    que cualquiera commitee ven las dos `error`, las dos devuelven True, y las
-    dos mandan un trabajo sobre la MISMA fila — dos corridas del sandbox y
-    **dos subidas a Active-IA**, que se pagan las dos. Con la condición en el
-    WHERE, la segunda actualiza cero filas y se va.
+    **El UPDATE lleva en el WHERE el estado que se leyó (`error` o `done`) y
+    se decide por su `rowcount`, no por lo que dice el objeto en memoria.**
+    Chequear en memoria y después escribir deja una ventana: dos requests que
+    leen la fila antes de que cualquiera commitee ven las dos el mismo estado,
+    las dos devuelven True, y las dos mandan un trabajo sobre la MISMA fila —
+    dos corridas del sandbox y **dos subidas a Active-IA**, que se pagan las
+    dos. Con la condición en el WHERE, la segunda actualiza cero filas y se va.
 
-    La nota se limpia explícitamente aunque ya deba ser `None`: el CHECK de la
-    base exige que un estado distinto de `done` no la tenga, y confiar en que
-    ya está limpia es confiar en que ningún camino la dejó puesta.
+    La nota se limpia explícitamente: el CHECK de la base exige que un estado
+    distinto de `done` no la tenga, y para una `error` confiar en que ya está
+    limpia es confiar en que ningún camino la dejó puesta.
+
+    Una `done` reabierta limpia además lo que describe la corrida descartada:
+    `tests_snapshot` (el panel mostraría el caso cortado viejo mientras corre
+    la nueva, y si la nueva falla antes del sandbox quedaría como evidencia de
+    una corrida que no es la suya) y `motor`/`prompt_*`/`modelo` (dicen con
+    qué se produjo una nota que ya no existe). **NO limpia `pdf_storage_key`
+    ni `external_*`**: son lo único con lo que el derecho al olvido (`olvido.py`)
+    encuentra el PDF guardado y la copia en Active-IA para borrarlos. La
+    corrida nueva los pisa si produce los suyos.
     """
-    if correccion.estado != "error":
+    motivo = motivo_de_reintento(correccion)
+    if motivo is None:
         return False
+
+    valores: dict[str, Any] = {
+        "estado": "pending",
+        "nota_100": None,
+        "desglose": [],
+        "error_code": None,
+        "error_detail": None,
+        "started_at": None,
+        "finished_at": None,
+    }
+    if motivo == "caso_cortado":
+        valores |= {
+            "tests_snapshot": {},
+            "motor": None,
+            "prompt_version": None,
+            "prompt_hash": None,
+            "modelo": None,
+        }
 
     res = await db.execute(
         update(CorreccionIA)
@@ -256,18 +329,10 @@ async def reabrir_para_reintento(db: AsyncSession, correccion: CorreccionIA) -> 
                 CorreccionIA.id == correccion.id,
                 # La guarda que hace esto atómico. Sin ella, el UPDATE
                 # sobreescribe igual y los dos requests ganan.
-                CorreccionIA.estado == "error",
+                CorreccionIA.estado == correccion.estado,
             )
         )
-        .values(
-            estado="pending",
-            nota_100=None,
-            desglose=[],
-            error_code=None,
-            error_detail=None,
-            started_at=None,
-            finished_at=None,
-        )
+        .values(**valores)
     )
     if (getattr(res, "rowcount", 0) or 0) == 0:
         # Otro request llegó primero. No es un error: es que ya se está

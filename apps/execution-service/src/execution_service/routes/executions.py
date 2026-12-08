@@ -35,7 +35,11 @@ from execution_service.services.executor import (
     sin_ejecutar,
     to_client_payload,
 )
-from execution_service.services.quotas import QuotaUnavailableError, check_and_consume
+from execution_service.services.quotas import (
+    ROL_CORRECCION_IA,
+    QuotaUnavailableError,
+    check_and_consume,
+)
 from execution_service.services.result_mapper import RunResult, infrastructure_failure
 from execution_service.services.tutor_client import TutorClient
 
@@ -352,8 +356,16 @@ async def request_execution(
         )
 
     # Cuota PRIMERO: si no hay, no se toca el sandbox ni se lee el ejercicio.
+    #
+    # La correccion con IA (rol interno `correccion_ia`, que solo agrega el
+    # evaluation-service) gasta su propio contador, no el de 30 (HU-108). Falla
+    # cerrado igual: el `except` de abajo vale para los dos.
     try:
-        decision = await check_and_consume(tenant_id=user.tenant_id, user_id=user.id)
+        decision = await check_and_consume(
+            tenant_id=user.tenant_id,
+            user_id=user.id,
+            correccion=ROL_CORRECCION_IA in user.roles,
+        )
     except QuotaUnavailableError as exc:
         # Fallo CERRADO (D5). 503 y no 429: no es que el alumno se paso, es que
         # no podemos garantizar el techo de costo.
