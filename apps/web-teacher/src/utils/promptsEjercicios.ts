@@ -54,7 +54,7 @@ export const PROMPT_EJERCICIO_PSEINT = `Sos un asistente que genera ejercicios d
 REGLAS CRITICAS DE PSEINT (perfil de la plataforma):
 - El programa es UN solo algoritmo: \`Algoritmo nombre_sin_espacios\` ... \`FinAlgoritmo\`. No uses SubProceso ni Funcion salvo que la consigna lo pida.
 - \`Definir\` es OBLIGATORIO: toda variable se declara antes de usarse, con UN solo tipo por linea (\`Definir nota Como Real\`). Tipos: Entero, Real, Cadena, Logico. Nunca \`Definir a, b Como Entero, Real\`.
-- \`<-\` asigna; \`=\` tambien asigna pero en condiciones compara. Escribi las asignaciones con \`<-\`.
+- \`<-\` asigna (\`=\` tambien asigna). Escribi las asignaciones con \`<-\`. Para COMPARAR se usa SOLO \`==\` (\`Si nota == 10 Entonces\`, \`Mientras opcion == 1 Hacer\`): un \`=\` dentro de una condicion o de un Escribir es error de sintaxis en la plataforma. Los otros comparadores son \`<>\`, \`<\`, \`>\`, \`<=\` y \`>=\`.
 - Los mensajes se muestran con \`Escribir\` y se leen con \`Leer\`. El programa NO repite lo que el alumno tipea.
 - Sin tildes ni enies en NOMBRES de variables y del algoritmo. En los textos entre comillas si se pueden usar.
 - NUNCA uses como nombre de variable una palabra reservada ni un nombre de tipo: \`numero\`, \`numerico\`, \`entero\`, \`real\`, \`caracter\`, \`texto\`, \`cadena\`, \`logico\`, \`y\`, \`o\`, \`no\`, \`mod\`. PSeInt da error de sintaxis («"numero" es una palabra reservada»). Usa \`valor\`, \`n\`, \`num1\`, etc. Tampoco llames a una variable igual que el algoritmo.
@@ -91,7 +91,7 @@ Reglas de contenido:
 - "language" va SIEMPRE en "pseint". Sin ese campo la plataforma lo toma como Python y las pruebas no corren.
 - test_cases: en PSeInt SOLO existe "stdin_stdout" (nada de pytest_assert). code = la ENTRADA por stdin, un dato por linea (si el programa no lee nada, code = ""). expected = la salida EXACTA: cada Escribir es una linea, incluidos los mensajes que piden datos ("Ingresa la nota:"), en el mismo orden y con el mismo texto que el enunciado. Lo que el alumno tipea NO aparece en expected.
 - Los numeros Real se muestran como PSeInt los muestra: hasta 10 decimales y sin ceros al final (7.5, no 7.50; 8, no 8.0; 43/6 da 7.1666666667, redondeado en el decimo). Si no queres numeros largos en expected, elegi entradas que den resultados exactos.
-- En PSeInt \`-3 MOD 2\` da -1: para par/impar compara \`MOD 2 = 0\`, no \`MOD 2 = 1\`.
+- En PSeInt \`-3 MOD 2\` da -1: para par/impar compara \`MOD 2 == 0\`, no \`MOD 2 == 1\`.
 - Al menos 2 tests publicos y 2 ocultos; los ocultos prueban bordes (el limite exacto de una condicion, el cero, un negativo si la consigna lo permite).
 - El texto de cada Escribir del enunciado y de expected tiene que ser identico, caracter por caracter: si no, el alumno no puede pasar las pruebas aunque su algoritmo este bien.
 - banco_preguntas: N1 comprension del concepto, N2 aplicacion, N3 analisis/validacion, N4 sintesis. Cada pregunta es un objeto con texto + senal_comprension + senal_alerta (NUNCA strings sueltas).

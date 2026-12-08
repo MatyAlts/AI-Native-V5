@@ -69,7 +69,7 @@ const P = PERFIL_PLATAFORMA
 const ASIGNA_IGUAL = `Algoritmo asigna
 	Definir x Como Entero
 	x = 5
-	Si x = 5 Entonces
+	Si x == 5 Entonces
 		Escribir "igual"
 	SiNo
 		Escribir "distinto"
@@ -145,7 +145,7 @@ FinAlgoritmo
     expect(r.salida).toBe("igual\n5\n")
   })
 
-  it("`Si x = 5` compara: con otro valor toma el SiNo", async () => {
+  it("`Si x == 5` compara: con otro valor toma el SiNo (HU-099: con la plataforma se compara con ==)", async () => {
     const r = await ejecutarConEntrada(ASIGNA_IGUAL.replace("x = 5\n\tSi", "x = 4\n\tSi"), "", {
       perfil: P,
     })
@@ -353,8 +353,8 @@ describe("C05 el servidor corre con el perfil de la plataforma", () => {
     expect(cli.stdout).toBe(nav.salida)
   })
 
-  it("el runtime del CTR distingue el intérprete nuevo: pseint-ts-1.3.0", () => {
-    expect(VERSION).toBe("1.3.0")
+  it("el runtime del CTR distingue el intérprete nuevo: pseint-ts-1.4.0 (HU-099 subió desde 1.3.0)", () => {
+    expect(VERSION).toBe("1.4.0")
   })
 })
 

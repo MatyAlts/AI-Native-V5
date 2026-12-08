@@ -10,7 +10,9 @@
  * `packages/pseint/tests/perfil-plataforma.test.ts`.
  *
  * C01  `x = 5` asigna en Ejecutar, Probar y Paso a paso, y el Diagrama lo
- *      dibuja; `Si x = 5` sigue comparando.
+ *      dibuja; `Si x == 5` compara (HU-099, 08/12/2026: con la plataforma se
+ *      compara solo con `==` y `Si x = 5` es error de sintaxis; el esperado no
+ *      cambia).
  * C02  Una variable sin Definir es un error con el mensaje claro (nombra la
  *      variable y cómo declararla) y la línea; con Definir, anda.
  * (N01, Python no cambia, lo fijan las pruebas de HU-030 de este directorio,
@@ -28,7 +30,7 @@ vi.mock("../src/lib/runRemote", () => ({ runRemote: vi.fn() }))
 const IGUAL = `Algoritmo igual
 	Definir x Como Entero
 	x = 5
-	Si x = 5 Entonces
+	Si x == 5 Entonces
 		Escribir "igual"
 	FinSi
 	Escribir "x vale ", x

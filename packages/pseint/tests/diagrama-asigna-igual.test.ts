@@ -63,12 +63,12 @@ describe("símbolo de asignación en el diagrama", () => {
     expect(e).toContain("Funcion r <- doble(x)")
   })
 
-  it("las comparaciones con = no cambian", () => {
+  it("las comparaciones se dibujan con == (HU-099)", () => {
     const r = construirDiagramas(
       `Algoritmo cmp
 	Definir n Como Entero
 	n = 5
-	Si n = 5 Entonces
+	Si n == 5 Entonces
 		Escribir "cinco"
 	FinSi
 FinAlgoritmo`,
@@ -76,8 +76,8 @@ FinAlgoritmo`,
     )
     if (!r.ok) throw new Error(r.error.mensaje)
     const e = r.diagramas[0]!.nodos.map((n) => n.etiqueta)
-    expect(e).toContain("n = 5")
-    expect(e.filter((t) => t === "n = 5")).toHaveLength(2) // la asignación y la condición
+    expect(e).toContain("n = 5") // la asignación
+    expect(e).toContain("n == 5") // la condición
   })
 })
 

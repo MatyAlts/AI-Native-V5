@@ -165,6 +165,8 @@ export class Interprete {
   /**
    * Símbolo de asignación que nombran los mensajes: `=` con el perfil de la
    * plataforma (`igualAsigna`, la cátedra asigna con `=`), `<-` con el oficial.
+   * Con `=` la igualdad se nombra `==` (con la plataforma solo `==` compara,
+   * HU-099).
    */
   asigna = "<-"
   /** Con `depurando`, la instrucción que sigue (vale al recibir `PASO`). */
@@ -814,7 +816,9 @@ export class Interprete {
       )
     }
     if (typeof l === "boolean" && op !== "=" && op !== "<>") {
-      this.error(linea, `Los valores lógicos solo se comparan con = o <>, no con ${op}.`)
+      // Con la plataforma la igualdad se escribe `==` (HU-099).
+      const igual = this.asigna === "=" ? "==" : "="
+      this.error(linea, `Los valores lógicos solo se comparan con ${igual} o <>, no con ${op}.`)
     }
     const igual = this.iguales(l, r)
     switch (op) {

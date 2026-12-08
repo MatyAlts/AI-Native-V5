@@ -4,8 +4,8 @@
  * fuente en la variable `SRC` y la entrada por stdin, igual que Python y Java.
  * Es el mismo intérprete que corre en el navegador, con el mismo perfil:
  * `PERFIL_PLATAFORMA` (HU-059 + HU-061, `Definir` obligatorio y `=` también
- * asigna). El perfil no se puede cambiar desde afuera: el runner corre
- * `node /opt/pseint/run.js` sin opciones.
+ * asigna; HU-099, se compara solo con `==`). El perfil no se puede cambiar
+ * desde afuera: el runner corre `node /opt/pseint/run.js` sin opciones.
  *
  * Códigos de salida (los lee `docker_runner`):
  *   0   terminó bien;

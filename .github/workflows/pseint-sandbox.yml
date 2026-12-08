@@ -52,8 +52,9 @@ jobs:
 
       # Prueba de humo con las banderas del runner: un DOBLE, el perfil de la
       # plataforma (HU-059 + HU-061: `=` asigna y una variable sin Definir es
-      # error de ejecucion, codigo 1) y un error de sintaxis (codigo 101). Una
-      # imagen con el perfil viejo no pasa de aca.
+      # error de ejecucion, codigo 1; HU-099: se compara solo con `==`, y
+      # `Si n = 7` es error de sintaxis, codigo 101) y un error de sintaxis
+      # (codigo 101). Una imagen con el perfil viejo no pasa de aca.
       - name: Prueba de humo
         env:
           IMAGEN: ${{ steps.nombre.outputs.imagen }}@${{ steps.build.outputs.digest }}
@@ -71,6 +72,15 @@ jobs:
           codigo_sin_definir=$?
           set -e
           test "$codigo_sin_definir" = "1" || { echo "esperaba 1 con una variable sin Definir, salio: $codigo_sin_definir"; exit 1; }
+          COMPARA=$'Algoritmo compara\n\tDefinir n Como Entero\n\tn = 7\n\tSi n == 7 Entonces\n\t\tEscribir "igual"\n\tFinSi\nFinAlgoritmo\n'
+          salida=$(docker run $BANDERAS -e "SRC=$COMPARA" "$IMAGEN" sh -c "node /opt/pseint/run.js" < /dev/null)
+          test "$salida" = "igual" || { echo "esperaba igual comparando con ==, salio: $salida"; exit 1; }
+          set +e
+          COMPARA_IGUAL=$'Algoritmo compara_igual\n\tDefinir n Como Entero\n\tn = 7\n\tSi n = 7 Entonces\n\t\tEscribir "igual"\n\tFinSi\nFinAlgoritmo\n'
+          docker run $BANDERAS -e "SRC=$COMPARA_IGUAL" "$IMAGEN" sh -c "node /opt/pseint/run.js" < /dev/null
+          codigo_compara=$?
+          set -e
+          test "$codigo_compara" = "101" || { echo "esperaba 101 con = para comparar, salio: $codigo_compara"; exit 1; }
           set +e
           ROTO=$'Algoritmo roto\n\tEscribir "hola\nFinAlgoritmo\n'
           docker run $BANDERAS -e "SRC=$ROTO" "$IMAGEN" sh -c "node /opt/pseint/run.js" < /dev/null
