@@ -137,6 +137,11 @@ class Settings(BaseSettings):
     redis_url: str = Field(default="redis://127.0.0.1:6379/0")
     execution_quota_max_per_window: int = Field(default=30, gt=0)
     execution_quota_window_seconds: int = Field(default=600, gt=0)
+    # Cupo APARTE para la correccion con IA (HU-108), por docente y con la
+    # misma ventana: una ejecucion por ejercicio de cada entrega. Se elige por
+    # el rol interno `correccion_ia`, no por rol de staff (ver `quotas.py`).
+    # 150 lo decidio Juani el 08/12/2026.
+    execution_quota_correccion_max_per_window: int = Field(default=150, gt=0)
 
     # ── Auth cross-service (A0.4) ────────────────────────────────────────────
     # Mismo patron y mismo default OFF que el resto de los servicios: encender

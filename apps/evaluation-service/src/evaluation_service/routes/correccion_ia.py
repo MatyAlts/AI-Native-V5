@@ -40,11 +40,13 @@ from evaluation_service.services.correccion_cuota import (
 )
 from evaluation_service.services.correccion_ejecutor import ejecutar_correccion
 from evaluation_service.services.correccion_ia import (
+    ROL_CORRECCION_IA,
     CorreccionRechazadaError,
     assert_puede_dispararse,
     buscar_existente,
     es_de_mi_comision,
     mapear_error_activeia,
+    motivo_de_reintento,
     reabrir_para_reintento,
     resolver_rubrica_del_motor,
 )
@@ -191,6 +193,9 @@ async def disparar_correccion(
     # Idempotencia: mismo código, misma rúbrica, mismo ejercicio = el mismo
     # trabajo. Un doble click no paga dos veces.
     if existente is not None:
+        # Se lee ANTES de reabrir: `reabrir_para_reintento` refresca el objeto
+        # y después ya dice `pending`.
+        motivo = motivo_de_reintento(existente)
         if not await reabrir_para_reintento(db, existente):
             # Ya salió bien, sigue en vuelo, o otro request la reabrió
             # primero. En los tres casos se devuelve lo que hay: reiniciar una
@@ -201,12 +206,19 @@ async def disparar_correccion(
         # el UNIQUE de la tabla no excluye las fallidas, así que un INSERT
         # nuevo chocaría y el docente recibiría un 500 sobre el botón que
         # existe para esto.
+        #
+        # Desde HU-108 también entra acá una `done` con algún caso cortado
+        # (`motivo="caso_cortado"`). Cuenta como reintento igual que una
+        # `error` —es la misma fila corrida de nuevo, y es lo que mira
+        # `correcciones_disparadas_total{tipo}`—, y el log dice cuál de los dos
+        # fue para poder separar "falló" de "salió con un caso cortado".
         correccion = existente
         es_reintento = True
         structlog.get_logger().info(
             "activeia_correccion_reintentada",
             correccion_id=str(correccion.id),
             disparado_por=str(user.id),
+            motivo=motivo,
         )
     else:
         correccion = CorreccionIA(
@@ -297,7 +309,13 @@ async def disparar_correccion(
             headers_sandbox={
                 "X-Tenant-Id": str(user.tenant_id),
                 "X-User-Id": str(user.id),
-                "X-User-Roles": ",".join(sorted(user.roles)),
+                # Los roles del docente MÁS `correccion_ia`: el rol interno con
+                # el que el execution-service cobra la corrida del cupo de la
+                # corrección (150) y no del de 30 del editor (HU-108). La
+                # identidad sigue siendo la del docente. Nadie lo puede mandar
+                # desde afuera: el api-gateway pisa `X-User-Roles` con los
+                # roles del token.
+                "X-User-Roles": ",".join(sorted(user.roles | {ROL_CORRECCION_IA})),
                 "X-User-Email": user.email,
             },
         ),
