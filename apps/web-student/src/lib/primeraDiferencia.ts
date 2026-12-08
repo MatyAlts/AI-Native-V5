@@ -220,16 +220,19 @@ export function explicarDiferencia(esperado: string, obtenido: string): string |
     const largo = corta ? a : b
     const corto = corta ? b : a
     const cortaAMitad = i > 0 && !esBlanco(largo[i - 1]) && !esBlanco(largo[i])
-    if (cortaAMitad) {
-      const queda = palabraEn(corto, i - 1)
-      const entera = palabraEn(largo, i - 1)
-      return corta
-        ? `Tu programa muestra menos de lo esperado: se esperaba ${comillas(entera)} y salió ${comillas(queda)}.`
-        : `Tu programa muestra de más: se esperaba ${comillas(queda)} y salió ${comillas(entera)}.`
-    }
     const resto = largo.slice(i).join("").trim()
     const primera = resto.split("\n")[0] ?? ""
     const texto = primera === resto ? resto : `${primera}…`
+    if (cortaAMitad) {
+      const queda = palabraEn(corto, i - 1)
+      const entera = palabraEn(largo, i - 1)
+      // HU-105: lo que falta va pegado a la última palabra («nombre» y falta
+      // «: Ana»). Mostrar las dos palabras hacía comparar a ojo; se nombra
+      // exactamente lo que falta.
+      return corta
+        ? `Tu programa muestra menos de lo esperado: falta ${comillas(texto)} al final, pegado a ${comillas(queda)}.`
+        : `Tu programa muestra de más: se esperaba ${comillas(queda)} y salió ${comillas(entera)}.`
+    }
     return corta
       ? `Tu programa muestra menos de lo esperado: falta ${comillas(texto)}.`
       : `Tu programa muestra de más: sobra ${comillas(texto)}.`

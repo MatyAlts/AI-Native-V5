@@ -398,6 +398,13 @@ export class Interprete {
       case "real":
         if (texto === "") return 0
         if (NUMERO.test(texto)) return Number(texto)
+        // HU-105: `120,50` es un decimal escrito con coma.
+        if (/^[+-]?\d+,\d+$/.test(texto)) {
+          return this.error(
+            linea,
+            `No coinciden los tipos: ${nombre} es Real y el valor ingresado (${texto}) no es un número. Los decimales se escriben con punto: ${texto.replace(",", ".")}`,
+          )
+        }
         return this.error(
           linea,
           `No coinciden los tipos: ${nombre} es Real y el valor ingresado (${texto}) no es un número.`,

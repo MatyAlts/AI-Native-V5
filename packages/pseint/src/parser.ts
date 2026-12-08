@@ -294,15 +294,65 @@ class Parser {
     while (this.act.t === "nl" || (this.act.t === "op" && this.act.v === ";")) this.i++
   }
 
-  /** Después de una instrucción solo puede venir fin de línea o `;`. */
-  private cerrarInstruccion(): void {
+  /**
+   * Después de una instrucción solo puede venir fin de línea o `;`. Si `desde`
+   * viene, la instrucción es un `Escribir` cuyos valores empiezan en ese token.
+   */
+  private cerrarInstruccion(desde?: number): void {
     if (this.act.t === "id" && CIERRES.has(this.act.k)) return
     if (!this.finDeInstruccion()) {
       throw new ErrorSintaxis(
         this.act.linea,
-        `Sobra algo al final de la instrucción: "${this.act.v}". Cada instrucción va en su propia línea.`,
+        this.queSobra(desde) ??
+          `Sobra algo al final de la instrucción: "${this.act.v}". Cada instrucción va en su propia línea.`,
       )
     }
+  }
+
+  /**
+   * HU-105: los «sobrantes» que en realidad son otro error, con un mensaje que
+   * dice qué hacer. Solo cambia el mensaje: el programa sigue siendo inválido.
+   */
+  private queSobra(desde?: number): string | null {
+    const ant = this.toks[this.i - 1]
+    const t = this.act
+    const sig = this.toks[this.i + 1]
+    // `120,50`: una coma entre dos números es un decimal escrito con coma.
+    if (
+      t.t === "op" &&
+      t.v === "," &&
+      ant?.t === "num" &&
+      /^\d+$/.test(ant.v) &&
+      sig?.t === "num" &&
+      /^\d+$/.test(sig.v) &&
+      sig.linea === t.linea
+    ) {
+      return `Los decimales se escriben con punto, no con coma. Por ejemplo: ${ant.v}.${sig.v} en lugar de ${ant.v},${sig.v}`
+    }
+    if (desde === undefined || !ant) return null
+    const palabra = (x: Token) => x.t === "id" && !RESERVADAS.has(x.k)
+    // `Escribir Hola mundo`: palabras sueltas, sin comillas.
+    if (palabra(ant) && palabra(t)) {
+      const palabras: string[] = []
+      let j = desde
+      for (let x = this.toks[j]; x?.linea === t.linea && palabra(x); x = this.toks[++j]) {
+        palabras.push(x.v)
+      }
+      const fin = this.toks[j]
+      const soloPalabras = fin?.t === "nl" || fin?.t === "eof" || fin?.t === "err"
+      const texto = soloPalabras ? palabras.join(" ") : "Hola mundo"
+      return `Un texto en un Escribir va entre comillas. Por ejemplo: Escribir "${texto}"`
+    }
+    // `Escribir "Total: " x`: dos partes sin la coma que las separa.
+    if ((ant.t === "str" || t.t === "str") && (palabra(t) || t.t === "num" || t.t === "str")) {
+      const parte = (x: Token) => (x.t === "str" ? `"${x.v}"` : x.v)
+      const ejemplo =
+        ant.t === "str" || palabra(ant) || ant.t === "num"
+          ? `${parte(ant)}, ${parte(t)}`
+          : `"Total: ", x`
+      return `Las partes de un Escribir se separan con coma. Por ejemplo: Escribir ${ejemplo}`
+    }
+    return null
   }
 
   private identificador(que: string): { nombre: string; clave: string; linea: number } {
@@ -673,12 +723,13 @@ class Parser {
     if (this.finDeInstruccion()) {
       throw new ErrorSintaxis(linea, "Falta qué escribir después de Escribir.")
     }
+    const desde = this.i
     const exprs = this.listaExpr()
     if (this.es("SINSALTAR")) {
       this.avanzar()
       saltar = false
     }
-    this.cerrarInstruccion()
+    this.cerrarInstruccion(desde)
     return { k: "escribir", exprs, saltar, linea }
   }
 

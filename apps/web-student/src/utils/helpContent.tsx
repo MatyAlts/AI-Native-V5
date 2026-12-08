@@ -4,82 +4,77 @@ import type { ReactNode } from "react"
 type HelpContentMap = Record<string, ReactNode>
 
 export const helpContent: HelpContentMap = {
+  // HU-101: describe el flujo de hoy (se entra al ejercicio desde el campus).
   episode: (
     <div className="space-y-4 text-muted-soft">
-      <p className="text-lg font-medium text-[var(--text-inverse)]">
-        Tutor socrático de programación
-      </p>
+      <p className="text-lg font-medium text-[var(--text-inverse)]">Tu ejercicio</p>
       <p>
-        Esta es tu estación de trabajo para resolver trabajos prácticos (TPs) con asistencia de un
-        tutor socrático. El tutor no te da la respuesta directa — te guía con preguntas para que
-        construyas tu solución.
+        Acá resolvés un ejercicio de tu trabajo práctico. Llegaste desde el campus: Mis materias, tu
+        curso, la unidad, el trabajo práctico y el ejercicio. El tutor socrático te acompaña con
+        preguntas para que llegues vos a la solución: no te la da hecha.
       </p>
       <ul className="list-disc list-inside space-y-2 ml-4">
         <li>
-          <strong>Seleccionar comisión:</strong> Arriba a la derecha elegís la comisión en la que
-          estás cursando.
+          <strong>Consigna:</strong> a la izquierda, lo que te pide el ejercicio. Leela con calma
+          antes de escribir código.
         </li>
         <li>
-          <strong>Elegir TP:</strong> Se listan las tareas disponibles de tu comisión. Hacé clic en
-          una para abrir el episodio.
+          <strong>Editor:</strong> escribís tu código en el lenguaje del ejercicio. Python y PSeInt
+          corren en tu navegador; cada Leer de PSeInt y cada input() de Python te piden el dato en
+          un campo debajo de la salida: lo escribís y apretás Enter. Java se compila y corre en el
+          servidor.
         </li>
         <li>
-          <strong>Descargar:</strong> <em>Borrador</em> es lo que tenés ahora en el editor;{" "}
-          <em>lo entregado</em> es lo que vio tu docente al corregir.
+          <strong>Ejecutar:</strong> corre tu programa y te muestra lo que escribe, para que veas
+          cómo se comporta.
         </li>
         <li>
-          <strong>Enunciado:</strong> Panel colapsable arriba del editor con la consigna de la TP.
+          <strong>Probar:</strong> corre tu código contra los casos de prueba del ejercicio y te
+          dice cuáles pasan y cuáles no.
         </li>
         <li>
-          <strong>Editor de código:</strong> Escribís tu código en el lenguaje de la TP. Python y
-          PSeInt se ejecutan en tu navegador; cada Leer de PSeInt y cada input() de Python te piden
-          el dato en un campo debajo de la salida: lo escribís y apretás Enter. Java se compila y
-          corre en el servidor.
+          <strong>Paso a paso (PSeInt):</strong> corre tu algoritmo de a una instrucción: el editor
+          resalta la línea que sigue. Con Siguiente paso avanzás una instrucción; con Continuar
+          llega hasta el final; con Detener volvés a editar. En la pestaña Salida aparece la prueba
+          de escritorio: una fila por paso, con el valor de cada variable y lo que escribió. Si
+          cambiás el código, el paso a paso se detiene. No cuenta como una ejecución ni como una
+          prueba.
         </li>
         <li>
-          <strong>Diagrama (PSeInt):</strong> En el panel de salida, la pestaña Diagrama dibuja tu
+          <strong>Diagrama (PSeInt):</strong> en el panel de salida, la pestaña Diagrama dibuja tu
           algoritmo como diagrama de flujo y se actualiza mientras escribís. Si hay un error de
-          sintaxis, te muestra la línea y deja el último diagrama sin errores. Mirarlo no ejecuta tu
-          código.
+          sintaxis, te muestra la línea y deja el último diagrama sin errores. Con Ver en grande lo
+          abrís en una ventana más amplia (se cierra con Escape). Mirarlo no ejecuta tu código.
         </li>
         <li>
-          <strong>Paso a paso y prueba de escritorio (PSeInt):</strong> El botón Paso a paso corre
-          tu algoritmo de a una instrucción: el editor resalta la línea que sigue y arriba dice su
-          número. Con Siguiente paso avanzás una instrucción; con Continuar llega hasta el final;
-          con Detener volvés a editar. Cada condición de un Si, Mientras o Repetir es un paso, y la
-          cabecera de un Para es un paso por vuelta. En la pestaña Salida aparece la prueba de
-          escritorio: una fila por paso, con el valor de cada variable después de ese paso y lo que
-          escribió. Una variable solo definida se ve vacía hasta que le asignás algo. Si cambiás el
-          código, el paso a paso se detiene. No cuenta como una ejecución ni como una prueba.
+          <strong>Mis notas:</strong> anotá tu razonamiento y tus dudas mientras resolvés. El tutor
+          puede leer las notas de este ejercicio para ayudarte.
         </li>
         <li>
-          <strong>Chat con el tutor:</strong> A la derecha. Enter envía. Shift+Enter agrega una
-          línea.
+          <strong>Tutor:</strong> a la derecha. Contale qué estás pensando o dónde te trabaste: te
+          responde con preguntas y pistas, nunca con la solución. Enter envía; Shift+Enter agrega
+          una línea.
         </li>
         <li>
-          <strong>Mis notas:</strong> Anotá tu razonamiento y tus dudas mientras resolvés. El tutor
-          puede leer las notas de este episodio para ayudarte.
+          <strong>Seguir después:</strong> salís ahora y retomás el ejercicio más tarde, justo donde
+          lo dejaste.
         </li>
         <li>
-          <strong>Cerrar episodio:</strong> Cuando termines, cerrás el episodio y recibís una
-          devolución sobre cómo trabajaste.
+          <strong>Cerrar episodio:</strong> cuando terminás, cerrás el ejercicio. Queda marcado como
+          hecho, volvés a tu trabajo práctico y recibís una devolución sobre cómo trabajaste.
         </li>
         <li>
-          <strong>Errores de la plataforma:</strong> Si la plataforma falla (no carga, Probar no
-          responde, algo se rompe), usá el botón &quot;Errores de la plataforma&quot;: le llega a
-          los desarrolladores con el ejercicio adjunto, para que la plataforma siga mejorando. Las
-          dudas sobre el ejercicio preguntáselas al tutor.
-        </li>
-        <li>
-          <strong>Cambiar TP:</strong> Cierra el episodio actual y volvés al selector. No perdés lo
-          hecho: queda registrado en el CTR.
+          <strong>Errores de la plataforma:</strong> si la plataforma falla (no carga, Probar no
+          responde, algo se rompe), avisá con ese botón: le llega a los desarrolladores con el
+          ejercicio adjunto. Las dudas sobre el ejercicio preguntáselas al tutor.
         </li>
       </ul>
       <div className="bg-sidebar-bg-edge p-4 rounded-lg mt-4">
         <p className="text-warning font-medium">Consejo:</p>
         <p className="text-sm mt-1">
-          Si recargás la pestaña (F5), tu episodio se recupera automáticamente. Si cerrás la
-          pestaña, el episodio queda abierto pero volvés al selector la próxima vez.
+          Antes de cerrar, apretá Probar. En Python y PSeInt, si cerrás sin probar o con alguna
+          prueba que no pasa, te preguntamos antes para que puedas volver al ejercicio. Si recargás
+          la pestaña (F5), tu trabajo se recupera solo.
         </p>
       </div>
       <div className="bg-sidebar-bg-edge p-4 rounded-lg mt-2">
@@ -169,8 +164,9 @@ export const helpContent: HelpContentMap = {
           Una unidad queda Completa cuando tu docente corrigió todos sus trabajos.
         </li>
         <li>
-          <strong>Tu avance:</strong> arriba a la derecha, cuántas unidades completaste (todos sus
-          trabajos corregidos).
+          <strong>Tu avance:</strong> arriba a la derecha, cuántas unidades tenés corregidas (todos
+          sus trabajos con nota). Si entregaste una unidad y tu docente todavía no la corrigió,
+          abajo dice cuántas están entregadas esperando corrección.
         </li>
         <li>
           <strong>Unidades que todavía no abrieron:</strong> muestran la fecha en que abren. Hasta

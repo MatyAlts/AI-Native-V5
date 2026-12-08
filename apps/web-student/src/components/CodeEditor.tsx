@@ -356,6 +356,18 @@ export function persistOutputPanelLayout(layout: Record<string, number>): void {
 // con su salida/error para que el alumno pueda repasar corridas previas.
 const MAX_RUN_HISTORY = 8
 
+// HU-107: el aviso del Paso a paso se muestra hasta que el alumno lo cierra.
+const AVISO_PASO_A_PASO_KEY = "web-student.editor.avisoPasoAPaso.v1"
+
+function leerAvisoPasoAPasoVisto(): boolean {
+  if (typeof window === "undefined") return true
+  try {
+    return window.localStorage.getItem(AVISO_PASO_A_PASO_KEY) === "1"
+  } catch {
+    return false
+  }
+}
+
 interface RunHistoryEntry {
   id: number
   ok: boolean
@@ -445,6 +457,24 @@ export function CodeEditor({
     esPseint && construirDiagramas(initialCode, PERFIL_PLATAFORMA).ok ? initialCode : null,
   )
   const [diagramaError, setDiagramaError] = useState<ErrorPseint | null>(null)
+  // HU-107: el diagrama en un diálogo grande. Solo se abre con «Ver en grande».
+  const [diagramaGrande, setDiagramaGrande] = useState(false)
+  // HU-107: aviso que presenta el Paso a paso la primera vez. Cerrarlo se
+  // recuerda en el navegador, para todos los ejercicios.
+  const [avisoPasoVisto, setAvisoPasoVisto] = useState<boolean>(leerAvisoPasoAPasoVisto)
+  const cerrarAvisoPasoAPaso = () => {
+    setAvisoPasoVisto(true)
+    try {
+      window.localStorage.setItem(AVISO_PASO_A_PASO_KEY, "1")
+    } catch {
+      // best-effort: modo privado o cuota llena no pueden romper el editor.
+    }
+  }
+  // HU-107: al terminar una corrida la consola baja hasta la última línea.
+  // Solo en la transición corriendo → terminada: no en cada render, así no
+  // pelea con el alumno que sube a leer.
+  const cuerpoSalidaRef = useRef<HTMLDivElement | null>(null)
+  const corriendoAntesRef = useRef(false)
   // HU-032: paso a paso con prueba de escritorio. El ref es el espejo sincrono
   // (lo leen el listener de edicion de Monaco y las promesas en vuelo).
   const [sesionPaso, setSesionPaso] = useState<SesionPasoAPaso | null>(null)
@@ -489,6 +519,13 @@ export function CodeEditor({
     }, DIAGRAMA_DEBOUNCE_MS)
     return () => clearTimeout(t)
   }, [code, esPseint])
+  useEffect(() => {
+    const termino = corriendoAntesRef.current && !running
+    corriendoAntesRef.current = running
+    if (!termino || outputTab !== "consola") return
+    const cuerpo = cuerpoSalidaRef.current
+    if (cuerpo) cuerpo.scrollTop = cuerpo.scrollHeight
+  }, [running, outputTab])
   // P10 (07/12/2026): errores de sintaxis de PSeInt mientras se escribe. Marca
   // la linea (subrayado + mensaje al pasar el mouse) y muestra la misma frase
   // debajo del editor. Dueno de marcadores propio, para no pisar ni ser pisado
@@ -711,6 +748,16 @@ export function CodeEditor({
     if (editorRef.current) return // ya cargado
 
     let disposed = false
+    // HU-102: en una recarga (F5) o al cerrar la pestaña React NO corre la
+    // limpieza de abajo, así que el flush del desmontaje nunca llega y lo
+    // escrito dentro del último segundo del debounce se perdía (borrador y
+    // `edicion_codigo`). `pagehide` es lo único que el navegador garantiza al
+    // irse (también en móviles, donde `beforeunload` no es confiable). Es el
+    // MISMO flush del debounce, las corridas y el desmontaje: cancela el timer
+    // y, si nada cambió desde la última emisión, no emite ni guarda nada — por
+    // eso un `pagehide` sin tipear no escribe la plantilla como borrador.
+    const alIrseDeLaPagina = () => flushEdicionPendiente()
+    window.addEventListener("pagehide", alIrseDeLaPagina)
     ;(async () => {
       const monaco = await import(/* @vite-ignore */ "monaco-editor")
       if (disposed || !editorContainerRef.current) return
@@ -1055,6 +1102,7 @@ export function CodeEditor({
 
     return () => {
       disposed = true
+      window.removeEventListener("pagehide", alIrseDeLaPagina)
       // FLUSH, no cancel. Cancelar acá tiraba la última edición del alumno:
       // si escribía y navegaba antes de que venciera el debounce, esos
       // keystrokes nunca llegaban al CTR. Justo la ventana en la que más se
@@ -2628,6 +2676,29 @@ def __tutor_run_tests(student_code, cases_json):
         </div>
       </div>
 
+      {/* HU-107: presenta el Paso a paso la primera vez. Va en su propia
+          línea debajo de la barra (no flota encima) para no tapar ningún
+          botón; mientras corre el paso a paso le deja el lugar a su barra. */}
+      {(esPseint || usaPyodide) && !avisoPasoVisto && !sesionPaso && (
+        <div
+          data-testid="aviso-paso-a-paso"
+          className="flex items-center gap-2 border-b border-border-soft bg-accent-brand/5 px-3 py-1.5 text-xs text-body"
+        >
+          <Footprints className="h-3.5 w-3.5 shrink-0 text-accent-brand" aria-hidden="true" />
+          <p className="mr-auto">
+            <span className="font-medium text-ink">Paso a paso</span> corre tu algoritmo de a una
+            instrucción y arma la prueba de escritorio con el valor de cada variable.
+          </p>
+          <button
+            type="button"
+            onClick={cerrarAvisoPasoAPaso}
+            className="shrink-0 rounded-md border border-border-soft bg-surface px-2.5 py-1 text-xs font-medium text-ink transition-colors hover:bg-surface-alt focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-brand/40"
+          >
+            Entendido
+          </button>
+        </div>
+      )}
+
       {/* HU-032: controles del paso a paso, debajo de la barra del editor. */}
       {sesionPaso && (
         <BarraPasoAPaso
@@ -2779,6 +2850,19 @@ def __tutor_run_tests(student_code, cases_json):
               )}
             </div>
 
+            {/* HU-107: el panel de salida es bajo; el diagrama se abre en grande. */}
+            {outputTab === "diagrama" && diagramaFuente !== null && (
+              <button
+                type="button"
+                onClick={() => setDiagramaGrande(true)}
+                data-testid="diagrama-ver-en-grande"
+                className="ml-auto inline-flex items-center gap-1.5 rounded px-2 py-1 text-[11px] font-semibold text-muted transition-colors hover:bg-white/10 hover:text-surface focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-brand/40"
+              >
+                <Maximize2 className="h-3.5 w-3.5" aria-hidden="true" />
+                Ver en grande
+              </button>
+            )}
+
             {/* ED-7: historial de corridas (solo en la pestana Salida) */}
             {outputTab === "consola" && runHistory.length > 0 && (
               <div className="ml-auto flex items-center gap-1 overflow-x-auto">
@@ -2840,7 +2924,7 @@ def __tutor_run_tests(student_code, cases_json):
           )}
 
           {/* Cuerpo del panel */}
-          <div className="flex-1 min-h-0 overflow-auto">
+          <div ref={cuerpoSalidaRef} className="flex-1 min-h-0 overflow-auto">
             {outputTab === "consola" ? (
               // `status` + `aria-live` para que un error de ejecucion (o el aviso
               // de que el lenguaje no tiene runtime) se anuncie solo. Antes habia
@@ -2915,6 +2999,19 @@ def __tutor_run_tests(student_code, cases_json):
           </div>
         </Panel>
       </Group>
+
+      {/* HU-107: el mismo diagrama, con el alto de la pantalla. */}
+      {esPseint && (
+        <Modal
+          isOpen={diagramaGrande}
+          onClose={() => setDiagramaGrande(false)}
+          title="Diagrama de flujo"
+          size="xl"
+          variant="light"
+        >
+          <PanelDiagrama fuente={diagramaFuente} error={diagramaError} />
+        </Modal>
+      )}
 
       {/* ED-5: confirmacion de restauracion de plantilla (destructivo) */}
       <Modal

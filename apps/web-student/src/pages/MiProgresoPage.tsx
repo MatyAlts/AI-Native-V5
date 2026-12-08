@@ -28,7 +28,7 @@
  * mostramos con un mensaje amable, nunca como error.
  */
 import { HelpButton } from "@platform/ui"
-import { useQuery } from "@tanstack/react-query"
+import { useQueries, useQuery } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
 import { ArrowLeft, History, Info, Minus, Sparkles, TrendingDown, TrendingUp } from "lucide-react"
 import { type ReactNode, useState } from "react"
@@ -36,6 +36,7 @@ import { getCurrentUserUuid } from "../auth"
 import {
   type MateriaInscripta,
   type StudentEpisode,
+  listEjerciciosTp,
   listMisMaterias,
   listStudentEpisodes,
 } from "../lib/api"
@@ -384,7 +385,7 @@ function TrayectoriaBody({
           </p>
           <p className="text-sm text-muted leading-relaxed max-w-lg">
             Para ver cómo evoluciona tu forma de trabajar necesitás al menos 3 episodios cerrados en
-            tareas del mismo tipo. Ya llevas {data.n_episodes_total}{" "}
+            tareas del mismo tipo. Ya llevás {data.n_episodes_total}{" "}
             {data.n_episodes_total === 1 ? "episodio" : "episodios"}: seguí resolviendo y esta
             sección se va a ir llenando sola.
           </p>
@@ -437,7 +438,8 @@ function TrayectoriaRow({
         <div className="min-w-0">
           <p className="text-sm font-medium text-ink truncate">{nombre}</p>
           <p className="text-xs text-muted mt-0.5">
-            {grupo.n_episodes} {grupo.n_episodes === 1 ? "intento" : "intentos"}
+            {/* HU-104: son episodios de ejercicios distintos, no reintentos. */}
+            {grupo.n_episodes} {grupo.n_episodes === 1 ? "episodio" : "episodios"}
             {modo && (
               <>
                 <span className="text-muted-soft mx-1.5">·</span>
@@ -678,6 +680,7 @@ function EpisodiosSection({
 }: {
   query: ReturnType<typeof useQuery<Awaited<ReturnType<typeof listStudentEpisodes>>>>
 }) {
+  const titulos = useTitulosDeEjercicios(query.data?.episodes ?? [])
   return (
     <section aria-labelledby="progreso-episodios-title" className="animate-fade-in-up">
       <SectionHeader
@@ -710,13 +713,41 @@ function EpisodiosSection({
         >
           {query.data.episodes.map((ep) => (
             <li key={ep.episode_id}>
-              <EpisodioRow episode={ep} />
+              <EpisodioRow
+                episode={ep}
+                ejercicioTitulo={ep.ejercicio_id ? titulos.get(ep.ejercicio_id) : undefined}
+              />
             </li>
           ))}
         </ul>
       )}
     </section>
   )
+}
+
+/**
+ * HU-104: `ejercicio_id` -> titulo del banco, pidiendo los ejercicios una vez
+ * por TP distinto (solo de los TPs con algun episodio por ejercicio; el
+ * `problema_id` del episodio es el id del TP). Best-effort: si un pedido falla,
+ * esos episodios se siguen nombrando por su TP. La key es la misma que usa la
+ * pestaña de TPs de la unidad, asi que comparten cache.
+ */
+function useTitulosDeEjercicios(episodes: StudentEpisode[]): Map<string, string> {
+  const tps = [...new Set(episodes.filter((e) => e.ejercicio_id).map((e) => e.problema_id))]
+  const consultas = useQueries({
+    queries: tps.map((tpId) => ({
+      queryKey: ["campus", "ejercicios-tp", tpId],
+      queryFn: () => listEjerciciosTp(tpId),
+      staleTime: 5 * 60 * 1000,
+    })),
+  })
+  const titulos = new Map<string, string>()
+  for (const c of consultas) {
+    for (const tpe of c.data ?? []) {
+      if (tpe.ejercicio?.titulo) titulos.set(tpe.ejercicio_id, tpe.ejercicio.titulo)
+    }
+  }
+  return titulos
 }
 
 /** Chip de apropiacion de un episodio; `undefined` = sin clasificar. */
@@ -730,11 +761,19 @@ export function modoDeEpisodio(
   return ordinal != null ? MODOS[ordinal] : undefined
 }
 
-function EpisodioRow({ episode }: { episode: StudentEpisode }) {
-  const label =
+function EpisodioRow({
+  episode,
+  ejercicioTitulo,
+}: {
+  episode: StudentEpisode
+  /** HU-104: titulo del ejercicio; sin el, el rotulo es solo el TP. */
+  ejercicioTitulo?: string | undefined
+}) {
+  const tarea =
     episode.tarea_codigo && episode.tarea_titulo
       ? `${episode.tarea_codigo} · ${episode.tarea_titulo}`
       : (episode.tarea_titulo ?? episode.tarea_codigo ?? "Tarea (sin título)")
+  const label = ejercicioTitulo ? `${ejercicioTitulo} · ${tarea}` : tarea
   const fecha = episode.closed_at ?? episode.opened_at
   const modo = modoDeEpisodio(episode)
   const paused = episode.estado === "paused"
@@ -914,8 +953,12 @@ const progresoHelp: ReactNode = (
     </p>
     <ul className="list-disc list-inside space-y-2 ml-4">
       <li>
-        <strong>Trayectoria:</strong> junta tus intentos en tareas parecidas y marca cómo trabajaste
-        en cada uno, del primero al último.
+        <strong>Trayectoria:</strong> junta tus episodios en tareas parecidas y marca cómo
+        trabajaste en cada uno, del primero al último.
+      </li>
+      <li>
+        <strong>Tus episodios:</strong> cada vez que trabajaste con el tutor. Cada uno dice de qué
+        trabajo práctico es y, si el trabajo tiene varios ejercicios, de cuál.
       </li>
       <li>
         <strong>Tres formas de trabajar:</strong> el tutor hizo gran parte (dejaste que el tutor

@@ -6,8 +6,8 @@ import {
   useAuth,
   useUser,
 } from "@clerk/clerk-react"
-import { AuditFooter, HelpButton } from "@platform/ui"
-import { createRootRouteWithContext, useRouterState } from "@tanstack/react-router"
+import { HelpButton } from "@platform/ui"
+import { createRootRouteWithContext } from "@tanstack/react-router"
 import { type ReactNode, useCallback, useEffect, useState } from "react"
 import { DEV_NO_CLERK, DEV_STUDENT_UUID, clearClerkUserId, setClerkUserId } from "../auth"
 import { BotonVolverPanelDocente } from "../components/BotonVolverPanelDocente"
@@ -20,7 +20,10 @@ import { debeIrAlPanelDocente } from "../utils/modoVista"
 
 const ENROLLED_COMISION_KEY = "enrolledComisionId"
 
-// BUG-08 (QA 2026-09-23): el pie de auditoria vive en el layout RAIZ, pero el
+// HU-101: el layout del alumno ya no monta el pie de auditoria, asi que hoy
+// nadie llama a esta funcion; queda (con su test) por si el pie vuelve.
+//
+// BUG-08 (QA 2026-09-23): el pie de auditoria vivia en el layout RAIZ, pero el
 // episodio activo del alumno vive en la ruta hija `/episodio/$id`. Sin esto,
 // `episodeId` llegaba hardcodeado a `null` y el poll a
 // `/api/v1/audit/episodes/{id}/verify` nunca corria — el pie quedaba muerto
@@ -225,23 +228,16 @@ function InviteCodeScreen({
 
 // Carcasa compartida: header + footer. Las acciones del header y el cuerpo se
 // inyectan por props para que el path dev no monte componentes de Clerk.
+// HU-101: el alumno ya no ve el pie «Datos de auditoría» (versiones de
+// prompt/labeler/clasificador y verificación de cadena): en el piloto era ruido
+// técnico. El componente sigue en `@platform/ui` para los otros frontends.
 function LayoutShell({
   headerActions,
   children,
-  showAudit = true,
 }: {
   headerActions: ReactNode
   children: ReactNode
-  // FIX-18 (F-12): el footer expone versiones de prompt/labeler/clasificador.
-  // Solo se muestra a usuarios autenticados, no en la pantalla de login.
-  showAudit?: boolean
 }) {
-  // BUG-08: episodio activo real (si el alumno esta en /episodio/$id), para
-  // que el AuditFooter dispare el poll de verificacion de cadena en vez de
-  // quedar con episodeId={null} para siempre.
-  const activeEpisodeId = useRouterState({
-    select: (s) => activeEpisodeIdFromMatches(s.matches),
-  })
   return (
     <div className="h-dvh bg-surface-alt text-ink flex flex-col overflow-hidden">
       <header className="border-b border-border-soft px-6 py-3 flex items-center justify-between gap-4">
@@ -259,8 +255,6 @@ function LayoutShell({
       </header>
 
       {children}
-
-      {showAudit && <AuditFooter episodeId={activeEpisodeId} classifierHash={null} plegado />}
     </div>
   )
 }
@@ -313,7 +307,7 @@ function ClerkRootLayout() {
     <>
       <BotonVolverPanelDocente esDocente={esDocente} />
       <TenantSelector />
-      <HelpButton title="Tutor Socratico" content={helpContent.episode} />
+      <HelpButton title="Tutor socrático" content={helpContent.episode} />
       <UserButton afterSignOutUrl="/" />
     </>
   ) : (
@@ -335,7 +329,7 @@ function ClerkRootLayout() {
   )
 
   return (
-    <LayoutShell headerActions={headerActions} showAudit={!!isSignedIn}>
+    <LayoutShell headerActions={headerActions}>
       {!isLoaded ? (
         <div className="flex-1 flex items-center justify-center" data-testid="clerk-cargando">
           <p className="text-muted-soft animate-pulse">Cargando...</p>
@@ -383,7 +377,7 @@ function DevRootLayout() {
     <>
       <BotonVolverPanelDocente esDocente={esDocente} />
       <TenantSelector />
-      <HelpButton title="Tutor Socratico" content={helpContent.episode} />
+      <HelpButton title="Tutor socrático" content={helpContent.episode} />
       <span className="text-xs text-muted-soft">alumno01 · dev</span>
     </>
   )

@@ -2,8 +2,8 @@
  * Pagina del curso en el campus del alumno (HU-035): `/curso/$comisionId`.
  *
  * Sigue el prototipo aprobado (`Aula.dc.html`) y usa todo el ancho: ruta
- * arriba, el nombre de la materia con "Tu avance" (unidades completas) a la
- * derecha, una fila de secciones (Unidades, Mis notas, Mi progreso), la
+ * arriba, el nombre de la materia con "Tu avance" (unidades corregidas, y
+ * aparte las entregadas que esperan correccion, HU-104) a la derecha, una fila de secciones (Unidades, Mis notas, Mi progreso), la
  * bienvenida que escribio el docente (HU-033) en el recuadro aislado, y una
  * grilla de tarjetas, una por unidad en orden.
  *
@@ -138,7 +138,11 @@ export function CursoView({ comisionId, getToken, hoy }: CursoViewProps) {
   })
   // Solo con las unidades cargadas: mientras cargan, todo TP pareceria suelto.
   const sueltos = unidades.isSuccess ? tpsSinUnidad(publicadas, unidadesOrdenadas) : []
+  // HU-104: una unidad cuenta recien con nota (`estadoUnidad`), asi que el
+  // contador dice "corregidas" y nombra aparte las entregadas que esperan
+  // correccion; antes decia "0 de 2 unidades" con la Unidad 1 ya entregada.
   const completas = tarjetas.filter((t) => t.estado === "completa").length
+  const entregadas = tarjetas.filter((t) => t.estado === "entregada").length
   const comision = materia.comision_nombre ?? `Comisión ${materia.comision_codigo}`
 
   return (
@@ -167,15 +171,22 @@ export function CursoView({ comisionId, getToken, hoy }: CursoViewProps) {
                 <div className="flex justify-between gap-3 text-xs text-body">
                   <span>Tu avance</span>
                   <span>
-                    {completas} de {tarjetas.length} unidades
+                    {completas} de {tarjetas.length} unidades corregidas
                   </span>
                 </div>
                 <BarraAvance
                   valor={completas}
                   max={tarjetas.length}
-                  etiqueta="Unidades completas"
+                  etiqueta="Unidades corregidas"
                   grosor="gruesa"
                 />
+                {entregadas > 0 && (
+                  <p className="text-xs text-muted text-right">
+                    {entregadas === 1
+                      ? "1 entregada, falta corrección"
+                      : `${entregadas} entregadas, falta corrección`}
+                  </p>
+                )}
               </div>
             )}
             <button

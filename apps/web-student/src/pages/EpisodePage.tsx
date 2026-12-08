@@ -90,6 +90,10 @@ import { helpContent } from "../utils/helpContent"
 
 const ACTIVE_EPISODE_KEY = "active-episode-id"
 
+/** HU-106: cuanto espera una pregunta al tutor a que la ultima edicion llegue
+ * por la cola del CTR. Pasado el tope la pregunta sale igual. */
+const TOPE_SINCRONIZAR_CODIGO_MS = 2000
+
 /** Mensaje cuando el estado del episodio da 404 aun despues de los reintentos. */
 const EPISODIO_NO_SE_ABRIO =
   "El ejercicio no terminó de abrirse. Puede ser una demora del sistema: probá de nuevo en unos segundos."
@@ -205,13 +209,6 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
   // "Siguiente ejercicio" que no existe. Se resuelve en la hidratación.
   const [esUltimoEjercicio, setEsUltimoEjercicio] = useState(false)
   const [messages, setMessages] = useState<Message[]>([])
-  // Indicador de ACTIVIDAD en curso (no es la clasificacion final del classifier,
-  // que se deriva post-cierre — ADR-020). Refleja el CANAL de actividad que el
-  // alumno esta usando ahora: lectura=N1, edicion=N2, ejecucion=N3, dialogo con
-  // el tutor=N4 (mismo canal que pinta el panel N4). Arranca en 1 y solo sube
-  // (NEW-003 QA). Presentacion NO-reificante (ADR-053): describe la actividad
-  // del momento, NO un puntaje ni un atributo del alumno (ver tooltip del chip).
-  const [maxActividad, setMaxActividad] = useState<1 | 2 | 3 | 4>(1)
   const [input, setInput] = useState<string>("")
   const [streaming, setStreaming] = useState(false)
   const [classification, setClassification] = useState<Classification | null>(null)
@@ -364,13 +361,14 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
   const entregaObtenidaRef = useRef<string | null>(null)
 
   // P-17: cliente CTR con cola persistente (localStorage) + reintentos con
-  // backoff + preservacion de orden por episodio. Hoy solo cablea los eventos
-  // `pestana_*` (side-channel de bajo riesgo, ver nota abajo). Ante una falla
+  // backoff + preservacion de orden por episodio. Por la cola van los
+  // `pestana_*` y, via `emitirConCola`, edicion_codigo, codigo_ejecutado,
+  // tests_ejecutados, pega_intentada y copia_intentada (su `emit*` directo
+  // queda solo como respaldo antes de que el cliente monte; lectura_enunciado
+  // sigue por fetch directo). Ante una falla
   // de red el evento queda en la cola y se reintenta — no se pierde en silencio.
-  // El resto de los eventos CTR sigue en `emit*` (fetch directo) a proposito:
-  // codigo_ejecutado / edicion_codigo / lectura_enunciado van entrelazados con
-  // el ciclo del episodio (Pyodide, debounce del editor, cierre) y su re-cableo
-  // es riesgoso para el orden/semantica del CTR; se difiere. El cliente usa el
+  // `flush()` espera el drenaje real: lo usa `handleSend` (HU-106) para que el
+  // tutor reciba la ultima edicion antes que la pregunta. El cliente usa el
   // fetch global parcheado (interceptor P-18) => hereda el Bearer sin getToken.
   const ctrClientRef = useRef<CTRClient | null>(null)
   // Aviso visible (no bloqueante) cuando el CTR descarta un evento por
@@ -729,6 +727,27 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
     }
   }, [episodeId, salir, ejercicioOrden, entregaId, ejercicioIdCtx, applyLanguage, reloadKey])
 
+  // HU-106: el tutor-service actualiza su `current_code` con el `edicion_codigo`,
+  // que el editor larga recien tras 1 s de pausa y que viaja por la cola del CTR.
+  // Antes de preguntar se vacia el debounce del editor y se espera a que la cola
+  // drene, para que el tutor no conteste sobre el codigo de hace un segundo
+  // (piloto 08/12/2026). Con tope: un CTR caido no puede trabar al tutor.
+  async function sincronizarCodigoConTutor() {
+    flushEditorRef.current?.()
+    const client = ctrClientRef.current
+    if (!client) return
+    let tope: ReturnType<typeof setTimeout> | undefined
+    await Promise.race([
+      client.flush().catch((e: unknown) => {
+        console.warn("flush del CTR antes de preguntar fallo (best-effort):", e)
+      }),
+      new Promise<void>((resolve) => {
+        tope = setTimeout(resolve, TOPE_SINCRONIZAR_CODIGO_MS)
+      }),
+    ])
+    clearTimeout(tope)
+  }
+
   // UI-8: enviar un mensaje al tutor. Si el stream falla (LLM saturado, red,
   // sesion pausada), NO cerramos el episodio ni ofrecemos salir — un error
   // transitorio no debe romper el episodio ni la cadena CTR. Mostramos un aviso
@@ -748,17 +767,17 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
       setInput("")
       setMessages((m) => [...m, { role: "user", content: userMessage, ts: Date.now() }])
     }
-    // N4: dialogar con el tutor socratico es el canal N4 de la UI (mismo que
-    // pinta el panel N4). Indicador de actividad del momento, no clasificacion.
-    setMaxActividad((a) => (a < 4 ? 4 : a))
     setSendError(null)
     setLastFailedMessage(null)
+    // `streaming` se prende ANTES de esperar la sincronizacion del codigo (abajo):
+    // durante esa espera el alumno no puede mandar la misma pregunta dos veces.
     setStreaming(true)
 
     const tutorMessage: Message = { role: "tutor", content: "", ts: Date.now() }
     setMessages((m) => [...m, tutorMessage])
 
     try {
+      await sincronizarCodigoConTutor()
       for await (const event of sendMessage(episodeId, userMessage, messageUuid)) {
         if (event.type === "chunk") {
           tutorMessage.content += event.content
@@ -1264,8 +1283,6 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
         onTestsRun={(result) => {
           marcarActividad()
           ultimoProbarRef.current = { total: result.total, failed: result.failed }
-          // F1: correr tests es actividad de EJECUCION (N3), igual que "Ejecutar".
-          setMaxActividad((a) => (a < 3 ? 3 : a))
           // Emitir tests_ejecutados al CTR (conteos agregados). Va por la cola
           // durable como el resto de los eventos de codigo: es el de MAYOR
           // señal de todos — el labeler v1.2.0 deriva N3 vs N4 de aca — y era
@@ -1300,7 +1317,6 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
         onCodeExecuted={(result) => {
           marcarActividad()
           setCode(result.code)
-          setMaxActividad((a) => (a < 3 ? 3 : a))
           // P0 (QA 2026-05-29): emitir codigo_ejecutado al CTR. Sin esto el
           // classifier no distingue N3/N4 y todo cae a apropiacion_superficial.
           const payloadEjecucion = {
@@ -1321,7 +1337,6 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
         }}
         onEditDebounced={(snapshot, diffChars, origin) => {
           huboEdicionRef.current = true
-          setMaxActividad((a) => (a < 2 ? 2 : a))
           // Guardamos el snapshot para poder mandarlo en el submit. El alumno
           // entrega desde la lista de ejercicios, cuando ya salió de acá y el
           // código no está en memoria de nadie. En la TP monolítica el scope
@@ -1610,58 +1625,20 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
     // viewport, obligando a hacer scroll de toda la página para alternar
     // entre código y mensaje del tutor.
     <div className="flex-1 flex flex-col min-h-0 overflow-hidden relative">
-      {/* ═══ HEADER CONTEXT — chip de episodio + tiempo + nivel + acciones ═══ */}
+      {/* ═══ HEADER CONTEXT — tiempo + plazo + acciones ═══ */}
       <div
         data-testid="episode-context-header"
         className="animate-fade-in-down border-b border-border-soft px-6 py-2.5 bg-surface flex items-center gap-3 text-xs"
       >
-        <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-surface-alt border border-border-soft font-mono text-muted">
-          <span
-            aria-hidden="true"
-            className="inline-block w-1.5 h-1.5 rounded-full bg-success animate-pulse-soft"
-          />
-          {episodeId.slice(0, 6)}…{episodeId.slice(-4)}
+        {/* HU-101: el alumno no ve el id del episodio ni el nivel de actividad
+            (N1..N4): son datos tecnicos que en el piloto lo confundian. */}
+        <span
+          className="text-muted font-mono tabular-nums"
+          title="Tiempo que llevás en este ejercicio"
+        >
+          {formatElapsed(elapsedSeconds)}
+          <span className="sr-only"> en este ejercicio</span>
         </span>
-        <span className="text-muted-soft">·</span>
-        <span className="text-muted font-mono tabular-nums">{formatElapsed(elapsedSeconds)}</span>
-        <span className="text-muted-soft">·</span>
-        {(() => {
-          const act = {
-            1: {
-              txt: "N1 · lectura activa",
-              cls: "bg-level-n1/10 border-level-n1/30 text-level-n1",
-              dot: "var(--color-level-n1)",
-            },
-            2: {
-              txt: "N2 · edición activa",
-              cls: "bg-level-n2/10 border-level-n2/30 text-level-n2",
-              dot: "var(--color-level-n2)",
-            },
-            3: {
-              txt: "N3 · ejecución activa",
-              cls: "bg-level-n3/10 border-level-n3/30 text-level-n3",
-              dot: "var(--color-level-n3)",
-            },
-            4: {
-              txt: "N4 · diálogo con el tutor",
-              cls: "bg-level-n4/10 border-level-n4/30 text-level-n4",
-              dot: "var(--color-level-n4)",
-            },
-          }[maxActividad]
-          return (
-            <span
-              className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border font-medium ${act.cls}`}
-              title="Nivel de la actividad que estás haciendo ahora. NO es la clasificación final del episodio (esa la calcula el sistema al cerrar)."
-            >
-              <span
-                aria-hidden="true"
-                className="inline-block w-1.5 h-1.5 rounded-full"
-                style={{ backgroundColor: act.dot }}
-              />
-              {act.txt}
-            </span>
-          )
-        })()}
         {/* UI-7: countdown discreto del plazo de la TP (solo si tiene fecha_fin). */}
         {tarea?.fecha_fin && (
           <>
@@ -1670,7 +1647,7 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
           </>
         )}
         <div className="ml-auto flex items-center gap-1">
-          <HelpButton title="Tutor Socratico" content={helpContent.episode} />
+          <HelpButton title="Tutor socrático" content={helpContent.episode} />
           {/* Ayuda HUMANA: va al docente de la comision, no al tutor ni al CTR.
               Abrir el modal NO pausa ni cierra el episodio. */}
           <PedirAyudaBoton

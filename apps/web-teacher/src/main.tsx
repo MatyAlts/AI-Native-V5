@@ -9,6 +9,7 @@ import "./index.css"
 import { OlvidarModoVista } from "./components/OlvidarModoVista"
 import { SELECTED_TENANT_STORAGE_KEY } from "./constants"
 import { comisionesApi } from "./lib/api"
+import { localizacionClerk } from "./lib/clerkEnEspanol"
 import { estudioApi } from "./lib/estudioApi"
 import { routeTree } from "./routeTree.gen"
 import { type ModoAcceso, consultarAcceso } from "./utils/accesoPanel"
@@ -163,7 +164,7 @@ createRoot(rootElement).render(
         </ConfirmProvider>
       </QueryClientProvider>
     ) : (
-      <ClerkProvider publishableKey={CLERK_PUBLISHABLE_KEY}>
+      <ClerkProvider publishableKey={CLERK_PUBLISHABLE_KEY} localization={localizacionClerk}>
         {/* Sin sesion: pantalla de login de Clerk. Con sesion: la app (y el
             push de perfil que vincula al docente con sus comisiones). */}
         <SignedOut>
