@@ -60,8 +60,10 @@ def test_c06_dice_que_igual_tambien_asigna() -> None:
         "la guía tiene que decir que `=` también asigna"
     )
     assert "<-" in _guia(), "la guía sigue mostrando `<-` para asignar"
-    assert re.search(r"si \w+ = \d+ entonces", guia), (
-        "la guía tiene que mostrar que en una condición `=` compara (p. ej. `Si x = 5 Entonces`)"
+    # HU-099 (08/12/2026): en una condición se compara solo con `==`; el
+    # ejemplo `Si x = 5 Entonces` de la 1.3.0 ahora es un error de sintaxis.
+    assert re.search(r"si \w+ == \d+ entonces", guia), (
+        "la guía tiene que mostrar que en una condición se compara con `==` (p. ej. `Si x == 5 Entonces`)"
     )
 
 

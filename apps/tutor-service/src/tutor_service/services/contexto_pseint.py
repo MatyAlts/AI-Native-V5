@@ -52,7 +52,13 @@ from __future__ import annotations
 #   `Caracter`: es lo que enseña la cátedra (reunión docente del 03/12, pedido
 #   de Neyén). Aclara que `Caracter` también anda (el intérprete trata las dos
 #   palabras igual) para que el tutor no lo marque como error.
-CONTEXTO_PSEINT_VERSION = "1.7.0"
+# 1.8.0 (08/12/2026, HU-099): con el perfil de la plataforma se compara solo
+#   con `==` (decisión de cátedra de Juani, PR #227; `packages/pseint` 1.4.0):
+#   `Si x = 5 Entonces` es error de sintaxis. Sale «dentro de una condición `=`
+#   compara (`Si x = 5 Entonces`)», que ahora sería falso, y el tutor señala
+#   directo el `=` en una comparación. Asignar con `=` sigue sin corregirse.
+#   Revisado y aprobado por Ana Garis (08/12/2026).
+CONTEXTO_PSEINT_VERSION = "1.8.0"
 
 LENGUAJE_PSEINT = "pseint"
 
@@ -78,9 +84,13 @@ CONTEXTO_PSEINT = (
     "con `Definir` antes de usarla (`Definir x Como Entero`, o `Real`, "
     "`Logico`, y para texto `Cadena`), y usarla sin definir es un error; "
     "`Caracter` también anda: es lo mismo que `Cadena`, no lo corrijas. Para "
-    "asignar se usa `<-`, y `=` también asigna (`x = 5`); dentro de una "
-    "condición `=` "
-    "compara (`Si x = 5 Entonces`). Nunca le digas que `=` está mal para "
+    "asignar se usa `<-`, y `=` también asigna (`x = 5`). Para comparar se "
+    "usa solo `==` (`Si x == 5 Entonces`), como en Python: un `=` dentro de "
+    "una condición, de un `Escribir` o a la derecha de una asignación es un "
+    "error de sintaxis, y el intérprete lo marca en su línea con «Para "
+    "comparar se usa ==, no =». Si escribe `Si x = 5 Entonces`, decile "
+    "directo que para comparar va `==`: es notación, no lo hagas adivinar. "
+    "`<=`, `>=` y `<>` no cambian. Nunca le digas que `=` está mal para "
     "asignar: `<-` y `=` son lo mismo para asignar, y no hay nada que "
     "corregir. Si usa `=` para asignar, no le preguntes por qué no usó `<-` "
     "ni le pidas que lo cambie. Si te pregunta cuál conviene, decile que los "
