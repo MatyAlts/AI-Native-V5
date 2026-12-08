@@ -384,7 +384,7 @@ function TrayectoriaBody({
           </p>
           <p className="text-sm text-muted leading-relaxed max-w-lg">
             Para ver cómo evoluciona tu forma de trabajar necesitás al menos 3 episodios cerrados en
-            tareas del mismo tipo. Ya llevas {data.n_episodes_total}{" "}
+            tareas del mismo tipo. Ya llevás {data.n_episodes_total}{" "}
             {data.n_episodes_total === 1 ? "episodio" : "episodios"}: seguí resolviendo y esta
             sección se va a ir llenando sola.
           </p>

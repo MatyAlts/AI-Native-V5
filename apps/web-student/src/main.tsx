@@ -12,6 +12,7 @@ import {
   getCurrentUserUuid,
   setDevStudentId,
 } from "./auth"
+import { localizacionClerk } from "./lib/clerkEnEspanol"
 import { routeTree } from "./routeTree.gen"
 import { debeIrAlPanelDocente } from "./utils/modoVista"
 
@@ -121,7 +122,7 @@ createRoot(rootElement).render(
         </ErrorBoundary>
       </QueryClientProvider>
     ) : (
-      <ClerkProvider publishableKey={CLERK_PUBLISHABLE_KEY}>
+      <ClerkProvider publishableKey={CLERK_PUBLISHABLE_KEY} localization={localizacionClerk}>
         <QueryClientProvider client={queryClient}>
           <ErrorBoundary>
             <ConfirmProvider>

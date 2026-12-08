@@ -137,7 +137,7 @@ export function UnidadView({ comisionId, unidadId, pestana, getToken, hoy }: Uni
           <div className="flex items-center gap-2">
             {anterior && (
               <VecinaUnidad comisionId={comisionId} unidadId={anterior.id} nombre={anterior.nombre}>
-                ← Anterior
+                ← Unidad anterior
               </VecinaUnidad>
             )}
             {siguiente && (
@@ -146,7 +146,7 @@ export function UnidadView({ comisionId, unidadId, pestana, getToken, hoy }: Uni
                 unidadId={siguiente.id}
                 nombre={siguiente.nombre}
               >
-                Siguiente →
+                Siguiente unidad →
               </VecinaUnidad>
             )}
             <HelpButton title={titulo} content={helpContent.campusUnidad} />

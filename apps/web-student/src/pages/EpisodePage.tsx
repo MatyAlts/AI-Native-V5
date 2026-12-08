@@ -205,13 +205,6 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
   // "Siguiente ejercicio" que no existe. Se resuelve en la hidratación.
   const [esUltimoEjercicio, setEsUltimoEjercicio] = useState(false)
   const [messages, setMessages] = useState<Message[]>([])
-  // Indicador de ACTIVIDAD en curso (no es la clasificacion final del classifier,
-  // que se deriva post-cierre — ADR-020). Refleja el CANAL de actividad que el
-  // alumno esta usando ahora: lectura=N1, edicion=N2, ejecucion=N3, dialogo con
-  // el tutor=N4 (mismo canal que pinta el panel N4). Arranca en 1 y solo sube
-  // (NEW-003 QA). Presentacion NO-reificante (ADR-053): describe la actividad
-  // del momento, NO un puntaje ni un atributo del alumno (ver tooltip del chip).
-  const [maxActividad, setMaxActividad] = useState<1 | 2 | 3 | 4>(1)
   const [input, setInput] = useState<string>("")
   const [streaming, setStreaming] = useState(false)
   const [classification, setClassification] = useState<Classification | null>(null)
@@ -748,9 +741,6 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
       setInput("")
       setMessages((m) => [...m, { role: "user", content: userMessage, ts: Date.now() }])
     }
-    // N4: dialogar con el tutor socratico es el canal N4 de la UI (mismo que
-    // pinta el panel N4). Indicador de actividad del momento, no clasificacion.
-    setMaxActividad((a) => (a < 4 ? 4 : a))
     setSendError(null)
     setLastFailedMessage(null)
     setStreaming(true)
@@ -1264,8 +1254,6 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
         onTestsRun={(result) => {
           marcarActividad()
           ultimoProbarRef.current = { total: result.total, failed: result.failed }
-          // F1: correr tests es actividad de EJECUCION (N3), igual que "Ejecutar".
-          setMaxActividad((a) => (a < 3 ? 3 : a))
           // Emitir tests_ejecutados al CTR (conteos agregados). Va por la cola
           // durable como el resto de los eventos de codigo: es el de MAYOR
           // señal de todos — el labeler v1.2.0 deriva N3 vs N4 de aca — y era
@@ -1300,7 +1288,6 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
         onCodeExecuted={(result) => {
           marcarActividad()
           setCode(result.code)
-          setMaxActividad((a) => (a < 3 ? 3 : a))
           // P0 (QA 2026-05-29): emitir codigo_ejecutado al CTR. Sin esto el
           // classifier no distingue N3/N4 y todo cae a apropiacion_superficial.
           const payloadEjecucion = {
@@ -1321,7 +1308,6 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
         }}
         onEditDebounced={(snapshot, diffChars, origin) => {
           huboEdicionRef.current = true
-          setMaxActividad((a) => (a < 2 ? 2 : a))
           // Guardamos el snapshot para poder mandarlo en el submit. El alumno
           // entrega desde la lista de ejercicios, cuando ya salió de acá y el
           // código no está en memoria de nadie. En la TP monolítica el scope
@@ -1610,58 +1596,20 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
     // viewport, obligando a hacer scroll de toda la página para alternar
     // entre código y mensaje del tutor.
     <div className="flex-1 flex flex-col min-h-0 overflow-hidden relative">
-      {/* ═══ HEADER CONTEXT — chip de episodio + tiempo + nivel + acciones ═══ */}
+      {/* ═══ HEADER CONTEXT — tiempo + plazo + acciones ═══ */}
       <div
         data-testid="episode-context-header"
         className="animate-fade-in-down border-b border-border-soft px-6 py-2.5 bg-surface flex items-center gap-3 text-xs"
       >
-        <span className="inline-flex items-center gap-1.5 px-2 py-1 rounded-md bg-surface-alt border border-border-soft font-mono text-muted">
-          <span
-            aria-hidden="true"
-            className="inline-block w-1.5 h-1.5 rounded-full bg-success animate-pulse-soft"
-          />
-          {episodeId.slice(0, 6)}…{episodeId.slice(-4)}
+        {/* HU-101: el alumno no ve el id del episodio ni el nivel de actividad
+            (N1..N4): son datos tecnicos que en el piloto lo confundian. */}
+        <span
+          className="text-muted font-mono tabular-nums"
+          title="Tiempo que llevás en este ejercicio"
+        >
+          {formatElapsed(elapsedSeconds)}
+          <span className="sr-only"> en este ejercicio</span>
         </span>
-        <span className="text-muted-soft">·</span>
-        <span className="text-muted font-mono tabular-nums">{formatElapsed(elapsedSeconds)}</span>
-        <span className="text-muted-soft">·</span>
-        {(() => {
-          const act = {
-            1: {
-              txt: "N1 · lectura activa",
-              cls: "bg-level-n1/10 border-level-n1/30 text-level-n1",
-              dot: "var(--color-level-n1)",
-            },
-            2: {
-              txt: "N2 · edición activa",
-              cls: "bg-level-n2/10 border-level-n2/30 text-level-n2",
-              dot: "var(--color-level-n2)",
-            },
-            3: {
-              txt: "N3 · ejecución activa",
-              cls: "bg-level-n3/10 border-level-n3/30 text-level-n3",
-              dot: "var(--color-level-n3)",
-            },
-            4: {
-              txt: "N4 · diálogo con el tutor",
-              cls: "bg-level-n4/10 border-level-n4/30 text-level-n4",
-              dot: "var(--color-level-n4)",
-            },
-          }[maxActividad]
-          return (
-            <span
-              className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full border font-medium ${act.cls}`}
-              title="Nivel de la actividad que estás haciendo ahora. NO es la clasificación final del episodio (esa la calcula el sistema al cerrar)."
-            >
-              <span
-                aria-hidden="true"
-                className="inline-block w-1.5 h-1.5 rounded-full"
-                style={{ backgroundColor: act.dot }}
-              />
-              {act.txt}
-            </span>
-          )
-        })()}
         {/* UI-7: countdown discreto del plazo de la TP (solo si tiene fecha_fin). */}
         {tarea?.fecha_fin && (
           <>
@@ -1670,7 +1618,7 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
           </>
         )}
         <div className="ml-auto flex items-center gap-1">
-          <HelpButton title="Tutor Socratico" content={helpContent.episode} />
+          <HelpButton title="Tutor socrático" content={helpContent.episode} />
           {/* Ayuda HUMANA: va al docente de la comision, no al tutor ni al CTR.
               Abrir el modal NO pausa ni cierra el episodio. */}
           <PedirAyudaBoton
