@@ -183,6 +183,10 @@ export const helpContent: HelpContentMap = {
           <strong>Barra de la izquierda:</strong> &quot;Mis cursos&quot; te lleva al inicio y cada
           curso te trae a su pagina.
         </li>
+        <li>
+          <strong>Salir de la comision:</strong> arriba a la derecha. Tu trabajo (entregas, notas y
+          episodios) queda guardado; para volver, entra de nuevo con el codigo de la comision.
+        </li>
       </ul>
     </div>
   ),
