@@ -527,7 +527,7 @@ function ContextualHeader({ materia }: { materia: MateriaInscripta }) {
  * Extraida del header para que pueda testearse sin RouterProvider.
  */
 export function MateriaContextLine({ materia }: { materia: MateriaInscripta }) {
-  const comisionLabel = materia.comision_nombre ?? `Comision ${materia.comision_codigo}`
+  const comisionLabel = materia.comision_nombre ?? `Comisión ${materia.comision_codigo}`
   return (
     <p
       data-testid="materia-context-line"
@@ -569,7 +569,7 @@ function MateriaNotFound({ id }: { id: string }) {
     <div className="flex-1 flex items-center justify-center p-8">
       <div className="max-w-md text-center">
         <p className="text-sm font-medium text-body mb-2">
-          Esta materia no esta entre tus inscripciones activas.
+          Esta materia no está entre tus inscripciones activas.
         </p>
         <p className="text-xs font-mono text-muted mb-4">id: {id}</p>
         <Link to="/" className="text-sm underline text-body" data-testid="materia-not-found-back">

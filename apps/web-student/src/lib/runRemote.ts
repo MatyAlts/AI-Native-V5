@@ -100,7 +100,7 @@ export async function runRemote(opts: RunRemoteOptions): Promise<ExecutionResult
   let ultimoEstado: "queued" | "running" | null = null
 
   while (Date.now() < deadline) {
-    if (opts.signal?.aborted) throw new ExecutionUnavailableError("Ejecucion cancelada")
+    if (opts.signal?.aborted) throw new ExecutionUnavailableError("Ejecución cancelada")
 
     const status = await getExecution(execution_id, opts.getToken)
 
@@ -116,12 +116,12 @@ export async function runRemote(opts: RunRemoteOptions): Promise<ExecutionResult
     if (!status.result) {
       // Estado `done` sin resultado no deberia pasar; si pasa es del lado del
       // servidor, no del codigo del alumno.
-      throw new ExecutionUnavailableError("La ejecucion termino sin resultado")
+      throw new ExecutionUnavailableError("La ejecución termino sin resultado")
     }
     return status.result
   }
 
   throw new ExecutionUnavailableError(
-    "La ejecucion tardo mas de lo esperado. Volve a intentar en un momento.",
+    "La ejecución tardó más de lo esperado. Volvé a intentar en un momento.",
   )
 }

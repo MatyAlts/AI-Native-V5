@@ -34,7 +34,7 @@ describe("parseJavaError — ejecucion", () => {
   it("traduce una excepcion frecuente a lenguaje entendible", () => {
     const err = parseJavaError("", RUNTIME_DIVISION)
     expect(err?.kind).toBe("runtime")
-    expect(err?.message).toContain("division por cero")
+    expect(err?.message).toContain("división por cero")
   })
 
   it("usa el PRIMER frame, que es donde reventó y no quien lo llamó", () => {

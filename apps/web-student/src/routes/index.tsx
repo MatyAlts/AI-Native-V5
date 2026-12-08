@@ -237,7 +237,7 @@ function JoinMateriaControl({ label = "Unirse a otra materia" }: { label?: strin
         // es idempotente si el código apunta a una comisión ya cursada).
         window.location.reload()
       } else if (r.status === 404) {
-        setError("Codigo invalido. Pedile el codigo correcto a tu docente.")
+        setError("Código inválido. Pedile el código correcto a tu docente.")
         setSubmitting(false)
       } else {
         setError("No se pudo inscribir. Intenta de nuevo.")

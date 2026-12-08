@@ -438,19 +438,14 @@ function textoVisible(h: Hint): string {
   return [h.title, h.ctaLabel ?? "", renderToStaticMarkup(h.body)].join(" ")
 }
 
-const TILDES = /[À-ÿĀ-ſ]/g
 const PUNTUACION_PROHIBIDA = /[–—‘’“”…]/g
+// Lo único no-ASCII que puede leer el alumno: las letras y signos del español.
+// Hasta el 08/12/2026 este archivo prohibía las tildes por la regla de cp1252, pero
+// esa regla es para el stdout de scripts Python en la consola de Windows, no para
+// texto que muestra el navegador (revisión de la comisión Test del Pre, 07/12).
+const ESPANOL = new Set([..."áéíóúüñÁÉÍÓÚÜÑ¿¡"])
 
 describe("alumnoOnboarding — encoding de los textos", () => {
-  test.each(hints.map((h) => ({ id: h.id, hint: h })))(
-    "el cartel $id no tiene tildes ni enies",
-    ({ hint }) => {
-      // Regla de encoding del repo: la consola cp1252 de Windows rompe con no-ASCII y
-      // ya tumbo gates de CI (ver CLAUDE.md, "Scripts con stdout en Windows").
-      expect(textoVisible(hint).match(TILDES) ?? []).toEqual([])
-    },
-  )
-
   test.each(hints.map((h) => ({ id: h.id, hint: h })))(
     "el cartel $id no tiene em dashes, comillas curvas ni puntos suspensivos unicode",
     ({ hint }) => {
@@ -458,13 +453,14 @@ describe("alumnoOnboarding — encoding de los textos", () => {
     },
   )
 
-  test("todo el texto visible del flow es ASCII imprimible", () => {
-    // Red de seguridad sobre las dos de arriba: cubre cualquier caracter raro que se
+  test("todo el texto visible del flow es ASCII imprimible o letras del español", () => {
+    // Red de seguridad sobre la de arriba: cubre cualquier caracter raro que se
     // cuele por copy-paste desde un doc (espacios duros, guiones no-ASCII, comillas).
     const sospechosos = new Set<string>()
     for (const h of hints) {
       for (const c of textoVisible(h)) {
         const code = c.codePointAt(0) ?? 0
+        if (ESPANOL.has(c)) continue
         if (code > 126 || (code < 32 && c !== "\n")) sospechosos.add(c)
       }
     }

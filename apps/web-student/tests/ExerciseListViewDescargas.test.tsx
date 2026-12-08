@@ -294,7 +294,7 @@ describe("descarga de lo entregado", () => {
     await montar()
     fireEvent.click(entregado(1) as HTMLElement)
     await waitFor(() => expect(screen.getByTestId("descarga-error")).toBeDefined())
-    expect(screen.getByTestId("descarga-error").textContent).toMatch(/codigo entregado/i)
+    expect(screen.getByTestId("descarga-error").textContent).toMatch(/código entregado/i)
     expect(nav.click).not.toHaveBeenCalled()
   })
 

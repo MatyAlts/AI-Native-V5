@@ -248,7 +248,7 @@ export function TareaSelector({
   if (loading) {
     return (
       <div className="flex-1 flex items-center justify-center">
-        <StateMessage variant="loading" title="Cargando trabajos practicos..." />
+        <StateMessage variant="loading" title="Cargando trabajos prácticos..." />
       </div>
     )
   }
@@ -258,7 +258,7 @@ export function TareaSelector({
       <div className="flex-1 flex items-center justify-center px-4">
         <StateMessage
           variant="error"
-          title="No pudimos cargar los trabajos practicos."
+          title="No pudimos cargar los trabajos prácticos."
           description={error}
           className="max-w-md"
         />
@@ -282,7 +282,7 @@ export function TareaSelector({
           <p className="text-base font-medium text-body mb-2">
             {unidadId !== undefined
               ? "Esta unidad todavía no tiene trabajos prácticos."
-              : "Tu comision todavia no tiene TPs publicadas."}
+              : "Tu comisión todavía no tiene TPs publicadas."}
           </p>
           <p className="text-sm text-muted">Tu docente las publica desde el panel de gestion.</p>
         </div>
@@ -303,7 +303,7 @@ export function TareaSelector({
           </button>
         )}
         <p className="text-xs font-mono uppercase tracking-wider text-muted mb-2">
-          Trabajos practicos
+          Trabajos prácticos
         </p>
         <h2 className="text-2xl font-semibold text-ink mb-8">Tu materia, esta semana.</h2>
 
@@ -549,7 +549,7 @@ function ZonePorCorregir({
                   )}
                 </div>
                 <span className="shrink-0 px-3 py-1.5 rounded text-xs font-medium bg-accent-brand-soft text-accent-brand-deep">
-                  Esperando correccion
+                  Esperando corrección
                 </span>
               </div>
             </li>
@@ -601,7 +601,7 @@ function ZoneListo({
                   onClick={() => onSelect(t)}
                   className="shrink-0 px-3 py-1.5 rounded text-xs font-medium bg-success-soft text-success hover:bg-green-200"
                 >
-                  Ver calificacion
+                  Ver calificación
                 </button>
               </div>
             </li>
@@ -665,7 +665,7 @@ function ZoneVencidas({
                     onClick={() => onViewGrade?.(t, entrega)}
                     className="ml-auto shrink-0 px-2.5 py-1 rounded text-xs font-medium bg-success-soft text-success hover:bg-green-200"
                   >
-                    Ver calificacion →
+                    Ver calificación →
                   </button>
                 )}
               </div>

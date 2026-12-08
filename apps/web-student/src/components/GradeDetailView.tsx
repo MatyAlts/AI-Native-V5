@@ -121,7 +121,7 @@ export function GradeDetailView({ entrega, onBack, onVerIntentos }: GradeDetailV
             className="mt-6 rounded-lg border border-border-soft bg-surface p-5"
           >
             <p className="text-xs font-mono uppercase tracking-wider text-muted mb-1">
-              Correccion anterior
+              Corrección anterior
             </p>
             <p className="text-sm text-muted mb-3">
               Nota anterior: <span className="font-mono">{calificacion.nota_final}</span> / 10. La
@@ -164,7 +164,7 @@ export function GradeDetailView({ entrega, onBack, onVerIntentos }: GradeDetailV
                     Tu docente devolvio la entrega
                   </p>
                   <p className="text-xs text-warning/85">
-                    Revisa el feedback para entender los puntos a mejorar.
+                    Revisá el feedback para entender los puntos a mejorar.
                   </p>
                 </div>
               )}
@@ -189,7 +189,7 @@ export function GradeDetailView({ entrega, onBack, onVerIntentos }: GradeDetailV
             {calificacion.detalle_criterios && calificacion.detalle_criterios.length > 0 && (
               <div className="rounded-lg border border-border-soft bg-surface p-5">
                 <p className="text-xs font-mono uppercase tracking-wider text-muted mb-4">
-                  Criterios de evaluacion
+                  Criterios de evaluación
                 </p>
                 <ul className="space-y-3" data-testid="criterios-list">
                   {calificacion.detalle_criterios.map((criterio, idx) => (

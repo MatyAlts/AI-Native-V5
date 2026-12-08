@@ -97,21 +97,21 @@ export function InstrumentosPage({
 
           <header>
             <div className="flex items-start justify-between gap-4 flex-wrap">
-              <h1 className="text-2xl font-semibold text-ink">Instrumentos de investigacion</h1>
+              <h1 className="text-2xl font-semibold text-ink">Instrumentos de investigación</h1>
               <ProgressBadge completed={completedCount} total={totalCount} />
             </div>
             <p className="text-sm text-muted mt-2 leading-relaxed">
-              Tu participacion en estos tres instrumentos es voluntaria y nos ayuda a entender mejor
-              como aprenden programacion los estudiantes con asistentes de IA. Tus respuestas son
-              anonimas y solo se usan para investigacion academica.
+              Tu participación en estos tres instrumentos es voluntaria y nos ayuda a entender mejor
+              cómo aprenden programación los estudiantes con asistentes de IA. Tus respuestas son
+              anónimas y solo se usan para investigación académica.
             </p>
             <div
               className="mt-3 text-xs text-warning bg-warning-soft border border-warning rounded-md p-3"
               data-testid="instrumentos-draft-notice"
             >
-              <strong>Aviso:</strong> los instrumentos estan en version DRAFT v0.1.0 pendiente de
-              validacion coautoral. Los items son placeholders para validar el flujo de la
-              aplicacion; el contenido final llega cuando el comite etico UTN apruebe el protocolo.
+              <strong>Aviso:</strong> los instrumentos están en versión DRAFT v0.1.0 pendiente de
+              validación coautoral. Los items son placeholders para validar el flujo de la
+              aplicación; el contenido final llega cuando el comité ético UTN apruebe el protocolo.
             </div>
             {allDone && (
               <div
@@ -121,7 +121,7 @@ export function InstrumentosPage({
                 <CheckCircle2 className="h-5 w-5 flex-shrink-0" />
                 <span>
                   Completaste los tres instrumentos. Gracias por participar — tus respuestas ayudan
-                  a la investigacion.
+                  a la investigación.
                 </span>
               </div>
             )}
@@ -295,11 +295,11 @@ function PretestAutoeficaciaCard({
   }, [alreadyAnswered, onCompletedChange])
 
   if (!catalogo)
-    return <CardLoading title="Pretest de autoeficacia en programacion" isExpanded={isExpanded} />
+    return <CardLoading title="Pretest de autoeficacia en programación" isExpanded={isExpanded} />
 
   return (
     <CardShell
-      title="Pretest de autoeficacia en programacion"
+      title="Pretest de autoeficacia en programación"
       isComplete={alreadyAnswered}
       defaultExpanded={isExpanded}
     >

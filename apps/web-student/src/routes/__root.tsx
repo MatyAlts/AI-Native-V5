@@ -172,7 +172,7 @@ function useEnrollment(authUser: AuthUser | null, isDev: boolean) {
         setState("enrolled")
         window.location.reload()
       } else if (r.status === 404) {
-        setError("Codigo invalido. Pedile el codigo correcto a tu docente.")
+        setError("Código inválido. Pedile el código correcto a tu docente.")
       } else {
         setError("No se pudo inscribir. Intenta de nuevo.")
       }
@@ -193,9 +193,9 @@ function InviteCodeScreen({
     <div className="flex-1 flex items-center justify-center">
       <div className="text-center space-y-6 max-w-sm">
         <div>
-          <h2 className="text-2xl font-bold text-ink">Unirte a una comision</h2>
+          <h2 className="text-2xl font-bold text-ink">Unirte a una comisión</h2>
           <p className="text-muted-soft mt-2">
-            Ingresa el codigo que te dio tu docente para acceder a la materia.
+            Ingresá el código que te dio tu docente para acceder a la materia.
           </p>
         </div>
         <div className="space-y-3">
@@ -214,7 +214,7 @@ function InviteCodeScreen({
             disabled={code.length < 3}
             className="w-full bg-accent-brand text-white px-6 py-3 rounded-lg font-medium hover:opacity-90 disabled:opacity-50"
           >
-            Unirme a la comision
+            Unirme a la comisión
           </button>
           {error && <p className="text-sm text-red-600">{error}</p>}
         </div>
@@ -320,7 +320,7 @@ function ClerkRootLayout() {
     <>
       <SignInButton mode="modal">
         <button type="button" className="text-sm font-medium text-accent-brand hover:underline">
-          Iniciar sesion
+          Iniciar sesión
         </button>
       </SignInButton>
       <SignUpButton mode="modal">
@@ -356,7 +356,7 @@ function ClerkRootLayout() {
                 type="button"
                 className="bg-accent-brand text-white px-6 py-2 rounded-md font-medium hover:opacity-90"
               >
-                Iniciar sesion
+                Iniciar sesión
               </button>
             </SignInButton>
           </div>

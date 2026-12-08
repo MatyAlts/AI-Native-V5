@@ -30,7 +30,7 @@ describe("AuditFooter", () => {
     // de patch version para que el bump del prompt no rompa este test.
     expect(footer).toHaveTextContent(/prompt: tutor\/v1\./i)
     expect(screen.getByTestId("audit-classifier-hash")).toHaveTextContent("pendiente")
-    expect(screen.getByTestId("audit-chain-label")).toHaveTextContent(/sin verificacion previa/i)
+    expect(screen.getByTestId("audit-chain-label")).toHaveTextContent(/sin verificación previa/i)
   })
 
   test("trunca el classifier hash a primer-4 + ultimos-4", () => {

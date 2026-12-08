@@ -126,6 +126,6 @@ describe("una corrida remota cortada por timeout", () => {
 
     await correr()
 
-    expect(await screen.findByText(/caja "Entrada" esta vacia/i)).toBeTruthy()
+    expect(await screen.findByText(/caja "Entrada" está vacía/i)).toBeTruthy()
   })
 })

@@ -105,7 +105,7 @@ export function buildEpisodioSourceFile(input: BuildEpisodioSourceFileInput): Ep
   ].join("\n")
 
   const cuerpo =
-    code && code.length > 0 ? code : comentarLinea(comentario, "(sin codigo entregado)")
+    code && code.length > 0 ? code : comentarLinea(comentario, "(sin código entregado)")
 
   const partes = [header, "", cuerpo]
 

@@ -91,8 +91,8 @@ export function MisNotasList({ conNota, sinCorregir, limitReached, onSelect }: M
           data-testid="mis-notas-limite"
           className="block rounded-lg border border-warning/30 bg-warning-soft px-4 py-3 text-xs text-warning/90"
         >
-          Estamos mostrando las primeras {LIMITE_ENTREGAS} entregas. Si entregaste mas, puede faltar
-          alguna aca — consulta con tu docente.
+          Estamos mostrando las primeras {LIMITE_ENTREGAS} entregas. Si entregaste más, puede faltar
+          alguna acá — consultá con tu docente.
         </output>
       )}
 
@@ -118,7 +118,7 @@ export function MisNotasList({ conNota, sinCorregir, limitReached, onSelect }: M
             id="mis-notas-sin-corregir-title"
             className="text-[11px] font-mono uppercase tracking-[0.12em] text-muted mb-2"
           >
-            Sin corregir todavia
+            Sin corregir todavía
           </h2>
           <ul className="divide-y divide-border rounded-xl border border-border bg-surface overflow-hidden">
             {sinCorregir.map((entrega) => (
@@ -139,7 +139,7 @@ function FilaItem({
   onSelect: (entrega: Entrega) => void
 }) {
   const tareaLabel = entrega.tarea_codigo ?? "TP"
-  const tituloLabel = entrega.tarea_titulo ?? "(sin titulo)"
+  const tituloLabel = entrega.tarea_titulo ?? "(sin título)"
   const entregado = entrega.submitted_at ? formatDateShort(entrega.submitted_at) : null
   // Item 27: una re-entrega (`submitted`) arrastra la calificacion de la
   // correccion anterior, porque devolver no la borra. Esa nota NO es la de
@@ -163,7 +163,7 @@ function FilaItem({
           <p className="text-xs text-muted-soft mt-0.5">
             {entregado && <>entregado {entregado}</>}
             {corregido && <> · corregido {corregido}</>}
-            {nota === null && " · el docente no la corrigio todavia"}
+            {nota === null && " · el docente no la corrigió todavía"}
           </p>
           {notaAnterior !== null && (
             <p data-testid="mis-notas-nota-anterior" className="text-xs text-muted-soft mt-0.5">
@@ -182,7 +182,7 @@ function FilaItem({
           ) : (
             <p data-testid="mis-notas-nota-pendiente" className="text-sm text-muted-soft">
               <span aria-hidden="true">—</span>
-              <span className="sr-only">Sin calificar todavia</span>
+              <span className="sr-only">Sin calificar todavía</span>
             </p>
           )}
         </div>
@@ -222,10 +222,10 @@ function EmptyState() {
       data-testid="mis-notas-empty"
       className="rounded-xl border border-border bg-surface p-8 text-center"
     >
-      <p className="text-base font-medium text-ink mb-2">Todavia no entregaste nada</p>
+      <p className="text-base font-medium text-ink mb-2">Todavía no entregaste nada</p>
       <p className="text-sm text-muted max-w-md mx-auto leading-relaxed">
-        Cuando entregues un trabajo practico vas a poder ver aca su nota y la correccion del
-        docente, aunque el TP se archive despues.
+        Cuando entregues un trabajo práctico vas a poder ver acá su nota y la corrección del
+        docente, aunque el TP se archive después.
       </p>
     </div>
   )
@@ -316,7 +316,7 @@ export function MisNotasPage({ comisionIdInicial }: MisNotasPageProps = {}) {
   const limitReached = (entregas?.length ?? 0) >= LIMITE_ENTREGAS
   const materiaActual = materias?.find((m) => m.comision_id === comisionId) ?? null
   const comisionLabel = materiaActual
-    ? (materiaActual.comision_nombre ?? `Comision ${materiaActual.comision_codigo}`)
+    ? (materiaActual.comision_nombre ?? `Comisión ${materiaActual.comision_codigo}`)
     : null
 
   return (
@@ -349,7 +349,7 @@ export function MisNotasPage({ comisionIdInicial }: MisNotasPageProps = {}) {
               Mis notas
             </h1>
             <p className="text-sm text-muted leading-relaxed mt-2 max-w-xl">
-              Tu nota y la correccion del docente quedan aca aunque el trabajo practico se archive.
+              Tu nota y la corrección del docente quedan acá aunque el trabajo práctico se archive.
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-3">

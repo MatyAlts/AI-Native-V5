@@ -176,12 +176,12 @@ export function AuditFooter({
 
   const chainLabel = (() => {
     if (chain.events === 0 && chain.lastVerifiedAt === null) {
-      return "cadena: sin verificacion previa"
+      return "cadena: sin verificación previa"
     }
     if (episodeId && chain.episodeId === episodeId) {
       return `cadena: ${chain.events} eventos verificados`
     }
-    return `cadena: ${chain.events} eventos (ultima verificacion: ${relativeAgo(chain.lastVerifiedAt)})`
+    return `cadena: ${chain.events} eventos (última verificación: ${relativeAgo(chain.lastVerifiedAt)})`
   })()
 
   const datos = (
@@ -212,9 +212,9 @@ export function AuditFooter({
         className="border-t border-border-soft bg-canvas px-6 py-1 text-[11px] text-muted-soft"
       >
         <details data-testid="audit-footer-plegado">
-          <summary className="cursor-pointer select-none py-0.5 w-fit">Datos de auditoria</summary>
+          <summary className="cursor-pointer select-none py-0.5 w-fit">Datos de auditoría</summary>
           <p className="mt-1">
-            Con estos datos se puede comprobar que tu trabajo quedo registrado sin cambios.
+            Con estos datos se puede comprobar que tu trabajo quedó registrado sin cambios.
           </p>
           <div className="font-mono text-muted flex flex-wrap items-center gap-x-3 gap-y-1 pb-1.5">
             {datos}

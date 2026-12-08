@@ -164,7 +164,7 @@ describe("marcas de origen: la ventana se cierra emita o no", () => {
       ed.__tipear("x = 0")
     })
     await act(async () => {
-      screen.getByRole("button", { name: /^Ejecutar codigo/ }).click()
+      screen.getByRole("button", { name: /^Ejecutar código/ }).click()
     })
     expect(origenes).toEqual([])
 

@@ -110,7 +110,7 @@ describe("HU-022 · el layout del alumno con Clerk", () => {
     window.localStorage.setItem("modo-vista", "alumno")
     fetchs([COMISION], [])
     await montar()
-    expect(await screen.findByText("Unirte a una comision")).toBeTruthy()
+    expect(await screen.findByText("Unirte a una comisión")).toBeTruthy()
     expect(screen.getByText("Volver al panel docente")).toBeTruthy()
     await despuesDeConsultarComisiones()
     expect(loc.href).toBe(HREF_INICIAL)
@@ -127,7 +127,7 @@ describe("HU-022 · el layout del alumno con Clerk", () => {
     await montar()
     await despuesDeConsultarComisiones()
     // Control positivo: el layout del alumno esta montado (no un error).
-    expect(await screen.findByText("Unirte a una comision")).toBeTruthy()
+    expect(await screen.findByText("Unirte a una comisión")).toBeTruthy()
     expect(loc.href).toBe(HREF_INICIAL)
     expect(screen.queryByText("Volver al panel docente")).toBeNull()
   })
