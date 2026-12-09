@@ -344,7 +344,7 @@ export function ExerciseListView({
     if (!entrega) return
     const confirmed = await confirm({
       title: "Entregar TP",
-      message: "Una vez entregada, tu docente será notificado para corregirla. ¿Confirmás?",
+      message: "Una vez entregado, tu docente será notificado para corregirlo. ¿Confirmás?",
       confirmLabel: "Confirmar",
     })
     if (!confirmed) return
@@ -779,15 +779,15 @@ export function ExerciseListView({
               {submitting ? "Enviando..." : "Entregar TP"}
             </button>
             <p className="text-xs text-center text-muted mt-2">
-              Al entregar, tu docente recibirá una notificación para corregirla.
+              Al entregar, tu docente recibirá una notificación para corregirlo.
             </p>
           </div>
         )}
 
-        {/* Estado: ya entregada — no puede re-entregar */}
+        {/* Estado: ya entregado, no puede re-entregar */}
         {entrega && entrega.estado === "submitted" && (
           <div className="mt-6 py-3 rounded-lg text-center text-sm text-muted border border-border-soft">
-            TP entregada. Esperando corrección del docente.
+            TP entregado. Esperando corrección del docente.
           </div>
         )}
       </div>

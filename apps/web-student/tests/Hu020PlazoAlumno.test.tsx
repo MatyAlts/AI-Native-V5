@@ -18,8 +18,10 @@
  *    que devuelve `{ ejercicio: { id, orden } | null, entregaId: string | null }`.
  *    La vista "opening" de `materia.$id.tsx` guarda el `entregaId` y su
  *    "Reintentar" llama a `openEpisodeAndNavigate` con lo que devuelve.
- *  - `src/pages/MiProgresoPage.tsx` exporta `NOTA_TENDENCIA: string`, el texto
- *    de la letra chica de la tendencia, y la pagina muestra ese texto.
+ *  - `src/pages/MiProgresoPage.tsx` exportaba `NOTA_TENDENCIA: string`, el texto
+ *    de la letra chica de la tendencia. HU-112 C04 (08/12/2026) saco la
+ *    tendencia de la vista del alumno y con ella la letra chica: C05 ahora
+ *    vigila que no vuelva.
  *
  * C02  Con la TP vencida y la entrega en draft, no hay "Volver a abrir".
  * N01  Dentro del plazo, "Volver a abrir" sigue estando.
@@ -29,6 +31,8 @@
  * C04  Si abrir fallo, la pantalla de carga no dice "ventana fechas OK".
  * C05  La letra chica de Mi progreso no dice "ADR" ni "pendiente ordinal".
  */
+import { readFileSync } from "node:fs"
+import { resolve } from "node:path"
 import { ConfirmProvider } from "@platform/ui"
 import { cleanup, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -182,9 +186,10 @@ describe("HU-020 · pantalla de carga con error", () => {
 
 describe("HU-020 · Mi progreso sin jerga", () => {
   it("C05: la letra chica no dice ADR ni pendiente ordinal", () => {
-    const nota = (progreso as Record<string, unknown>).NOTA_TENDENCIA
-    expect(typeof nota).toBe("string")
-    expect(String(nota).trim().length).toBeGreaterThan(0)
-    expect(String(nota)).not.toMatch(/ADR|pendiente ordinal/i)
+    // HU-112 C04: la tendencia ya no se le muestra al alumno, y su letra chica
+    // se fue con ella. Que no vuelva, ni la jerga que tenia antes de HU-020.
+    expect((progreso as Record<string, unknown>).NOTA_TENDENCIA).toBeUndefined()
+    const src = readFileSync(resolve(__dirname, "../src/pages/MiProgresoPage.tsx"), "utf-8")
+    expect(src).not.toMatch(/pendiente ordinal/i)
   })
 })

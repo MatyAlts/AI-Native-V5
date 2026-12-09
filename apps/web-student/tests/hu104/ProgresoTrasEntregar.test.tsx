@@ -11,11 +11,12 @@
  *
  * C01  Con la Unidad 1 entregada sin corregir, «Tu avance» dice que hay 0 de 2
  *      unidades CORREGIDAS y además que 1 está entregada esperando corrección.
- * C02  En «Tus episodios», cada episodio de un TP con ejercicios dice de qué
+ * C02  En «Tus episodios» («Tus ejercicios» desde HU-112), cada episodio de un TP con ejercicios dice de qué
  *      ejercicio es (su título del banco), así dos episodios del mismo TP se
  *      distinguen.
- * C03  En la trayectoria, el conteo de un grupo habla de episodios, no de
- *      «intentos» (eran ejercicios distintos, no reintentos).
+ * C03  En la trayectoria, el conteo de un grupo no habla de «intentos» (eran
+ *      ejercicios distintos, no reintentos). Desde HU-112 C02 (08/12/2026)
+ *      tampoco de «episodios»: dice «3 ejercicios».
  * N01  Sin nada entregado, «Tu avance» no menciona entregadas.
  * N02  Un episodio sin ejercicio (TP de un solo bloque) se sigue nombrando por
  *      su TP, y si el pedido de ejercicios falla la lista igual se muestra.
@@ -241,11 +242,11 @@ describe("HU-104 · Mi progreso nombra cada episodio por su ejercicio", () => {
     expect(within(lista).getByText(/Celsius a Fahrenheit/)).toBeTruthy()
   })
 
-  it("C03: la trayectoria cuenta episodios, no intentos", async () => {
+  it("C03: la trayectoria cuenta ejercicios, no intentos", async () => {
     progreso()
     await screen.findByText(/Unidad 1 · Secuenciales/)
     expect(screen.queryByText(/\bintentos?\b/)).toBeNull()
-    expect(screen.getByText(/3 episodios/)).toBeTruthy()
+    expect(screen.getByText(/3 ejercicios/)).toBeTruthy()
   })
 
   it("N02: el episodio sin ejercicio se nombra por su TP, y una falla de ejercicios no rompe la lista", async () => {

@@ -2,21 +2,27 @@
  * Pagina "Mi progreso" del web-student (F9).
  *
  * Vista de SOLO LECTURA de la progresion pedagogica longitudinal del alumno:
+ *   0. Sus trabajos practicos: cuantos ejercicios hizo y si entrego (HU-112).
  *   1. Trayectoria de apropiacion en problemas analogos (CII longitudinal, ADR-018).
- *   2. Sus episodios cerrados.
+ *   2. Sus episodios cerrados (al alumno se le dicen «ejercicios», HU-112).
  *   3. Señales pedagogicas vs su cohorte (alertas, ADR-022) — cuando hay datos.
  *
- * NO es un ranking ni una nota. Es como fue cambiando SU forma de trabajar con
- * el tutor a lo largo de TPs parecidas. Presentacion no-reificante (ADR-053):
- * los tres modos de apropiacion son cualitativos, no un puntaje; la "tendencia"
- * es una operacionalizacion conservadora declarada, no una verdad academica.
+ * NO es un ranking. Es como fue cambiando SU forma de trabajar con el tutor a
+ * lo largo de TPs parecidas. Presentacion no-reificante (ADR-053): los tres
+ * modos de apropiacion son cualitativos, no un puntaje. La "tendencia" (slope)
+ * NO se le muestra al alumno (HU-112 C04): un «En descenso» a quien hizo todo
+ * bien confundia; queda solo la trayectoria punto por punto.
+ *
+ * Textos visibles: nunca «episodio» (HU-112 C02). Los `data-testid` y los
+ * nombres internos conservan «episodio» a proposito.
  *
  * Endpoints (analytics-service, via ROUTE_MAP `/api/v1/analytics`):
  *   - GET /student/me/episodes?comision_id=X          (listStudentEpisodes, ya en api.ts)
  *   - GET /student/me/cii-evolution-longitudinal?comision_id=X  (fetch inline)
  *   - GET /student/me/alerts?comision_id=X                       (fetch inline, HU-018)
+ *   - GET /entregas?comision_id=X&propias=true                   (listMisEntregas, HU-112)
  *
- * Los tres son `/me`: el backend toma el pseudonimo del token. Los endpoints
+ * Los tres de analytics son `/me`: el backend toma el pseudonimo del token. Los endpoints
  * con `{pseudonym}` en el path aplican `require_student_progress_access`, y
  * con Clerk el alumno trae `estudiante,docente`, cae en la rama de staff y
  * recibe 403. El pseudonimo (`getCurrentUserUuid()`, con fallback al que
@@ -30,13 +36,15 @@
 import { HelpButton } from "@platform/ui"
 import { useQueries, useQuery } from "@tanstack/react-query"
 import { Link, useNavigate } from "@tanstack/react-router"
-import { ArrowLeft, History, Info, Minus, Sparkles, TrendingDown, TrendingUp } from "lucide-react"
+import { ArrowLeft, ClipboardList, History, Info, Sparkles } from "lucide-react"
 import { type ReactNode, useState } from "react"
 import { getCurrentUserUuid } from "../auth"
 import {
+  type Entrega,
   type MateriaInscripta,
   type StudentEpisode,
   listEjerciciosTp,
+  listMisEntregas,
   listMisMaterias,
   listStudentEpisodes,
 } from "../lib/api"
@@ -134,10 +142,13 @@ export interface ModoApropiacion {
 
 // HU-018 C02: `label` y `short` los lee el alumno, sin la jerga del modelo
 // ("apropiacion", "delegacion"). Lo vigila `tests/Hu018TextosAlumno.test.ts`.
+// HU-112 C03: la delegacion NO dice que el tutor hizo el ejercicio (el tutor se
+// niega a dar codigo): dice lo que hizo el alumno. Mismo texto que
+// `appropriationLabel` de `TareaSelector`.
 export const MODOS: Record<number, ModoApropiacion> = {
   0: {
-    label: "El tutor hizo gran parte",
-    short: "Lo hizo el tutor",
+    label: "Le pediste la solución al tutor",
+    short: "Le pediste la solución al tutor",
     color: "var(--color-appropriation-delegacion)",
   },
   1: {
@@ -180,13 +191,6 @@ const APPROPRIATION_TO_ORDINAL: Record<string, number> = {
 }
 
 // ── Pagina ───────────────────────────────────────────────────────────────
-
-/**
- * Letra chica de la tendencia (HU-020, F23). Antes decia "pendiente ordinal
- * ... ADR-018": jerga que el alumno no tiene por que conocer.
- */
-export const NOTA_TENDENCIA =
-  "La tendencia resume cómo vino cambiando tu forma de trabajar con el tutor en tareas parecidas. Es una mirada general de tu recorrido, no una nota."
 
 export interface MiProgresoPageProps {
   /** Comision elegida al entrar (HU-035, `/progreso?comisionId=`). Solo se
@@ -244,8 +248,8 @@ export function MiProgresoPage({ comisionIdInicial }: MiProgresoPageProps = {}) 
               Mi progreso
             </h1>
             <p className="text-sm text-muted leading-relaxed mt-2 max-w-xl">
-              Cómo fue cambiando tu forma de trabajar con el tutor a lo largo de tareas parecidas.
-              No es una nota ni un ranking: es tu recorrido, para vos.
+              Cuántos ejercicios hiciste en cada trabajo práctico, si lo entregaste y cómo fuiste
+              trabajando con el tutor. No te compara con nadie: es tu recorrido, para vos.
             </p>
           </div>
           <HelpButton title="Mi progreso" content={progresoHelp} />
@@ -302,12 +306,145 @@ function ProgresoContent({ comisionId }: { comisionId: string }) {
     staleTime: 60 * 1000,
   })
 
+  // HU-112 C01: lo que el alumno busca primero, cuántos hizo y si entregó.
+  // Query propia: si falla, el resto de la página sigue (N02).
+  const entregasQuery = useQuery({
+    queryKey: ["mi-progreso", "entregas", comisionId],
+    queryFn: () => listMisEntregas(comisionId),
+    staleTime: 60 * 1000,
+  })
+
   return (
     <div className="space-y-10">
+      <TrabajosPracticosSection query={entregasQuery} />
       <TrayectoriaSection query={ciiQuery} episodes={episodesQuery.data?.episodes ?? []} />
       <SeñalesSection query={alertsQuery} />
       <EpisodiosSection query={episodesQuery} />
     </div>
+  )
+}
+
+// ── Seccion 0: tus trabajos practicos (HU-112) ───────────────────────────
+
+/**
+ * HU-112 C06: el nombre del TP sin repetir el codigo. Si el titulo ya empieza
+ * con el codigo (sin espacios ni mayusculas: «TP1» y «TP 1 · Secuenciales»),
+ * va solo el titulo.
+ */
+export function nombreTp(codigo: string | null | undefined, titulo: string | null | undefined) {
+  if (codigo && titulo) {
+    const normal = (x: string) => x.replace(/\s+/g, "").toLowerCase()
+    return normal(titulo).startsWith(normal(codigo)) ? titulo : `${codigo} · ${titulo}`
+  }
+  return titulo ?? codigo ?? null
+}
+
+const NOTA = new Intl.NumberFormat("es-AR", { maximumFractionDigits: 2 })
+
+/** HU-112 C01: el estado de la entrega en palabras. */
+export function estadoEntregaEnPalabras(entrega: Pick<Entrega, "estado" | "nota_final">): string {
+  switch (entrega.estado) {
+    case "draft":
+      return "Sin entregar"
+    case "submitted":
+      return "Entregado · falta la nota"
+    case "graded":
+      return entrega.nota_final != null ? `Nota ${NOTA.format(entrega.nota_final)}` : "Corregido"
+    case "returned":
+      return "Devuelto para corregir"
+  }
+}
+
+/** HU-112 C01: «N de M ejercicios hechos»; `null` sin ejercicios (N01). */
+export function ejerciciosHechos(entrega: Pick<Entrega, "ejercicio_estados">): string | null {
+  const total = entrega.ejercicio_estados?.length ?? 0
+  if (total === 0) return null
+  const hechos = entrega.ejercicio_estados.filter((e) => e.completado).length
+  return total === 1 ? `${hechos} de 1 ejercicio hecho` : `${hechos} de ${total} ejercicios hechos`
+}
+
+const PUNTO_ESTADO: Record<Entrega["estado"], string> = {
+  draft: "var(--color-border-strong)",
+  submitted: "var(--color-accent-brand)",
+  graded: "var(--color-appropriation-reflexiva)",
+  returned: "var(--color-warning)",
+}
+
+function TrabajosPracticosSection({
+  query,
+}: {
+  query: ReturnType<typeof useQuery<Entrega[]>>
+}) {
+  const entregas = [...(query.data ?? [])].sort((a, b) =>
+    (a.tarea_titulo ?? a.tarea_codigo ?? "").localeCompare(
+      b.tarea_titulo ?? b.tarea_codigo ?? "",
+      "es",
+      { numeric: true },
+    ),
+  )
+  return (
+    <section aria-labelledby="progreso-tps-title" className="animate-fade-in-up">
+      <SectionHeader
+        id="progreso-tps-title"
+        icon={<ClipboardList className="h-4 w-4 text-accent-brand" aria-hidden="true" />}
+        title="Tus trabajos prácticos"
+        subtitle="Cuántos ejercicios hiciste en cada uno y si ya lo entregaste."
+      />
+
+      {query.isLoading && <div className="skeleton h-24 rounded-xl mt-4" />}
+      {/* N02: avisa corto; la trayectoria y la lista de ejercicios siguen. */}
+      {query.error && (
+        <p data-testid="mi-progreso-tps-error" className="mt-4 text-sm text-muted">
+          Ahora no pudimos cargar tus trabajos prácticos. Probá de nuevo más tarde.
+        </p>
+      )}
+
+      {query.data && entregas.length === 0 && (
+        <div
+          data-testid="mi-progreso-tps-empty"
+          className="mt-4 rounded-xl border border-border bg-surface p-6"
+        >
+          <p className="text-sm font-medium text-ink mb-1">Todavía no empezaste ningún TP</p>
+          <p className="text-sm text-muted leading-relaxed max-w-lg">
+            Cuando abras un trabajo práctico, va a aparecer acá con cuántos ejercicios llevás
+            hechos.
+          </p>
+        </div>
+      )}
+
+      {entregas.length > 0 && (
+        <ul
+          className="mt-4 rounded-xl border border-border bg-surface divide-y divide-border-soft overflow-hidden"
+          data-testid="mi-progreso-tps-list"
+        >
+          {entregas.map((e) => {
+            const hechos = ejerciciosHechos(e)
+            return (
+              <li
+                key={e.id}
+                className="px-5 py-4 flex items-center gap-4"
+                data-testid="mi-progreso-tp"
+              >
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-medium text-ink truncate">
+                    {e.tarea_titulo ?? e.tarea_codigo ?? "Trabajo práctico"}
+                  </p>
+                  {hechos && <p className="text-xs text-muted mt-0.5">{hechos}</p>}
+                </div>
+                <span className="shrink-0 inline-flex items-center gap-1.5 text-xs font-medium text-ink">
+                  <span
+                    aria-hidden="true"
+                    className="inline-block w-2 h-2 rounded-full"
+                    style={{ backgroundColor: PUNTO_ESTADO[e.estado] }}
+                  />
+                  {estadoEntregaEnPalabras(e)}
+                </span>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </section>
   )
 }
 
@@ -335,7 +472,7 @@ function TrayectoriaSection({
         id="progreso-trayectoria-title"
         icon={<Sparkles className="h-4 w-4 text-accent-brand" aria-hidden="true" />}
         title="Tu trayectoria en tareas parecidas"
-        subtitle="Cada fila junta tus episodios de una misma unidad o de ejercicios parecidos, y muestra cómo trabajaste, del primero al último."
+        subtitle="Cada fila junta tus ejercicios de una misma unidad o de ejercicios parecidos, y muestra cómo trabajaste, del primero al último."
       />
 
       {query.isLoading && <div className="skeleton h-40 rounded-xl mt-4" />}
@@ -384,9 +521,9 @@ function TrayectoriaBody({
             Todavía no hay trayectoria para mostrar
           </p>
           <p className="text-sm text-muted leading-relaxed max-w-lg">
-            Para ver cómo evoluciona tu forma de trabajar necesitás al menos 3 episodios cerrados en
-            tareas del mismo tipo. Ya llevás {data.n_episodes_total}{" "}
-            {data.n_episodes_total === 1 ? "episodio" : "episodios"}: seguí resolviendo y esta
+            Para ver cómo evoluciona tu forma de trabajar necesitás al menos 3 ejercicios cerrados
+            en tareas del mismo tipo. Ya llevás {data.n_episodes_total}{" "}
+            {data.n_episodes_total === 1 ? "ejercicio" : "ejercicios"}: seguí resolviendo y esta
             sección se va a ir llenando sola.
           </p>
         </div>
@@ -414,11 +551,9 @@ function TrayectoriaBody({
           {pending.length === 1
             ? "tarea más se va a sumar cuando tenga"
             : "tareas más se van a sumar cuando tengan"}{" "}
-          3 o más episodios cerrados.
+          3 o más ejercicios cerrados.
         </p>
       )}
-
-      <p className="text-[11px] text-muted-soft leading-relaxed">{NOTA_TENDENCIA}</p>
     </div>
   )
 }
@@ -434,12 +569,13 @@ function TrayectoriaRow({
   const modo = ultimo != null ? MODOS[ultimo] : undefined
   return (
     <div>
-      <div className="flex items-start justify-between gap-4 mb-3">
+      <div className="mb-3">
         <div className="min-w-0">
           <p className="text-sm font-medium text-ink truncate">{nombre}</p>
           <p className="text-xs text-muted mt-0.5">
-            {/* HU-104: son episodios de ejercicios distintos, no reintentos. */}
-            {grupo.n_episodes} {grupo.n_episodes === 1 ? "episodio" : "episodios"}
+            {/* HU-104: son ejercicios distintos, no reintentos. HU-112 C02: al
+                alumno no se le dice «episodio». */}
+            {grupo.n_episodes} {grupo.n_episodes === 1 ? "ejercicio" : "ejercicios"}
             {modo && (
               <>
                 <span className="text-muted-soft mx-1.5">·</span>
@@ -448,7 +584,6 @@ function TrayectoriaRow({
             )}
           </p>
         </div>
-        <TendenciaChip slope={grupo.slope} />
       </div>
       <TrayectoriaStrip scores={grupo.scores_ordinal} nombre={nombre} />
     </div>
@@ -545,35 +680,6 @@ function Leyenda() {
   )
 }
 
-function TendenciaChip({ slope }: { slope: number | null }) {
-  if (slope == null) return null
-  let icon: ReactNode
-  let label: string
-  let tone: string
-  if (slope > 0.05) {
-    icon = <TrendingUp className="h-3.5 w-3.5" aria-hidden="true" />
-    label = "En ascenso"
-    tone = "text-accent-brand-deep bg-accent-brand-soft border-accent-brand/20"
-  } else if (slope < -0.05) {
-    icon = <TrendingDown className="h-3.5 w-3.5" aria-hidden="true" />
-    label = "En descenso"
-    tone = "text-warning bg-warning-soft border-warning/20"
-  } else {
-    icon = <Minus className="h-3.5 w-3.5" aria-hidden="true" />
-    label = "Estable"
-    tone = "text-muted bg-surface-alt border-border"
-  }
-  return (
-    <span
-      className={`shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11px] font-medium ${tone}`}
-      data-testid="mi-progreso-tendencia"
-    >
-      {icon}
-      {label}
-    </span>
-  )
-}
-
 // ── Seccion 2: señales pedagogicas (alertas vs cohorte) ──────────────────
 
 function SeñalesSection({
@@ -629,7 +735,7 @@ function SeñalesSection({
         >
           <p className="text-sm font-medium text-ink mb-1">Todavía no hay señales para mostrar</p>
           <p className="text-sm text-muted leading-relaxed max-w-lg">
-            Las señales aparecen cuando hay suficientes episodios cerrados en tu comisión. Mientras
+            Las señales aparecen cuando hay suficientes ejercicios cerrados en tu comisión. Mientras
             tanto, seguí a tu ritmo.
           </p>
         </div>
@@ -673,7 +779,7 @@ function SeñalCard({ señal }: { señal: SeñalAlumno }) {
   )
 }
 
-// ── Seccion 3: episodios cerrados ────────────────────────────────────────
+// ── Seccion 3: episodios cerrados («Tus ejercicios» para el alumno) ──────
 
 function EpisodiosSection({
   query,
@@ -686,8 +792,8 @@ function EpisodiosSection({
       <SectionHeader
         id="progreso-episodios-title"
         icon={<History className="h-4 w-4 text-accent-brand" aria-hidden="true" />}
-        title="Tus episodios"
-        subtitle="Cada vez que trabajaste una tarea con el tutor, del más reciente al más viejo."
+        title="Tus ejercicios"
+        subtitle="Cada ejercicio que trabajaste con el tutor, del más reciente al más viejo."
       />
 
       {query.isLoading && <div className="skeleton h-32 rounded-xl mt-4" />}
@@ -698,10 +804,10 @@ function EpisodiosSection({
           data-testid="mi-progreso-episodios-empty"
           className="mt-4 rounded-xl border border-border bg-surface p-6"
         >
-          <p className="text-sm font-medium text-ink mb-1">Todavía no cerraste episodios</p>
+          <p className="text-sm font-medium text-ink mb-1">Todavía no cerraste ejercicios</p>
           <p className="text-sm text-muted leading-relaxed max-w-lg">
-            Cuando resuelvas una tarea con el tutor y cierres el episodio, va a aparecer acá con el
-            modo de trabajo que registró la plataforma.
+            Cuando resuelvas un ejercicio con el tutor y lo cierres, va a aparecer acá con cómo
+            trabajaste.
           </p>
         </div>
       )}
@@ -769,10 +875,8 @@ function EpisodioRow({
   /** HU-104: titulo del ejercicio; sin el, el rotulo es solo el TP. */
   ejercicioTitulo?: string | undefined
 }) {
-  const tarea =
-    episode.tarea_codigo && episode.tarea_titulo
-      ? `${episode.tarea_codigo} · ${episode.tarea_titulo}`
-      : (episode.tarea_titulo ?? episode.tarea_codigo ?? "Tarea (sin título)")
+  // HU-112 C06: sin repetir el codigo si el titulo ya lo trae.
+  const tarea = nombreTp(episode.tarea_codigo, episode.tarea_titulo) ?? "Tarea (sin título)"
   const label = ejercicioTitulo ? `${ejercicioTitulo} · ${tarea}` : tarea
   const fecha = episode.closed_at ?? episode.opened_at
   const modo = modoDeEpisodio(episode)
@@ -794,12 +898,13 @@ function EpisodioRow({
           )}
         </p>
       </div>
+      {/* HU-112 C05: el rotulo va en tinta (naranja sobre crema no se leia,
+          1,91 a 1); el color de la categoria queda en el punto y en el fondo. */}
       {modo ? (
         <span
-          className="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium"
+          className="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium text-ink"
           style={{
-            color: modo.color,
-            backgroundColor: "color-mix(in oklch, transparent, currentColor 10%)",
+            backgroundColor: `color-mix(in oklch, transparent, ${modo.color} 12%)`,
           }}
         >
           <span
@@ -948,22 +1053,25 @@ const progresoHelp: ReactNode = (
   <div className="space-y-4 text-muted-soft">
     <p className="text-lg font-medium text-[var(--text-inverse)]">Mi progreso</p>
     <p>
-      Esta vista te muestra cómo fue cambiando tu forma de trabajar con el tutor. No hay nota, no
-      hay ranking y no te compara con nadie.
+      Esta vista te muestra cuánto llevás hecho y cómo fuiste trabajando con el tutor. No hay
+      ranking y no te compara con nadie.
     </p>
     <ul className="list-disc list-inside space-y-2 ml-4">
       <li>
-        <strong>Trayectoria:</strong> junta tus episodios en tareas parecidas y marca cómo
+        <strong>Tus trabajos prácticos:</strong> cuántos ejercicios hiciste en cada uno y si ya lo
+        entregaste, si falta la nota o si te lo devolvieron para corregir.
+      </li>
+      <li>
+        <strong>Trayectoria:</strong> junta tus ejercicios en tareas parecidas y marca cómo
         trabajaste en cada uno, del primero al último.
       </li>
       <li>
-        <strong>Tus episodios:</strong> cada vez que trabajaste con el tutor. Cada uno dice de qué
-        trabajo práctico es y, si el trabajo tiene varios ejercicios, de cuál.
+        <strong>Tus ejercicios:</strong> cada ejercicio que trabajaste con el tutor. Cada uno dice
+        de qué trabajo práctico es y, si el trabajo tiene varios ejercicios, de cuál.
       </li>
       <li>
-        <strong>Tres formas de trabajar:</strong> el tutor hizo gran parte (dejaste que el tutor
-        resuelva), resolviste con poca reflexion, y pensaste con el tutor (entendiste la solucion
-        porque la pensaste vos).
+        <strong>Tres formas de trabajar:</strong> le pediste la solución al tutor, resolviste con
+        poca reflexión, y pensaste con el tutor (entendiste la solución porque la pensaste vos).
       </li>
       <li>
         <strong>Señales:</strong> pistas para acompañarte. Solo aparecen si hay datos suficientes de
@@ -973,12 +1081,5 @@ const progresoHelp: ReactNode = (
         <strong>Es tuyo:</strong> el listado filtra por tu identidad. Solo vos ves esto.
       </li>
     </ul>
-    <div className="bg-sidebar-bg-edge p-4 rounded-lg mt-2">
-      <p className="text-warning font-medium">Sobre la tendencia</p>
-      <p className="text-sm mt-1">
-        "En ascenso", "Estable" o "En descenso" son una mirada general de tu recorrido, no una
-        verdad absoluta ni una calificación.
-      </p>
-    </div>
   </div>
 )
