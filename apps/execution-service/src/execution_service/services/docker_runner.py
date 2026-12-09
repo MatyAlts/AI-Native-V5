@@ -44,6 +44,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
+import unicodedata
 from dataclasses import dataclass
 from uuid import uuid4
 
@@ -533,7 +535,8 @@ def normalize_output(text: str) -> str:
     Lo que NO se toca, a proposito: mayusculas/minusculas, tildes, espacios
     INTERNOS de una linea y lineas en blanco INTERMEDIAS. Eso es contenido que
     el alumno decidio imprimir; tolerarlo seria corregir mal, no corregir menos
-    literal.
+    literal. Las tildes son la unica que el docente puede relajar, caso por caso,
+    con ``ignorar_tildes`` (ver ``quitar_tildes``); por defecto siguen contando.
 
     Se descartan las lineas en blanco de los DOS extremos, no solo las del
     final. La comparacion anterior (``strip()`` sobre el texto entero) tambien
@@ -557,8 +560,30 @@ def normalize_output(text: str) -> str:
     return "\n".join(lineas)
 
 
-def outputs_match(actual: str, expected: str) -> bool:
+# Marcas diacriticas combinantes, U+0300-U+036F. El MISMO rango que
+# `DIACRITICOS` en `packages/contracts/src/comparacionSalida.ts`.
+_DIACRITICOS = re.compile("[̀-ͯ]")
+
+
+def quitar_tildes(text: str) -> str:
+    """Quita los diacriticos: NFD, borrar U+0300-U+036F, NFC. Funcion PURA.
+
+    Gemelo OBLIGADO de ``quitarTildes`` del lado TS (change
+    ``ignorar-tildes-en-tests``). ``a`` con tilde, ``u`` con dieresis y sus
+    mayusculas pasan a la letra sola, sin tocar la caja; la ``ñ`` pasa a ``n``
+    (decision de producto del 09/12/2026: con la opcion prendida, "año" ==
+    "ano"). Solo ese RANGO y no la categoria ``Mn`` entera: asi el resultado no
+    depende de que ``unicodedata`` y el ICU del navegador clasifiquen igual los
+    caracteres raros. La paridad la fija ``tests/fixtures/paridad-salida.json``.
+    """
+    return unicodedata.normalize("NFC", _DIACRITICOS.sub("", unicodedata.normalize("NFD", text)))
+
+
+def outputs_match(actual: str, expected: str, *, ignorar_tildes: bool = False) -> bool:
     """``True`` si la salida obtenida equivale a la esperada. Funcion PURA.
+
+    Con ``ignorar_tildes`` (opcion del caso) se comparan las dos salidas ya
+    normalizadas sin diacriticos. Sin ella, el criterio de siempre.
 
     Solo compara. La decision de si hay algo que comparar (``expected_output``
     ``None`` significa "con terminar bien alcanza", caso ``junit_assert``) se
@@ -566,7 +591,11 @@ def outputs_match(actual: str, expected: str) -> bool:
     donde el mismo nulo significa "no imprime nada". Lo unico compartido, y lo
     unico que tiene que estar en paridad, es la normalizacion.
     """
-    return normalize_output(actual) == normalize_output(expected)
+    a = normalize_output(actual)
+    e = normalize_output(expected)
+    if ignorar_tildes:
+        return quitar_tildes(a) == quitar_tildes(e)
+    return a == e
 
 
 # comparacion-ignora-el-prompt-del-input NO llega hasta aca. El prompt de un
@@ -579,7 +608,9 @@ def outputs_match(actual: str, expected: str) -> bool:
 # otra decision, declarada en la change `comparacion-ignora-el-prompt-del-input`.
 
 
-def to_sandbox_result(run: DockerRunResult, expected_output: str | None) -> SandboxResult:
+def to_sandbox_result(
+    run: DockerRunResult, expected_output: str | None, *, ignorar_tildes: bool = False
+) -> SandboxResult:
     """Traduce la corrida cruda al tipo comun del servicio.
 
     La comparacion contra `expected_output` se hace acá y no en el contenedor: el
@@ -623,7 +654,7 @@ def to_sandbox_result(run: DockerRunResult, expected_output: str | None) -> Sand
     # `outputs_match` — mismo criterio, caracter por caracter, que el runner de
     # Pyodide del web-student (ver el comentario de `normalize_output`).
     if expected_output is not None:
-        ok = outputs_match(run.stdout, expected_output)
+        ok = outputs_match(run.stdout, expected_output, ignorar_tildes=ignorar_tildes)
         status = SandboxStatus.ACCEPTED if ok else SandboxStatus.WRONG_ANSWER
     else:
         # Sin `expected` no hay nada que comparar: que haya terminado con exito

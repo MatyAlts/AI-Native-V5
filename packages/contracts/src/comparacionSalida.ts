@@ -44,6 +44,10 @@
  * que el alumno decidio imprimir — tolerarlo seria corregir mal, no corregir
  * menos literal.
  *
+ * Las tildes son la unica de esas cuatro que el DOCENTE puede relajar, caso por
+ * caso, con `ignorar_tildes` (change `ignorar-tildes-en-tests`, 09/12/2026). Por
+ * defecto sigue apagado y el veredicto es el de siempre. Ver `quitarTildes`.
+ *
  * Ojo con lo que este cambio hace MAS estricto
  * --------------------------------------------
  * `strip()` sobre el texto entero tambien perdonaba lineas en blanco y espacios
@@ -187,6 +191,55 @@ export function normalizarSalida(texto: string): string {
  * se comparte: lo unico compartido, y lo unico que tiene que estar en paridad,
  * es la normalizacion.
  */
-export function salidaCoincide(actual: string, esperado: string | null | undefined): boolean {
-  return normalizarSalida(actual) === normalizarSalida(esperado ?? "")
+export function salidaCoincide(
+  actual: string,
+  esperado: string | null | undefined,
+  opciones: OpcionesComparacion = {},
+): boolean {
+  const a = normalizarSalida(actual)
+  const e = normalizarSalida(esperado ?? "")
+  if (opciones.ignorarTildes === true) return quitarTildes(a) === quitarTildes(e)
+  return a === e
+}
+
+/** Opciones del caso que cambian el criterio de comparacion. */
+export interface OpcionesComparacion {
+  /** `ignorar_tildes` del caso. Ausente o `false` = criterio de siempre. */
+  ignorarTildes?: boolean
+}
+
+/** Las marcas diacriticas combinantes: U+0300–U+036F. Se filtra por punto de
+ * codigo y no con una clase de regex (`[̀-ͯ]`): una clase con
+ * caracteres combinantes es exactamente lo que `noMisleadingCharacterClass`
+ * prohibe, y con razon — en otro contexto se pega a la letra anterior. */
+function esDiacritico(c: string): boolean {
+  const cp = c.codePointAt(0) ?? 0
+  return cp >= 0x0300 && cp <= 0x036f
+}
+
+/**
+ * Quita los diacriticos de un texto: NFD → borrar U+0300–U+036F → NFC.
+ * Funcion PURA. Gemelo de `quitar_tildes` en `docker_runner.py`.
+ *
+ * - `á é í ó ú ü` → la vocal sola, tambien en mayuscula (la caja no se toca).
+ * - `ñ` → `n`: en NFD es `n` + U+0303. Decision de producto del 09/12/2026:
+ *   con la opcion prendida se acepta que `año` == `ano`.
+ * - Una letra que ya viene descompuesta (`e` + U+0301, lo que entra pegado
+ *   desde Word) se trata igual que la precompuesta.
+ *
+ * Solo ese RANGO, y no "toda marca no espaciadora" (`\p{Mn}`): el rango es el
+ * mismo en JS y en Python sin depender de que las dos tablas Unicode
+ * clasifiquen igual los caracteres raros. Y la descomposicion canonica de un
+ * caracter existente no cambia entre versiones (politica de estabilidad de
+ * Unicode), asi que los dos lados descomponen igual.
+ *
+ * Se aplica DESPUES de `normalizarSalida`: un acento combinante no es blanco,
+ * asi que el orden no cambia el resultado, pero asi la regla se lee en una
+ * sola direccion — primero lo de siempre, despues las tildes.
+ */
+export function quitarTildes(texto: string): string {
+  return Array.from(texto.normalize("NFD"))
+    .filter((c) => !esDiacritico(c))
+    .join("")
+    .normalize("NFC")
 }

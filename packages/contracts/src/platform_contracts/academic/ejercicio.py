@@ -159,6 +159,13 @@ class TestCaseSchema(BaseModel):
     expected: str | None = None
     is_public: bool = True
     weight: float = Field(ge=0.0)
+    # Comparar la salida sin tildes y con la ñ como n (change
+    # `ignorar-tildes-en-tests`). Solo aplica a `stdin_stdout`. Vive en el caso
+    # y no en el ejercicio a proposito: el caso viaja solo a la copia en TP, a
+    # las plantillas y al execution-service, y una opcion fuera del caso habria
+    # que propagarla por cada uno. Ausente en el JSONB = False, el criterio de
+    # siempre; por eso no hay migracion.
+    ignorar_tildes: bool = False
 
 
 def validar_casos_pseint(language: str | None, test_cases: Iterable[Any] | None) -> None:

@@ -36,7 +36,11 @@
     "`coincide` es el veredicto esperado en los TRES. Los bordes con semantica",
     "distinta a proposito (`expected` nulo) NO estan aca: el navegador lo trata",
     "como cadena vacia y el servidor como 'no hay nada que comparar'. Se testean",
-    "por separado en cada lado."
+    "por separado en cada lado.",
+    "",
+    "`ignorar_tildes` (opcional, ausente = false) es la opcion del caso (change ignorar-tildes-en-tests):",
+    "los tres lados se la pasan al corrector. Con false, el veredicto es el de siempre: las filas",
+    "`tildes`, `enie` y la de NFC contra NFD lo fijan."
   ],
   "casos": [
     {
@@ -437,6 +441,118 @@
       "esperado": "",
       "coincide": true,
       "porque": "Si el codigo del alumno solo hace input(prompt) sin imprimir nada mas, el prompt se escribe al buffer de pantalla y el de comparacion queda vacio: coincide con un expected igualmente vacio"
+    },
+    {
+      "nombre": "ignorar tildes: falta la tilde",
+      "actual": "Ingrese el numero",
+      "esperado": "Ingrese el número",
+      "ignorar_tildes": true,
+      "coincide": true,
+      "porque": "con la opcion prendida, la tilde que falta no cuenta (pedido del 09/12/2026)"
+    },
+    {
+      "nombre": "ignorar tildes: sobra la tilde",
+      "actual": "Él ganó",
+      "esperado": "El gano",
+      "ignorar_tildes": true,
+      "coincide": true,
+      "porque": "se compara sin tildes en los DOS lados: sobrar una tilde tampoco cuenta"
+    },
+    {
+      "nombre": "ignorar tildes: enie como n",
+      "actual": "ano",
+      "esperado": "año",
+      "ignorar_tildes": true,
+      "coincide": true,
+      "porque": "decision de Neyen (09/12/2026): con la opcion prendida la ñ vale como n, y se acepta que 'año' == 'ano'"
+    },
+    {
+      "nombre": "ignorar tildes: enie mayuscula",
+      "actual": "ANO",
+      "esperado": "AÑO",
+      "ignorar_tildes": true,
+      "coincide": true,
+      "porque": "la Ñ mayuscula se trata igual que la minuscula"
+    },
+    {
+      "nombre": "ignorar tildes: dieresis y mayuscula acentuada",
+      "actual": "PINGUINO AREA",
+      "esperado": "PINGÜINO ÁREA",
+      "ignorar_tildes": true,
+      "coincide": true,
+      "porque": "cualquier diacritico del rango U+0300-U+036F, tambien en mayusculas"
+    },
+    {
+      "nombre": "ignorar tildes: secuencia descompuesta",
+      "actual": "cafe",
+      "esperado": "café",
+      "ignorar_tildes": true,
+      "coincide": true,
+      "porque": "'e' + acento combinante (lo que entra pegado desde Word) se quita igual que la 'é' precompuesta"
+    },
+    {
+      "nombre": "ignorar tildes: NFC contra NFD",
+      "actual": "café",
+      "esperado": "café",
+      "ignorar_tildes": true,
+      "coincide": true,
+      "porque": "con la opcion prendida, las dos formas Unicode de la misma letra coinciden"
+    },
+    {
+      "nombre": "ignorar tildes: las mayusculas siguen contando",
+      "actual": "hola",
+      "esperado": "Hola",
+      "ignorar_tildes": true,
+      "coincide": false,
+      "porque": "la opcion perdona SOLO diacriticos; la caja es contenido"
+    },
+    {
+      "nombre": "ignorar tildes: mayuscula sin tilde contra minuscula con tilde",
+      "actual": "area",
+      "esperado": "Área",
+      "ignorar_tildes": true,
+      "coincide": false,
+      "porque": "sin la tilde queda 'Area' contra 'area': difieren en la caja"
+    },
+    {
+      "nombre": "ignorar tildes: otra diferencia ademas de la tilde",
+      "actual": "Ingrese numero",
+      "esperado": "Ingrese el número",
+      "ignorar_tildes": true,
+      "coincide": false,
+      "porque": "falta una palabra: la opcion no la perdona"
+    },
+    {
+      "nombre": "ignorar tildes: no toca la normalizacion de base",
+      "actual": "Ingrese el numero  \r\n\r\n",
+      "esperado": "Ingrese el número",
+      "ignorar_tildes": true,
+      "coincide": true,
+      "porque": "primero la normalizacion de siempre, despues las tildes"
+    },
+    {
+      "nombre": "ignorar tildes: espacios internos siguen contando",
+      "actual": "Ingrese  el numero",
+      "esperado": "Ingrese el número",
+      "ignorar_tildes": true,
+      "coincide": false,
+      "porque": "un espacio de mas en el medio es contenido, tenga o no la opcion"
+    },
+    {
+      "nombre": "ignorar tildes: la cedilla tambien se quita",
+      "actual": "Francois",
+      "esperado": "François",
+      "ignorar_tildes": true,
+      "coincide": true,
+      "porque": "la cedilla es U+0327, dentro del rango; consecuencia aceptada de la regla NFD"
+    },
+    {
+      "nombre": "ignorar tildes: simbolos fuera del rango no se tocan",
+      "actual": "5º",
+      "esperado": "5°",
+      "ignorar_tildes": true,
+      "coincide": false,
+      "porque": "º (ordinal) y ° (grado) no son diacriticos: siguen siendo distintos (HU-009 C11)"
     }
   ]
 }

@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup · Ignorar tildes en la salida (ignorar-tildes-en-tests)</title>
+<link rel="stylesheet" href="../../../../design-system/tokens.css">
+<script src="../../../../design-system/brand.js" defer></script>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: var(--font-sans); background: var(--color-surface-alt); color: var(--color-ink); }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 32px 20px 64px; display: grid; gap: 36px; }
+  h1 { font-size: 22px; margin: 0; }
+  .lead { color: var(--color-muted); font-size: 14px; margin: 6px 0 0; line-height: 1.5; }
+  section > h2 { font-size: 15px; margin: 0 0 4px; }
+  section > .nota { font-size: 13px; color: var(--color-muted); margin: 0 0 14px; line-height: 1.5; }
+  .marco { background: var(--color-canvas); border: 1px solid var(--color-border); border-radius: var(--radius-lg); overflow: hidden; }
+  .rotulo { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; padding: 8px 12px; border-bottom: 1px solid var(--color-border); color: var(--color-accent-brand-deep); background: var(--color-accent-brand-soft); }
+  .nuevo-tag { display: inline-block; font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; padding: 1px 6px; border-radius: var(--radius-pill); background: var(--color-accent-brand); color: #fff; margin-left: 6px; vertical-align: 1px; }
+
+  /* ── Formulario del docente ─────────────────────────── */
+  .form { padding: 16px; display: grid; gap: 14px; }
+  .fs-title { font-size: 13px; font-weight: 600; color: var(--color-ink); margin: 0; padding-bottom: 6px; border-bottom: 1px solid var(--color-border-soft); }
+  .opcion { display: grid; grid-template-columns: 18px 1fr; gap: 10px; align-items: start; padding: 12px; border: 1px solid var(--color-border); border-radius: var(--radius-md); background: var(--color-surface); }
+  .opcion.on { border-color: var(--color-accent-brand); background: var(--color-accent-brand-soft); }
+  .caja { width: 18px; height: 18px; border-radius: 4px; border: 1.5px solid var(--color-border-strong); background: var(--color-canvas); display: grid; place-items: center; margin-top: 1px; font-size: 12px; font-weight: 700; line-height: 1; color: #fff; }
+  .caja.si { background: var(--color-accent-brand); border-color: var(--color-accent-brand); }
+  .caja.mezcla { background: var(--color-accent-brand); border-color: var(--color-accent-brand); }
+  .op-tit { font-size: 13.5px; font-weight: 500; color: var(--color-ink); }
+  .op-ayuda { font-size: 12.5px; color: var(--color-muted); line-height: 1.5; margin-top: 3px; }
+  .op-ayuda code, .ej code { font-family: var(--font-mono); font-size: 12px; background: var(--color-surface-alt); padding: 0 4px; border-radius: 3px; }
+  .op-aviso { font-size: 12.5px; color: var(--color-warning); line-height: 1.5; margin-top: 6px; }
+  .json-lbl { font-size: 12px; color: var(--color-muted); margin-bottom: 4px; }
+  pre.json { margin: 0; background: var(--color-surface-alt); border: 1px solid var(--color-border); border-radius: var(--radius-md); font-family: var(--font-mono); font-size: 12px; line-height: 18px; padding: 10px 12px; overflow-x: auto; color: var(--color-body); }
+  pre.json .hl { background: var(--color-accent-brand-soft); color: var(--color-accent-brand-deep); font-weight: 600; }
+  .estados { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  @media (max-width: 860px) { .estados { grid-template-columns: 1fr; } }
+  .estado-lbl { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--color-muted); margin: 0 0 6px; }
+
+  /* ── Panel de pruebas del alumno (tema oscuro del editor) ── */
+  .oscuro { background: #1b1d22; color: #d6d8de; padding: 12px; display: grid; gap: 8px; }
+  .resumen { border-radius: var(--radius-md); padding: 8px 12px; font-size: 13.5px; font-weight: 500; }
+  .resumen.mal { border: 1px solid rgba(239,68,68,.3); background: rgba(239,68,68,.1); color: #f87171; }
+  .resumen.bien { border: 1px solid rgba(16,185,129,.3); background: rgba(16,185,129,.1); color: #6ee7b7; }
+  .card { border-radius: var(--radius-md); padding: 12px; }
+  .card.falla { border: 1px solid rgba(239,68,68,.25); background: rgba(239,68,68,.05); }
+  .card.pasa { border: 1px solid rgba(16,185,129,.2); background: rgba(16,185,129,.05); }
+  .card-head { display: flex; align-items: center; gap: 8px; }
+  .ico { width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700; }
+  .falla .ico { background: rgba(239,68,68,.25); color: #f87171; }
+  .pasa .ico { background: rgba(16,185,129,.25); color: #6ee7b7; }
+  .card-tit { font-size: 13.5px; font-weight: 500; color: #f3f4f6; }
+  .pill { margin-left: auto; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; padding: 2px 8px; border-radius: var(--radius-pill); }
+  .falla .pill { background: rgba(239,68,68,.2); color: #f87171; }
+  .pasa .pill { background: rgba(16,185,129,.2); color: #6ee7b7; }
+  dl { margin: 8px 0 0; display: grid; gap: 6px; font-size: 12px; }
+  .kv { display: grid; grid-template-columns: 88px 1fr; gap: 8px; }
+  dt { font-size: 10px; text-transform: uppercase; letter-spacing: .08em; color: #8b9099; padding-top: 2px; }
+  dd { margin: 0; min-width: 0; }
+  dd.val { font-family: var(--font-mono); background: rgba(255,255,255,.04); border-radius: 4px; padding: 2px 6px; color: #e5e7eb; }
+  dd.dif { color: #fcd34d; }
+  .solo-tildes { margin-top: 10px; display: grid; grid-template-columns: 18px 1fr; gap: 8px; padding: 9px 10px; border-radius: var(--radius-md); border: 1px solid rgba(96,165,250,.35); background: rgba(96,165,250,.08); font-size: 12.5px; line-height: 1.5; color: #dbeafe; }
+  .solo-tildes .i { width: 18px; height: 18px; border-radius: 50%; background: rgba(96,165,250,.3); color: #bfdbfe; font-size: 11px; font-weight: 700; display: grid; place-items: center; margin-top: 1px; }
+  .solo-tildes b { color: #fff; font-weight: 600; }
+  .lado { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 860px) { .lado { grid-template-columns: 1fr; } }
+  .ej { font-size: 12.5px; color: var(--color-muted); line-height: 1.5; margin: 8px 0 0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Ignorar tildes en la salida</h1>
+    <p class="lead">Change <code>ignorar-tildes-en-tests</code> (pedido de Ariel Enferrel y un profe, 09/12/2026). El docente puede pedir, por ejercicio, que las pruebas no cuenten las tildes, y el alumno entiende cuando un caso falla solo por eso. Design system revisión 1. Producto: <span data-brand-name></span>.</p>
+  </header>
+
+  <!-- ════════════ 1. Docente ════════════ -->
+  <section>
+    <h2>1 · Formulario del ejercicio (panel docente) <span class="nuevo-tag">nuevo</span></h2>
+    <p class="nota">En la sección «Tests y prerequisitos», arriba del JSON de los casos. La casilla escribe <code>"ignorar_tildes"</code> en cada caso de entrada y salida; el JSON sigue editable a mano. Tres estados posibles:</p>
+
+    <div class="estados">
+      <div>
+        <p class="estado-lbl">Apagada (por defecto)</p>
+        <div class="marco"><div class="form">
+          <p class="fs-title">Tests y prerequisitos</p>
+          <div class="opcion">
+            <span class="caja" role="checkbox" aria-checked="false"></span>
+            <div>
+              <div class="op-tit">Ignorar tildes en la salida</div>
+              <div class="op-ayuda">Las pruebas aceptan <code>numero</code> por <code>número</code> y <code>ano</code> por <code>año</code>. Las mayúsculas y los espacios siguen contando.</div>
+            </div>
+          </div>
+        </div></div>
+      </div>
+
+      <div>
+        <p class="estado-lbl">Prendida</p>
+        <div class="marco"><div class="form">
+          <p class="fs-title">Tests y prerequisitos</p>
+          <div class="opcion on">
+            <span class="caja si" role="checkbox" aria-checked="true">✓</span>
+            <div>
+              <div class="op-tit">Ignorar tildes en la salida</div>
+              <div class="op-ayuda">Las pruebas aceptan <code>numero</code> por <code>número</code> y <code>ano</code> por <code>año</code>. Las mayúsculas y los espacios siguen contando.</div>
+            </div>
+          </div>
+        </div></div>
+      </div>
+
+      <div>
+        <p class="estado-lbl">Mezcla (editado a mano)</p>
+        <div class="marco"><div class="form">
+          <p class="fs-title">Tests y prerequisitos</p>
+          <div class="opcion">
+            <span class="caja mezcla" role="checkbox" aria-checked="mixed">–</span>
+            <div>
+              <div class="op-tit">Ignorar tildes en la salida</div>
+              <div class="op-ayuda">Las pruebas aceptan <code>numero</code> por <code>número</code> y <code>ano</code> por <code>año</code>. Las mayúsculas y los espacios siguen contando.</div>
+              <div class="op-aviso">Prendida en 2 de 3 casos. Marcala para aplicarla a todos.</div>
+            </div>
+          </div>
+        </div></div>
+      </div>
+    </div>
+
+    <div class="marco" style="margin-top:14px">
+      <div class="rotulo">Así queda el JSON con la casilla prendida</div>
+      <div class="form">
+        <div class="json-lbl">test_cases (array)</div>
+<pre class="json">[
+  {
+    "id": "t1",
+    "name": "Pide el número",
+    "type": "stdin_stdout",
+    "code": "7",
+    "expected": "Ingrese el número: El doble es 14",
+    "is_public": true,
+    "weight": 1,
+    <span class="hl">"ignorar_tildes": true</span>
+  }
+]</pre>
+      </div>
+    </div>
+  </section>
+
+  <!-- ════════════ 2. Alumno ════════════ -->
+  <section>
+    <h2>2 · Panel «Probar» del alumno</h2>
+    <p class="nota">El alumno imprime <code>Ingrese el numero: El doble es 14</code> y se espera <code>Ingrese el número: El doble es 14</code>.</p>
+
+    <div class="lado">
+      <div>
+        <p class="estado-lbl">Opción apagada: falla, con aviso nuevo</p>
+        <div class="marco"><div class="oscuro">
+          <div class="resumen mal">Pasan 0 de 1 pruebas públicas.</div>
+          <div class="card falla">
+            <div class="card-head"><span class="ico">✗</span><span class="card-tit">Pide el número</span><span class="pill">Falla</span></div>
+            <dl>
+              <div class="kv"><dt>Entrada</dt><dd class="val">7</dd></div>
+              <div class="kv"><dt>Esperado</dt><dd class="val">Ingrese el número: El doble es 14</dd></div>
+              <div class="kv"><dt>Obtenido</dt><dd class="val">Ingrese el numero: El doble es 14</dd></div>
+              <div class="kv"><dt>Diferencia</dt><dd class="dif">Te falta la tilde: va «ú» en «número».</dd></div>
+            </dl>
+            <div class="solo-tildes" data-testid="solo-tildes">
+              <span class="i">i</span>
+              <span><b>Tu salida coincide salvo por las tildes.</b> Lo demás está bien: revisá las tildes (á, é, í, ó, ú, ñ) y volvé a probar.</span>
+            </div>
+          </div>
+        </div></div>
+        <p class="ej">«Diferencia» ya existe hoy y señala la primera tilde. <b>Lo nuevo es el recuadro azul</b>, que aparece solo si <em>toda</em> la diferencia son tildes. Si además falta una palabra, no aparece.</p>
+      </div>
+
+      <div>
+        <p class="estado-lbl">Opción prendida: pasa</p>
+        <div class="marco"><div class="oscuro">
+          <div class="resumen bien">Pasan las 1 pruebas públicas. Tu docente corrige con casos adicionales.</div>
+          <div class="card pasa">
+            <div class="card-head"><span class="ico">✓</span><span class="card-tit">Pide el número</span><span class="pill">Pasa</span></div>
+            <dl>
+              <div class="kv"><dt>Entrada</dt><dd class="val">7</dd></div>
+              <div class="kv"><dt>Esperado</dt><dd class="val">Ingrese el número: El doble es 14</dd></div>
+            </dl>
+          </div>
+        </div></div>
+        <p class="ej">Sin cambios visuales respecto de un caso que pasa hoy. El alumno no ve que la opción está prendida: no lo necesita.</p>
+      </div>
+    </div>
+  </section>
+</div>
+</body>
+</html>

@@ -90,7 +90,11 @@ import {
   type TrazaPython,
   crearDepuradorPython,
 } from "../lib/pasoAPasoPython"
-import { explicarDiferencia } from "../lib/primeraDiferencia"
+import {
+  explicarDiferencia,
+  explicarDiferenciaSinTildes,
+  muestraAvisoSoloTildes,
+} from "../lib/primeraDiferencia"
 import { registerPseintSnippets, registrarLenguajePseint } from "../lib/pseintSnippets"
 import { extractPyodideErrorLine, extractPyodideErrorLineNumber } from "../lib/pyodideError"
 import { registerPythonSnippets } from "../lib/pythonSnippets"
@@ -1602,6 +1606,9 @@ def __tutor_run_tests(student_code, cases_json):
             "comparacion": comparacion,
             "stdin": stdin_text,
             "error": error,
+            # ignorar-tildes-en-tests: el runner no compara, solo devuelve la
+            # opcion del caso para que \`resolverVeredictosPython\` la aplique.
+            "ignorar_tildes": case.get("ignorar_tildes") is True,
         })
     return _tutor_json.dumps(results)
 `)
@@ -2268,12 +2275,18 @@ def __tutor_run_tests(student_code, cases_json):
           id: tc.id ?? null,
           name: tc.name ?? null,
           type: "stdin_stdout",
-          passed: r !== null && errMsg === null && salidaCoincide(r.salida, tc.expected ?? null),
+          passed:
+            r !== null &&
+            errMsg === null &&
+            salidaCoincide(r.salida, tc.expected ?? null, {
+              ignorarTildes: tc.ignorar_tildes === true,
+            }),
           expected: tc.expected ?? null,
           actual: r?.salida ?? "",
           comparacion: r?.salida ?? "",
           stdin: tc.code ?? "",
           error: errMsg,
+          ignorar_tildes: tc.ignorar_tildes === true,
         })
       }
       setTestResults(resultados)
@@ -2405,6 +2418,7 @@ def __tutor_run_tests(student_code, cases_json):
             type: tc.type ?? "stdin_stdout",
             code: tc.code ?? "",
             expected: tc.expected ?? null,
+            ignorar_tildes: tc.ignorar_tildes === true,
           })),
         ),
       )
@@ -3138,10 +3152,15 @@ function TestResultCard({ result, index }: { result: TestCaseResult; index: numb
   // simples qué es distinto («pusiste «h» minúscula y va «H» mayúscula»). Los
   // códigos U+ quedan sólo para lo que se ve igual («º» contra «°»). Sin
   // salida, ya lo dice "tu programa no imprimio nada".
-  const diferencia =
-    r.type === "stdin_stdout" && !r.passed && r.comparacion !== ""
-      ? explicarDiferencia(r.expected ?? "", r.comparacion)
-      : null
+  const comparable = r.type === "stdin_stdout" && !r.passed && r.comparacion !== ""
+  // ignorar-tildes-en-tests: con la opcion prendida, la diferencia se busca sin
+  // tildes (no se señala una tilde que el corrector perdona).
+  const diferencia = comparable
+    ? r.ignorar_tildes === true
+      ? explicarDiferenciaSinTildes(r.expected ?? "", r.comparacion)
+      : explicarDiferencia(r.expected ?? "", r.comparacion)
+    : null
+  const soloTildes = muestraAvisoSoloTildes(r)
   return (
     <li
       data-testid="test-result-card"
@@ -3212,6 +3231,23 @@ function TestResultCard({ result, index }: { result: TestCaseResult; index: numb
             </div>
           )}
         </dl>
+      )}
+      {soloTildes && (
+        <p
+          data-testid="solo-tildes"
+          className="mt-2.5 flex gap-2 rounded-md border border-accent-brand/40 bg-accent-brand/10 px-2.5 py-2 text-xs leading-relaxed text-surface"
+        >
+          <span
+            aria-hidden="true"
+            className="mt-px inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-accent-brand/30 text-[10px] font-bold"
+          >
+            i
+          </span>
+          <span>
+            <strong className="font-semibold">Tu salida coincide salvo por las tildes.</strong> Lo
+            demás está bien: revisá las tildes (á, é, í, ó, ú, ñ) y volvé a probar.
+          </span>
+        </p>
       )}
     </li>
   )

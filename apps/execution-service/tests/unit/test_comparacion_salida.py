@@ -54,7 +54,10 @@ def test_la_tabla_compartida_se_encontro_y_tiene_los_dos_veredictos() -> None:
 @pytest.mark.parametrize("caso", _CASOS, ids=[c["nombre"] for c in _CASOS])
 def test_paridad_con_el_navegador(caso: dict) -> None:
     """El mismo veredicto que da `salidaCoincide` del web-student."""
-    assert outputs_match(caso["actual"], caso["esperado"]) is caso["coincide"], caso["porque"]
+    ignorar = bool(caso.get("ignorar_tildes", False))
+    assert (
+        outputs_match(caso["actual"], caso["esperado"], ignorar_tildes=ignorar) is caso["coincide"]
+    ), caso["porque"]
 
 
 class TestFormaNormalizada:

@@ -40,12 +40,14 @@ interface CasoParidad {
   esperado: string
   coincide: boolean
   porque: string
+  /** Opcion del caso (change ignorar-tildes-en-tests). Ausente = false. */
+  ignorar_tildes?: boolean
 }
 
 const casos = tabla.casos as CasoParidad[]
 
 /** Un `stdin_stdout` cuyo `expected` es el esperado de la tabla. */
-function casoDocente(esperado: string): TestCaseLike {
+function casoDocente(esperado: string, ignorarTildes = false): TestCaseLike {
   return {
     id: "tc-1",
     name: "caso",
@@ -54,6 +56,7 @@ function casoDocente(esperado: string): TestCaseLike {
     expected: esperado,
     is_public: true,
     weight: 1,
+    ...(ignorarTildes ? { ignorar_tildes: true } : {}),
   }
 }
 
@@ -66,12 +69,19 @@ describe("evaluateCase — tabla compartida con el alumno y el execution-service
     expect(casos.some((c) => !c.coincide)).toBe(true)
   })
 
-  it.each(casos)("$nombre -> $coincide ($porque)", ({ actual, esperado, coincide }) => {
-    // Esta tabla es sobre el corrector generico, no sobre el prompt de
-    // input(): `comparacion` sigue a `stdout` tal cual.
-    const r = evaluateCase(casoDocente(esperado), { stdout: actual, comparacion: actual, error: null })
-    expect(r.status).toBe(coincide ? "pass" : "fail")
-  })
+  it.each(casos)(
+    "$nombre -> $coincide ($porque)",
+    ({ actual, esperado, coincide, ignorar_tildes }) => {
+      // Esta tabla es sobre el corrector generico, no sobre el prompt de
+      // input(): `comparacion` sigue a `stdout` tal cual.
+      const r = evaluateCase(casoDocente(esperado, ignorar_tildes === true), {
+        stdout: actual,
+        comparacion: actual,
+        error: null,
+      })
+      expect(r.status).toBe(coincide ? "pass" : "fail")
+    },
+  )
 })
 
 describe("evaluateCase — los cinco code points que el \\s de JS no cubre", () => {
@@ -89,14 +99,22 @@ describe("evaluateCase — los cinco code points que el \\s de JS no cubre", () 
 
   it.each(soloPython)("%s se recorta al final (isspace() de Python SI lo es)", (_n, ch) => {
     const salida = `Hola${ch}`
-    const r = evaluateCase(casoDocente("Hola"), { stdout: salida, comparacion: salida, error: null })
+    const r = evaluateCase(casoDocente("Hola"), {
+      stdout: salida,
+      comparacion: salida,
+      error: null,
+    })
     expect(r.status).toBe("pass")
   })
 
   it("U+FEFF (BOM) NO se recorta: `\\s` de JS lo recortaba y Python no", () => {
     // El caso estrella. Con la `normalize()` vieja esto daba "pass" y el
     // docente asignaba un ejercicio que reprobaba a la cohorte entera.
-    const r = evaluateCase(casoDocente("\ufeffHola"), { stdout: "Hola", comparacion: "Hola", error: null })
+    const r = evaluateCase(casoDocente("\ufeffHola"), {
+      stdout: "Hola",
+      comparacion: "Hola",
+      error: null,
+    })
     expect(r.status).toBe("fail")
   })
 
@@ -165,13 +183,19 @@ describe("evaluateCase — lo que NO cambia", () => {
 
   it("un `pytest_assert` sin excepcion pasa sin comparar salida", () => {
     const tc: TestCaseLike = { ...casoDocente(null as unknown as string), type: "pytest_assert" }
-    const r = evaluateCase(tc, { stdout: "cualquier cosa", comparacion: "cualquier cosa", error: null })
+    const r = evaluateCase(tc, {
+      stdout: "cualquier cosa",
+      comparacion: "cualquier cosa",
+      error: null,
+    })
     expect(r.status).toBe("pass")
   })
 
   it("`expected` nulo equivale a esperar que no imprima nada", () => {
     const tc: TestCaseLike = { ...casoDocente(""), expected: null }
     expect(evaluateCase(tc, { stdout: "", comparacion: "", error: null }).status).toBe("pass")
-    expect(evaluateCase(tc, { stdout: "Hola", comparacion: "Hola", error: null }).status).toBe("fail")
+    expect(evaluateCase(tc, { stdout: "Hola", comparacion: "Hola", error: null }).status).toBe(
+      "fail",
+    )
   })
 })

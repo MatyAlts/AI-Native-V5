@@ -354,4 +354,7 @@ const HASH_WATCHDOG = "cac7ab538b1e7d5dfa304a8ea12b55cc39643ce68d08973a7cca42999
 const HASH_INPUT = "ed19e6edc5298d5538d54e8f9c40a50207137bf869c85a2c3c273d5de9aca5e0"
 // HU-081 (02/12): el runner explica los assert sin mensaje ("se esperaba X y dio Y").
 // Watchdog e input no cambiaron. Valor anterior: cba5ca9c9bd51780b597b36aed25197a1d57f17796a9f1e871e22491834d2c4a.
-const HASH_RUNNER = "c2418bfe8e44b0590e77f3d99346b5d545d368829761fabf0447e6f38f7a1a2d"
+// ignorar-tildes-en-tests (09/12): el runner devuelve `ignorar_tildes` del caso
+// en cada resultado; no compara ni cambia la ejecucion. Watchdog e input no
+// cambiaron. Valor anterior: c2418bfe8e44b0590e77f3d99346b5d545d368829761fabf0447e6f38f7a1a2d.
+const HASH_RUNNER = "b623ecf725ce75c7209703fc4428f9131f6bb7b9a5df33b218d3c350faad6918"

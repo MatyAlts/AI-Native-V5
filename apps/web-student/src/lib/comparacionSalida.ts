@@ -20,4 +20,9 @@
  * que dos copias del codigo.
  */
 
-export { normalizarSalida, salidaCoincide } from "@platform/contracts/comparacion-salida"
+export {
+  normalizarSalida,
+  quitarTildes,
+  salidaCoincide,
+  type OpcionesComparacion,
+} from "@platform/contracts/comparacion-salida"
