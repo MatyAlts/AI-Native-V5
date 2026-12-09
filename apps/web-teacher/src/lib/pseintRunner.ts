@@ -52,7 +52,9 @@ export async function runTestCasesPseint(
     }
     resultados.push({
       ...base,
-      status: salidaCoincide(r.salida, tc.expected) ? "pass" : "fail",
+      status: salidaCoincide(r.salida, tc.expected, { ignorarTildes: tc.ignorar_tildes === true })
+        ? "pass"
+        : "fail",
       got: r.salida,
       comparacion: r.salida,
       error: null,

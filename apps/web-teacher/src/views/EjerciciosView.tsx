@@ -38,6 +38,7 @@ import {
   XCircle,
 } from "lucide-react"
 import { useCallback, useEffect, useId, useMemo, useState } from "react"
+import { IgnorarTildesCheckbox } from "../components/IgnorarTildesCheckbox"
 import { ImportarEjerciciosJson } from "../components/ImportarEjerciciosJson"
 import {
   type CriterioRubrica,
@@ -975,6 +976,10 @@ export function EjercicioFormModal({
         </FormSection>
 
         <FormSection title="Tests y prerequisitos (JSON)">
+          <IgnorarTildesCheckbox
+            testCases={draft.test_cases ?? []}
+            onChange={(v) => set("test_cases", v)}
+          />
           <JsonField
             label="test_cases (array)"
             value={draft.test_cases ?? []}

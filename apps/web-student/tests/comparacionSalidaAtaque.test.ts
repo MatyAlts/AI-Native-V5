@@ -43,6 +43,7 @@ interface CasoParidad {
   esperado: string
   coincide: boolean
   porque: string
+  ignorar_tildes?: boolean
 }
 const casos = tabla.casos as CasoParidad[]
 
@@ -207,7 +208,7 @@ describe("el camino REAL del veredicto del alumno pasa por el corrector canonico
   // o sea la que decide el verde del alumno y de la que sale el conteo que
   // viaja al CTR. Testear `salidaCoincide` suelta no demuestra que ESTE camino
   // la use.
-  const caso = (actual: string, expected: string): TestCaseResult => ({
+  const caso = (actual: string, expected: string, ignorarTildes = false): TestCaseResult => ({
     id: "tc-1",
     name: "caso",
     type: "stdin_stdout",
@@ -219,14 +220,15 @@ describe("el camino REAL del veredicto del alumno pasa por el corrector canonico
     comparacion: actual,
     stdin: "",
     error: null,
+    ...(ignorarTildes ? { ignorar_tildes: true } : {}),
   })
 
   it("la tabla compartida se leyo", () => {
     expect(casos.length).toBeGreaterThan(20)
   })
 
-  it.each(casos)("$nombre -> $coincide", ({ actual, esperado, coincide }) => {
-    const [r] = resolverVeredictosPython([caso(actual, esperado)])
+  it.each(casos)("$nombre -> $coincide", ({ actual, esperado, coincide, ignorar_tildes }) => {
+    const [r] = resolverVeredictosPython([caso(actual, esperado, ignorar_tildes === true)])
     expect(r?.passed).toBe(coincide)
   })
 })

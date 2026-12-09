@@ -42,6 +42,10 @@ class TestCase:
     expected: str | None
     is_public: bool
     weight: float
+    # Comparar la salida sin tildes y con la ñ como n (ignorar-tildes-en-tests).
+    # Con default: hay quien arma `TestCase` a mano (tests, `executor`) y un caso
+    # sin la opcion es el criterio de siempre.
+    ignorar_tildes: bool = False
 
 
 @dataclass(frozen=True)
@@ -122,6 +126,9 @@ class AcademicClient:
                     # filtra la solucion.
                     is_public=bool(tc.get("is_public", False)),
                     weight=float(tc.get("weight") or 1.0),
+                    # `is True` y no `bool(...)`: un "false" string del JSONB no
+                    # tiene que prender la opcion. Ausente = criterio de siempre.
+                    ignorar_tildes=tc.get("ignorar_tildes") is True,
                 )
                 for i, tc in enumerate(body.get("test_cases") or [])
             ],

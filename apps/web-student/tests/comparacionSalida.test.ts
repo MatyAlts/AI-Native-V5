@@ -38,6 +38,8 @@ interface CasoParidad {
   esperado: string
   coincide: boolean
   porque: string
+  /** Opcion del caso (change ignorar-tildes-en-tests). Ausente = false. */
+  ignorar_tildes?: boolean
 }
 
 const casos = tabla.casos as CasoParidad[]
@@ -51,9 +53,14 @@ describe("salidaCoincide — tabla compartida con el execution-service", () => {
     expect(casos.some((c) => !c.coincide)).toBe(true)
   })
 
-  it.each(casos)("$nombre -> $coincide ($porque)", ({ actual, esperado, coincide }) => {
-    expect(salidaCoincide(actual, esperado)).toBe(coincide)
-  })
+  it.each(casos)(
+    "$nombre -> $coincide ($porque)",
+    ({ actual, esperado, coincide, ignorar_tildes }) => {
+      expect(salidaCoincide(actual, esperado, { ignorarTildes: ignorar_tildes === true })).toBe(
+        coincide,
+      )
+    },
+  )
 })
 
 describe("normalizarSalida — forma concreta", () => {

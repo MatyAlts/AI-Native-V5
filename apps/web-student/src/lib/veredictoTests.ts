@@ -43,6 +43,9 @@ export interface TestCaseResult {
   comparacion: string
   stdin: string
   error: string | null
+  /** Opcion del caso (change ignorar-tildes-en-tests): comparar sin tildes y
+   * con la ñ como n. Ausente = false, el criterio de siempre. */
+  ignorar_tildes?: boolean
 }
 
 /**
@@ -61,7 +64,12 @@ export interface TestCaseResult {
 export function resolverVeredictosPython(resultados: readonly TestCaseResult[]): TestCaseResult[] {
   return resultados.map((r) =>
     r.type === "stdin_stdout" && r.error === null
-      ? { ...r, passed: salidaCoincide(r.comparacion, r.expected) }
+      ? {
+          ...r,
+          passed: salidaCoincide(r.comparacion, r.expected, {
+            ignorarTildes: r.ignorar_tildes === true,
+          }),
+        }
       : r,
   )
 }

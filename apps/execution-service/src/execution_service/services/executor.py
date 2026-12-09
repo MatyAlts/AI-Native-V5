@@ -133,7 +133,7 @@ async def run_cases(
                 # que un reintento alcanza.
                 reintento_disponible = False
                 crudo = await correr(source_code, stdin)
-            result = to_sandbox_result(crudo, tc.expected)
+            result = to_sandbox_result(crudo, tc.expected, ignorar_tildes=tc.ignorar_tildes)
             cases.append(
                 map_case(
                     case_id=tc.id,

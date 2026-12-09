@@ -2366,6 +2366,8 @@ export interface TestCaseEjercicio {
   expected: string | null
   is_public: boolean
   weight: number
+  /** Comparar la salida sin tildes y con la ñ como n (ignorar-tildes-en-tests). Ausente = false. */
+  ignorar_tildes?: boolean
 }
 
 export interface Ejercicio {

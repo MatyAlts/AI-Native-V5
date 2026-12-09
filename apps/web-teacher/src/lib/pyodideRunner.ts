@@ -70,6 +70,8 @@ export interface TestCaseLike {
   expected: string | null
   is_public: boolean
   weight: number
+  /** Comparar la salida sin tildes y con la ñ como n (ignorar-tildes-en-tests). Ausente = false. */
+  ignorar_tildes?: boolean
 }
 
 /**
@@ -294,7 +296,9 @@ export function evaluateCase(
   // expected, con el MISMO corrector que usan el alumno y el servidor (ver el
   // comentario del import). `got` sigue siendo `parsed.stdout` (pantalla
   // completa, con el prompt) — es lo que el docente ve en "Obtenido".
-  const pass = salidaCoincide(parsed.comparacion, tc.expected)
+  const pass = salidaCoincide(parsed.comparacion, tc.expected, {
+    ignorarTildes: tc.ignorar_tildes === true,
+  })
   return {
     ...base,
     status: pass ? "pass" : "fail",

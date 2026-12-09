@@ -11,7 +11,7 @@
  * vacía que la comparación perdona. Recorre por código Unicode, no por unidad
  * UTF-16, para que un emoji o un carácter fuera del plano básico cuente uno.
  */
-import { normalizarSalida } from "./comparacionSalida"
+import { normalizarSalida, quitarTildes } from "./comparacionSalida"
 
 export interface Diferencia {
   /** Línea de la diferencia (desde 1) cuando lo esperado tiene más de una. */
@@ -202,6 +202,57 @@ function parecidos(a: string, b: string): boolean {
 function mostrarParecido(c: string): string {
   const nombre = NOMBRE_PARECIDO[c]
   return `${nombre ?? `«${c}»`} (${codigoUnicode(c)})`
+}
+
+/**
+ * `true` si las dos salidas son distintas y la UNICA diferencia son las tildes
+ * (incluida la ñ como n). Change `ignorar-tildes-en-tests`.
+ *
+ * Es solo para el aviso al alumno: no decide el veredicto ni toca los conteos
+ * que viajan al CTR. Usa la misma normalizacion y el mismo `quitarTildes` que el
+ * corrector, asi que dice "solo tildes" exactamente cuando prender la opcion
+ * del caso lo haria pasar.
+ */
+export function difiereSoloEnTildes(esperado: string, obtenido: string): boolean {
+  const a = normalizarSalida(esperado)
+  const b = normalizarSalida(obtenido)
+  return a !== b && quitarTildes(a) === quitarTildes(b)
+}
+
+/** Lo minimo de un resultado de caso que decide el aviso. */
+export interface CasoParaAviso {
+  type: string
+  passed: boolean
+  expected: string | null
+  comparacion: string
+  error: string | null
+  ignorar_tildes?: boolean
+}
+
+/**
+ * `true` si la tarjeta del caso tiene que decir "tu salida coincide salvo por
+ * las tildes". Solo un `stdin_stdout` fallado, sin error (si el programa murio
+ * la salida esta truncada y la frase seria falsa), con salida, y con la opcion
+ * APAGADA: prendida, un caso que difiere solo en tildes habria pasado.
+ */
+export function muestraAvisoSoloTildes(r: CasoParaAviso): boolean {
+  return (
+    r.type === "stdin_stdout" &&
+    !r.passed &&
+    r.error === null &&
+    r.comparacion !== "" &&
+    r.ignorar_tildes !== true &&
+    difiereSoloEnTildes(r.expected ?? "", r.comparacion)
+  )
+}
+
+/**
+ * `explicarDiferencia` para un caso con `ignorar_tildes`: busca la diferencia
+ * con las dos salidas sin tildes, para no señalar una tilde que el corrector
+ * perdona. Las citas salen sin tildes, que es justamente lo que se compara.
+ */
+export function explicarDiferenciaSinTildes(esperado: string, obtenido: string): string | null {
+  return explicarDiferencia(quitarTildes(esperado), quitarTildes(obtenido))
 }
 
 /** Explica la primera diferencia en palabras simples, o null si no la hay. */
