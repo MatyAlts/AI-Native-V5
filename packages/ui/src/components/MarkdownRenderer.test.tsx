@@ -53,4 +53,19 @@ describe("MarkdownRenderer", () => {
     // react-markdown escapea <script> por default — no debe existir el elemento
     expect(document.querySelector("script")).toBeNull()
   })
+
+  it("un re-render del padre no vuelve a montar el diagrama (el scroll queda donde estaba)", () => {
+    const md = ["```diagrama", "Algoritmo demo", '  Escribir "hola"', "FinAlgoritmo", "```"].join(
+      "\n",
+    )
+    const { container, rerender } = render(<MarkdownRenderer content={md} />)
+    const caja = container.querySelector("svg[role='img']")?.parentElement as HTMLElement
+    expect(caja).toBeTruthy()
+    caja.scrollLeft = 120
+    rerender(<MarkdownRenderer content={md} />)
+    const despues = container.querySelector("svg[role='img']")?.parentElement
+    // Mismo nodo: si React lo desmonta, el navegador lo recrea con scrollLeft = 0.
+    expect(despues).toBe(caja)
+    expect((despues as HTMLElement).scrollLeft).toBe(120)
+  })
 })
