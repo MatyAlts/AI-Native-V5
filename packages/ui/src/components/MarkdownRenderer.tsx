@@ -12,7 +12,7 @@
  * Un bloque ```diagrama (HU-031) se dibuja como diagrama de flujo de PSeInt
  * en vez de mostrarse como código: el pseudocódigo del bloque no se ve.
  */
-import ReactMarkdown, { type ExtraProps } from "react-markdown"
+import ReactMarkdown, { type Components, type ExtraProps } from "react-markdown"
 import remarkGfm from "remark-gfm"
 import { DiagramaFlujo } from "./DiagramaFlujo"
 
@@ -66,38 +66,43 @@ const proseClasses = [
   "[&_hr]:border-border-soft",
 ].join(" ")
 
+/**
+ * Fuera del componente, a propósito: si el mapa se arma en cada render,
+ * `pre` es una función nueva cada vez y React la toma como otro componente:
+ * desmonta y vuelve a montar el diagrama, y el scroll horizontal que el
+ * usuario movió vuelve a la izquierda con cualquier re-render del padre.
+ */
+const COMPONENTES: Components = {
+  // HU-031: react-markdown pasa un bloque por `code` DENTRO de `pre`.
+  // Se intercepta en `pre` para no dejar un `<pre>` vacío alrededor
+  // del diagrama.
+  pre: ({ node, children, ...props }) => {
+    const fuente = fuenteDeDiagrama(node)
+    if (fuente !== null) return <DiagramaFlujo fuente={fuente} className="my-3" />
+    return <pre {...props}>{children}</pre>
+  },
+  // Override code para distinguir bloque vs inline.
+  code: ({ className, children, ...props }) => {
+    const match = /language-(\w+)/.exec(className ?? "")
+    return match ? (
+      <pre className="bg-sidebar-bg text-sidebar-text p-3 rounded-md text-xs overflow-x-auto font-mono">
+        <code {...props}>{children}</code>
+      </pre>
+    ) : (
+      <code
+        className="bg-surface-alt text-ink px-1.5 py-0.5 rounded text-[0.8em] font-mono border border-border-soft"
+        {...props}
+      >
+        {children}
+      </code>
+    )
+  },
+}
+
 export function MarkdownRenderer({ content, className }: Props) {
   return (
     <div className={`${proseClasses} ${className ?? ""}`}>
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm]}
-        components={{
-          // HU-031: react-markdown pasa un bloque por `code` DENTRO de `pre`.
-          // Se intercepta en `pre` para no dejar un `<pre>` vacío alrededor
-          // del diagrama.
-          pre: ({ node, children, ...props }) => {
-            const fuente = fuenteDeDiagrama(node)
-            if (fuente !== null) return <DiagramaFlujo fuente={fuente} className="my-3" />
-            return <pre {...props}>{children}</pre>
-          },
-          // Override code para distinguir bloque vs inline.
-          code: ({ className, children, ...props }) => {
-            const match = /language-(\w+)/.exec(className ?? "")
-            return match ? (
-              <pre className="bg-sidebar-bg text-sidebar-text p-3 rounded-md text-xs overflow-x-auto font-mono">
-                <code {...props}>{children}</code>
-              </pre>
-            ) : (
-              <code
-                className="bg-surface-alt text-ink px-1.5 py-0.5 rounded text-[0.8em] font-mono border border-border-soft"
-                {...props}
-              >
-                {children}
-              </code>
-            )
-          },
-        }}
-      >
+      <ReactMarkdown remarkPlugins={[remarkGfm]} components={COMPONENTES}>
         {content}
       </ReactMarkdown>
     </div>
