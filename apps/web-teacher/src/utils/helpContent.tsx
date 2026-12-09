@@ -186,6 +186,13 @@ export const helpContent: HelpContentMap = {
           clasificado en orden cronologico. Rojo = delegacion pasiva, ambar = superficial, verde =
           reflexiva.
         </li>
+        <li>
+          <strong>Detalle por alumno:</strong> cuenta solo los ejercicios que el alumno ya cerro;
+          los que tiene abiertos todavia no aparecen. "Uso el tutor en X de M" son los ejercicios
+          cerrados en los que le pregunto al tutor (delegacion pasiva, superficial o reflexiva); los
+          autonomos y los sin clasificar no cuentan. Al lado dice si entrego un TP que falta
+          corregir y cuantos TP tiene corregidos.
+        </li>
       </ul>
       <div className="bg-sidebar-bg-edge p-4 rounded-lg mt-4">
         <p className="text-warning font-medium">Nota:</p>
@@ -386,6 +393,11 @@ export const helpContent: HelpContentMap = {
         longitudinal). Ver ADR-018.
       </p>
       <ul className="list-disc list-inside space-y-2 ml-4">
+        <li>
+          <strong>Elegi un alumno:</strong> la lista dice cuantos ejercicios cerro cada alumno y en
+          cuantos uso el tutor. No muestra el veredicto del ultimo ejercicio: ese es de un
+          ejercicio, no del alumno.
+        </li>
         <li>
           <strong>Comision:</strong> selecciona la cohorte donde queres analizar al estudiante. La
           query esta limitada por comision para acotar el scope.

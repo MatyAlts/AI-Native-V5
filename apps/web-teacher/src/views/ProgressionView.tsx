@@ -26,6 +26,7 @@ import {
   studentShortLabel,
 } from "../utils/docenteLabels"
 import { helpContent } from "../utils/helpContent"
+import { textoEjerciciosCerrados, textoUsoDelTutor, usoDelTutor } from "../utils/usoDelTutor"
 
 // Los CINCO valores de `appropriation`. Tienen que estar los cinco: lo que
 // falte cae al `?? var(--color-level-meta)` de abajo y sale de un color que
@@ -501,10 +502,12 @@ function TrajectoriesSection({
           </span>
         </div>
       )}
-      {isDocente && Object.keys(entregaStats).length > 0 && (
-        <div className="px-6 py-2 border-b border-border bg-canvas text-xs text-muted flex items-center gap-4">
-          <span className="font-mono">Pendientes = entregas esperando correccion</span>
-        </div>
+      {isDocente && (
+        /* HU-113: el panel cuenta solo lo cerrado; lo dice en vez de llamarlo
+           «trabajos». */
+        <p className="px-6 py-2 border-b border-border bg-canvas text-xs text-muted">
+          Cuenta los ejercicios que el alumno ya cerró; los que tiene abiertos todavía no aparecen.
+        </p>
       )}
       <ul className="divide-y divide-[#EAEAEA]">
         {sorted.map((t) => {
@@ -595,34 +598,44 @@ function TrajectoryRow({
               : trajectory.student_pseudonym.slice(0, 12)}
           </div>
           {!isDocente && <div className="text-xs text-muted">{trajectory.n_episodes} ep.</div>}
-          {isDocente && (
-            <div className="text-xs text-muted">
-              {trajectory.n_episodes} trabajo{trajectory.n_episodes !== 1 ? "s" : ""}
-            </div>
-          )}
+          {isDocente &&
+            (trajectory.points.length === 0 ? (
+              <div className="text-xs text-muted">Sin ejercicios cerrados todavía</div>
+            ) : (
+              <>
+                <div className="text-xs text-muted">
+                  {textoEjerciciosCerrados(trajectory.n_episodes)}
+                </div>
+                <div className="text-xs text-muted">
+                  {textoUsoDelTutor(usoDelTutor(trajectory.points))}
+                </div>
+              </>
+            ))}
         </div>
         <div className="flex-1 flex items-center gap-1">
           <TrajectoryDots points={trajectory.points} isDocente={isDocente} />
         </div>
         {/* Entrega stats — solo si hay datos y el usuario es docente */}
         {isDocente && entregaStat && (
-          <div className="shrink-0 flex items-center gap-2 text-xs font-mono">
+          <div className="shrink-0 flex flex-col items-end gap-1 text-xs">
             {entregaStat.pendientes > 0 && (
               <span
                 data-testid="entrega-pendiente-badge"
                 className="px-1.5 py-0.5 rounded bg-accent-brand-soft text-accent-brand-deep"
-                title="Entregas pendientes de correccion"
               >
-                {entregaStat.pendientes}p
+                {entregaStat.pendientes === 1
+                  ? "Entregó el TP · falta corregir"
+                  : `Entregó ${entregaStat.pendientes} TP · falta corregir`}
               </span>
             )}
             {entregaStat.corregidas > 0 && (
               <span
                 data-testid="entrega-corregida-badge"
                 className="px-1.5 py-0.5 rounded bg-green-50 text-green-700"
-                title="Entregas corregidas"
               >
-                {entregaStat.corregidas}c
+                {entregaStat.corregidas === 1
+                  ? "TP corregido"
+                  : `${entregaStat.corregidas} TP corregidos`}
               </span>
             )}
           </div>

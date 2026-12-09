@@ -27,7 +27,6 @@ import {
   type StudentEpisodesPayload,
   type StudentTrajectory,
   getCohortProgression,
-  getReviewQueue,
   getStudentAlerts,
   getStudentCIIEvolution,
   getStudentEpisodes,
@@ -36,6 +35,7 @@ import {
 import { APPROPRIATION_REIFICATION_DISCLAIMER, studentShortLabel } from "../utils/docenteLabels"
 import { helpContent } from "../utils/helpContent"
 import { estadoEpisodio } from "../utils/lineaDeTiempo"
+import { resumenEjerciciosYTutor } from "../utils/usoDelTutor"
 import { COLOR_CASO, type Veredicto, veredictoDe } from "../utils/veredicto"
 
 interface Props {
@@ -338,7 +338,7 @@ export function StudentLongitudinalView({ getToken, initialComisionId, initialSt
 
 /**
  * HU-075: la lista de alumnos de la comisión para elegir, con un resumen
- * corto. Sale de `GET /cohort/{id}/progression` (lo que ya usa «Cómo avanza la
+ * corto (HU-113: cuántos ejercicios cerró y en cuántos usó el tutor). Sale de `GET /cohort/{id}/progression` (lo que ya usa «Cómo avanza la
  * clase») más los nombres de `/students/profiles`; un alumno con perfil y sin
  * ejercicios también aparece.
  */
@@ -352,9 +352,6 @@ function ElegirAlumno({
   nombres: Map<string, string>
 }) {
   const [trayectorias, setTrayectorias] = useState<StudentTrajectory[] | null>(null)
-  // Episodios en la cola de revisión: el juez no decidió y nadie los revisó
-  // («sin veredicto»). `TrajectoryPoint` no trae ese dato; la cola sí.
-  const [enRevision, setEnRevision] = useState<Set<string>>(new Set())
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {
     let vigente = true
@@ -366,13 +363,6 @@ function ElegirAlumno({
       })
       .catch((e) => {
         if (vigente) setError(String(e))
-      })
-    getReviewQueue(comisionId, getToken)
-      .then((q) => {
-        if (vigente) setEnRevision(new Set((q.items ?? []).map((i) => i.episode_id)))
-      })
-      .catch(() => {
-        /* sin cola, el último veredicto se muestra como viene */
       })
     return () => {
       vigente = false
@@ -417,22 +407,13 @@ function ElegirAlumno({
     >
       <header className="border-b border-border px-5 py-3">
         <h2 className="text-sm font-semibold text-ink">Elegí un alumno</h2>
-        <p className="text-xs text-muted">Su último veredicto y cuántos ejercicios hizo.</p>
+        <p className="text-xs text-muted">Cuántos ejercicios cerró y en cuántos usó el tutor.</p>
       </header>
       <ul aria-label="Alumnos de la comisión" className="divide-y divide-border-soft">
         {alumnos.map(({ pseudo, nombre, t }) => {
-          // El último es el del episodio más nuevo por fecha, no el último
-          // de la lista (con la misma fecha, gana el que viene después).
-          const ultimo = (t?.points ?? []).reduce<StudentTrajectory["points"][number] | undefined>(
-            (mas, p) => (!mas || p.classified_at >= mas.classified_at ? p : mas),
-            undefined,
-          )
-          const v = ultimo
-            ? veredictoDe({ ...ultimo, sin_veredicto: enRevision.has(ultimo.episode_id) })
-            : t?.last_classification
-              ? veredictoDe({ appropriation: t.last_classification })
-              : null
-          const n = t?.n_episodes ?? 0
+          // HU-113: no el veredicto del último ejercicio (que se leía como si
+          // fuera del alumno), sino todos sus ejercicios cerrados.
+          const resumen = resumenEjerciciosYTutor(t?.points ?? [])
           return (
             <li key={pseudo}>
               <Link
@@ -442,13 +423,8 @@ function ElegirAlumno({
               >
                 <span className="flex-1 min-w-0">
                   <span className="block truncate text-sm font-medium text-ink">{nombre}</span>
-                  <span className="text-[11px] text-muted">
-                    {n === 0
-                      ? "Sin ejercicios todavía"
-                      : `${n} ${n === 1 ? "ejercicio" : "ejercicios"}`}
-                  </span>
+                  <span className="text-[11px] text-muted">{resumen}</span>
                 </span>
-                {v && v.caso !== "pendiente" && <ChipVeredicto v={v} />}
                 <ChevronRight
                   aria-hidden="true"
                   className="h-4 w-4 shrink-0 text-border-strong group-hover:text-ink"
