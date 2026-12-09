@@ -6,15 +6,16 @@
  *      Con desánimo no dice «Estable» (mismo espíritu que N02).
  *   2) «Cómo le fue en cada unidad» es una barra apilada por unidad con la
  *      escala; sin unidad dice «Sin unidad asignada» y la barra igual.
- *   3) En la lista de alumnos, el último veredicto es el del episodio más
- *      nuevo, y si ese episodio está en la cola de revisión (el juez no
- *      decidió) dice «Sin poder evaluar».
+ *   3) (Reemplazado por HU-113, 08/12/2026.) La lista de alumnos mostraba el
+ *      veredicto del último ejercicio; se leía como si fuera del alumno. Ahora
+ *      resume todos sus ejercicios cerrados y ya no consulta la cola de
+ *      revisión, que solo servía para ese veredicto.
  */
 import { cleanup, screen, within } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { StudentLongitudinalView } from "../src/views/StudentLongitudinalView"
 import { renderWithRouter, setupFetchMock } from "./_mocks"
-import { esperarSoloEndpointsExistentes } from "./hu075/_hu075"
+import { esperarSoloEndpointsExistentes, urlsPedidas } from "./hu075/_hu075"
 
 const COM = "6db61a0f-9b5a-43d6-badf-2502c3dee866"
 const TOMAS = "25ab3cb6-f342-597d-9e22-90a9c65d18ac"
@@ -134,8 +135,8 @@ describe("HU-075 · cómo le fue en cada unidad", () => {
   })
 })
 
-describe("HU-075 · último veredicto en la lista de alumnos", () => {
-  it("el episodio más nuevo en la cola de revisión se muestra como «Sin poder evaluar»", async () => {
+describe("HU-075 y HU-113 · la lista de alumnos no muestra el último veredicto", () => {
+  it("con el episodio más nuevo en la cola de revisión, resume sin veredicto y sin pedir la cola", async () => {
     setupFetchMock({
       "/progression": () => ({
         comision_id: COM,
@@ -149,7 +150,7 @@ describe("HU-075 · último veredicto en la lista de alumnos", () => {
         trajectories: [
           {
             student_pseudonym: TOMAS,
-            n_episodes: 4,
+            n_episodes: 2,
             first_classification: "apropiacion_superficial",
             last_classification: "apropiacion_superficial",
             max_appropriation_reached: "apropiacion_superficial",
@@ -183,8 +184,9 @@ describe("HU-075 · último veredicto en la lista de alumnos", () => {
     renderWithRouter(<StudentLongitudinalView getToken={async () => "t"} initialComisionId={COM} />)
     const lista = await screen.findByRole("list", { name: /alumnos de la comisión/i })
     const tomas = await within(lista).findByRole("link", { name: /Tomás Herrera/ })
-    await vi.waitFor(() => expect(tomas).toHaveTextContent(/Sin poder evaluar/))
-    expect(tomas).not.toHaveTextContent(/Superficial/)
+    expect(tomas).toHaveTextContent(/2 ejercicios cerrados · usó el tutor en 2 de 2/)
+    expect(tomas).not.toHaveTextContent(/Sin poder evaluar|Superficial/)
+    expect(urlsPedidas().filter((u) => u.includes("/review-queue"))).toEqual([])
     esperarSoloEndpointsExistentes()
   })
 })
