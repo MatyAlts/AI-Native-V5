@@ -6,7 +6,9 @@
  * R02c Mi progreso pide las alertas a `/student/me/alerts` (ver la aceptacion
  *      revisada de analytics), no a `/student/{pseudonimo}/alerts`.
  * R03  Una pasiva que vino SOLO de la regla de sobreuso no se le muestra al
- *      alumno en la lista de TPs como "el tutor hizo gran parte".
+ *      alumno en la lista de TPs como "el tutor hizo gran parte". Desde HU-112
+ *      C03 (08/12/2026) la delegacion se nombra "le pediste la solucion al
+ *      tutor", y R03 sigue vigilando que la de sobreuso no se confunda con ella.
  * R04  En Mi progreso un episodio autonomo dice que trabajo sin tutor, no
  *      "Sin datos suficientes".
  * R05  La lista de ejercicios usa `porcentajesDePeso` (nada vigilaba que la
@@ -65,7 +67,10 @@ describe("HU-018 · ronda de arreglos", () => {
     const label = appropriationLabel("delegacion_pasiva", true)
     expect(label).toMatch(/muchas consultas/i)
     expect(label).not.toMatch(/tutor hizo/i)
-    expect(appropriationLabel("delegacion_pasiva", false)).toMatch(/tutor hizo/i)
+    expect(appropriationLabel("delegacion_pasiva", false)).toMatch(
+      /le pediste la solución al tutor/i,
+    )
+    expect(label).not.toMatch(/le pediste la solución/i)
   })
 
   it("R04: un episodio autonomo dice que trabajo sin tutor", () => {

@@ -740,8 +740,11 @@ export function appropriationLabel(
       return "pensaste con el tutor"
     case "apropiacion_superficial":
       return "resolviste, con poca reflexión"
+    // HU-112 C03: el tutor no hace el ejercicio (se niega a dar código); lo
+    // que pasó es que el alumno le pidió la solución. Mismo texto que
+    // `MODOS[0]` de Mi progreso.
     case "delegacion_pasiva":
-      return "el tutor hizo gran parte"
+      return "le pediste la solución al tutor"
     case "autonomo":
       return "trabajaste sin tutor"
     // B2b (v4.1.0, 2026-09-27): el arbol corrio y no pudo decidir un eje.
