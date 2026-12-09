@@ -153,8 +153,11 @@ export function EpisodioLectura({
         )}
       </div>
 
+      {/* `min-w-0` + `grid-cols-1` (minmax(0, 1fr)): sin eso, un diagrama o un
+          código ancho estira la columna izquierda y se pinta encima de la
+          conversación. Lo ancho se scrollea dentro de su propia caja. */}
       <div className="grid md:grid-cols-2">
-        <div className="grid content-start gap-3.5 p-4">
+        <div className="grid min-w-0 grid-cols-1 content-start gap-3.5 p-4">
           <section>
             <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted">
               Consigna
@@ -186,7 +189,7 @@ export function EpisodioLectura({
           </section>
         </div>
         <div
-          className="grid content-start gap-3.5 border-t border-border p-4 md:border-l md:border-t-0"
+          className="grid min-w-0 grid-cols-1 content-start gap-3.5 border-t border-border p-4 md:border-l md:border-t-0"
           data-testid="lectura-conversacion"
         >
           <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">
