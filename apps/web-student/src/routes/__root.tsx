@@ -248,7 +248,7 @@ function LayoutShell({
             style={{ backgroundColor: "var(--color-accent-brand)" }}
           />
           <h1 className="text-sm font-semibold tracking-tight text-ink">
-            Plataforma N4 <span className="text-muted-soft mx-1">·</span> UTN
+            Active Socrático <span className="text-muted-soft mx-1">·</span> UTN
           </h1>
         </div>
         <div className="flex items-center gap-3">{headerActions}</div>
@@ -341,7 +341,9 @@ function ClerkRootLayout() {
             <OlvidarModoVista />
           </SignedOut>
           <div className="text-center space-y-4">
-            <h2 className="text-2xl font-bold text-ink">Bienvenido a Plataforma N4</h2>
+            <h2 className="text-2xl font-bold text-ink">
+              Te damos la bienvenida a Active Socrático
+            </h2>
             <p className="text-muted-soft">
               Iniciá sesión para acceder a tus materias y trabajos prácticos.
             </p>

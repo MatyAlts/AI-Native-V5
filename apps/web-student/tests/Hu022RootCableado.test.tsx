@@ -137,7 +137,7 @@ describe("HU-022 · el layout del alumno con Clerk", () => {
     window.localStorage.setItem("modo-vista", "alumno")
     fetchs([], [])
     await montar()
-    await screen.findByText("Bienvenido a Plataforma N4")
+    await screen.findByText("Te damos la bienvenida a Active Socrático")
     await waitFor(() => expect(window.localStorage.getItem("modo-vista")).toBeNull())
   })
 
@@ -156,7 +156,7 @@ describe("P7 · al recargar, mientras Clerk confirma la sesión", () => {
     fetchs([], [])
     await montar()
     expect(await screen.findByTestId("clerk-cargando")).toBeTruthy()
-    expect(screen.queryByText("Bienvenido a Plataforma N4")).toBeNull()
+    expect(screen.queryByText("Te damos la bienvenida a Active Socrático")).toBeNull()
     expect(screen.queryByText("Iniciar sesion")).toBeNull()
   })
 })

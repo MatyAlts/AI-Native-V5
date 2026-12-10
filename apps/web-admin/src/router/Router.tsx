@@ -125,8 +125,8 @@ export function Router(): ReactNode {
     <div className="min-h-screen flex bg-surface-alt">
       <Sidebar
         navGroups={NAV_GROUPS}
-        headerLabel="AI-Native N4"
-        collapsedHeaderLabel="N4"
+        headerLabel="Active Socrático"
+        collapsedHeaderLabel="AS"
         storageKey="web-admin-sidebar-collapsed"
         activeItemId={current}
         onNavigate={(id) => navigate(id as Route)}
