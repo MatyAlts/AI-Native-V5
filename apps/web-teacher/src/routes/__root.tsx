@@ -2,7 +2,7 @@
  * Root layout del web-teacher (ADR-022, shape docente 2026-05-04).
  *
  * Layout vertical del chrome:
- *   header global (Plataforma N4 · UTN) + ComisionSelectorRouted + email
+ *   header global (Active Socrático · UTN) + ComisionSelectorRouted + email
  *   [sidebar | main scrollable]
  *   AuditFooter compartido (mismo patron que web-student)
  *
@@ -261,7 +261,7 @@ function LayoutRestringido() {
             style={{ backgroundColor: "var(--color-accent-brand)" }}
           />
           <h1 className="text-sm font-semibold tracking-tight text-ink">
-            Plataforma N4 <span className="text-muted mx-1">·</span> Estudio de codificación
+            Active Socrático <span className="text-muted mx-1">·</span> Estudio de codificación
           </h1>
         </div>
         {HAS_CLERK && (
@@ -362,7 +362,7 @@ function LayoutCompleto() {
                 style={{ backgroundColor: "var(--color-accent-brand)" }}
               />
               <h1 className="text-sm font-semibold tracking-tight text-ink">
-                Plataforma N4 <span className="text-muted mx-1">·</span> UTN
+                Active Socrático <span className="text-muted mx-1">·</span> UTN
               </h1>
             </div>
             <div className="flex items-center gap-3 shrink-0">
@@ -386,7 +386,7 @@ function LayoutCompleto() {
             <MenuDocente
               grupos={NAV_GROUPS}
               headerLabel="Panel docente"
-              collapsedHeaderLabel="N4"
+              collapsedHeaderLabel="AS"
               storageKey="web-teacher-sidebar-collapsed"
               activeItemId={itemActivo}
               onNavigate={handleNavigate}
