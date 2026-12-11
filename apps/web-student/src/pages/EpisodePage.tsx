@@ -1316,7 +1316,12 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
         }}
         onCodeExecuted={(result) => {
           marcarActividad()
-          setCode(result.code)
+          // El espejo `code` NO se toca aca: `onCodeChange` ya lo sigue en cada
+          // cambio del buffer, y `result.code` es el codigo con el que la
+          // corrida ARRANCO. Un programa que espera un `Leer` termina despues
+          // de que el alumno siguio editando, y guardar ese codigo viejo hacia
+          // que el proximo re-montaje del editor le borrara la edicion
+          // (PR #237, tests/EjecucionTardiaNoPisaCodigo.test.tsx).
           // P0 (QA 2026-05-29): emitir codigo_ejecutado al CTR. Sin esto el
           // classifier no distingue N3/N4 y todo cae a apropiacion_superficial.
           const payloadEjecucion = {

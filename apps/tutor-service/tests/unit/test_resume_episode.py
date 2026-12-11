@@ -482,6 +482,27 @@ async def test_resume_ejecucion_corta_despues_de_editar_si_pisa(
     assert state.current_code == "a = 2"
 
 
+async def test_resume_una_ejecucion_no_cuenta_como_edicion(
+    tutor: TutorCore, fake_ctr: _FakeCTR
+) -> None:
+    """Dos ejecuciones seguidas no se tapan entre sí al reanudar: solo una
+    `edicion_codigo` marca el editor. La segunda corrida (1,5 s, arranca a
+    los 0,5 s) es posterior a la única edición (0 s), aunque termine después
+    de la primera corrida (1 s). Si la primera contara como edición, la
+    segunda quedaría como vieja y el tutor seguiría con `x`."""
+    segunda = {**_ejecucion("y"), "duration_ms": 1500.0}
+    state = await _reanudar(
+        tutor,
+        fake_ctr,
+        [
+            ("edicion_codigo", {"snapshot": "x", "origin": "student_typed"}),
+            ("codigo_ejecutado", _ejecucion("x")),
+            ("codigo_ejecutado", segunda),
+        ],
+    )
+    assert state.current_code == "y"
+
+
 async def test_resume_sin_codigo_ejecutado_deja_last_execution_none(
     tutor: TutorCore, fake_ctr: _FakeCTR
 ) -> None:
