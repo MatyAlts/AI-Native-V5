@@ -66,6 +66,35 @@ def construir_ultima_ejecucion(payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def editor_mas_nuevo_que_la_ejecucion(
+    fin_ejecucion: float, duration_ms: Any, ultima_edicion_at: float | None
+) -> bool:
+    """¿El alumno editó el código DESPUÉS de que arrancó la ejecución?
+
+    `codigo_ejecutado` llega al terminar la corrida y trae el código con el que
+    ARRANCÓ. Si la corrida quedó esperando un `Leer`/`input()` y mientras tanto
+    el alumno siguió escribiendo, ese código es más viejo que el del editor:
+    no debe pisar `current_code` (caso real: 161 s esperando un `Leer`, el
+    tutor terminó diciendo "tu editor llega hasta la línea 9" con 19 líneas).
+
+    `ultima_edicion_at` es la del último `edicion_codigo`, no la de otra
+    ejecución: dos ejecuciones seguidas no se tapan entre sí.
+
+    `fin_ejecucion` y `ultima_edicion_at` son epoch en segundos del mismo reloj
+    (el del server en la sesión viva; el `ts` de los eventos al reanudar). Sin
+    marca del editor o sin una duración válida no se puede saber, y se conserva
+    el comportamiento anterior (la ejecución pisa).
+    """
+    if ultima_edicion_at is None:
+        return False
+    if isinstance(duration_ms, bool) or not isinstance(duration_ms, int | float):
+        return False
+    if duration_ms < 0:
+        return False
+    inicio_ejecucion = fin_ejecucion - duration_ms / 1000
+    return ultima_edicion_at > inicio_ejecucion
+
+
 def _neutralizar(texto: str) -> str:
     """Impide que la salida cierre el bloque imitando el delimitador."""
     return texto.replace("</salida_", "<\\/salida_")

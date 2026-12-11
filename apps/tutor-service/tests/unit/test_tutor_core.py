@@ -1172,22 +1172,135 @@ async def test_emit_codigo_ejecutado_guarda_last_execution_y_current_code(
     assert len(state.last_execution["stderr"]) < 4000
 
 
-@pytest.mark.asyncio
-async def test_emit_codigo_ejecutado_current_code_pisa_el_snapshot_anterior(
-    tutor: TutorCore,
-) -> None:
-    episode_id, student = await _abrir(tutor)
+class _Reloj:
+    """Reemplaza `time` en tutor_core para fijar cuándo llega cada evento."""
+
+    def __init__(self, t: float = 1_000_000.0) -> None:
+        self.t = t
+
+    def time(self) -> float:
+        return self.t
+
+
+@pytest.fixture
+def reloj(monkeypatch: pytest.MonkeyPatch) -> _Reloj:
+    import tutor_service.services.tutor_core as tc
+
+    r = _Reloj()
+    monkeypatch.setattr(tc, "time", r)
+    return r
+
+
+async def _editar(tutor: TutorCore, episode_id: UUID, student: UUID, snapshot: str) -> None:
     await tutor.record_edicion_codigo(
         episode_id=episode_id,
-        snapshot="x = 1\n",
-        diff_chars=6,
+        snapshot=snapshot,
+        diff_chars=1,
         language="python",
         user_id=student,
     )
+
+
+@pytest.mark.asyncio
+async def test_emit_codigo_ejecutado_current_code_pisa_el_snapshot_anterior(
+    tutor: TutorCore, reloj: _Reloj
+) -> None:
+    episode_id, student = await _abrir(tutor)
+    await _editar(tutor, episode_id, student, "x = 1\n")
+    reloj.t += 5  # la corrida (12.5 ms) arranca después de esa edición
     await tutor.emit_codigo_ejecutado(episode_id, student, _ejec(code="x = 2\n"))
     state = await tutor.sessions.get(episode_id)
     assert state is not None
     assert state.current_code == "x = 2\n"
+
+
+def _ejec_larga(code: str, duration_ms: float, stdout: str = "") -> dict:
+    return {
+        "code": code,
+        "stdout": stdout,
+        "stderr": "",
+        "duration_ms": duration_ms,
+        "runtime": "pseint-ts-1.4.0",
+    }
+
+
+_NUEVE = "Algoritmo f\n\tDefinir nombre Como Cadena\n\tLeer nombre\nFinAlgoritmo\n"
+_COMPLETO = (
+    "Algoritmo f\n\tDefinir nombre Como Cadena\n\tLeer nombre\n"
+    '\tEscribir "Alumno/a: ", nombre\nFinAlgoritmo\n'
+)
+
+
+@pytest.mark.asyncio
+async def test_ejecucion_que_termina_tarde_no_pisa_una_edicion_posterior_a_su_arranque(
+    tutor: TutorCore, reloj: _Reloj
+) -> None:
+    """Caso real (episodio 3999ab8a, 11/12/2026): la corrida quedó 161 s
+    esperando un `Leer` mientras el alumno escribía el resto del programa.
+    El evento llegó al final con el código del arranque y el tutor dijo
+    "tu editor llega hasta la línea 9"."""
+    episode_id, student = await _abrir(tutor)
+    await _editar(tutor, episode_id, student, _NUEVE)
+    reloj.t += 4  # Ejecutar con 9 líneas; queda esperando el Leer
+    reloj.t += 100
+    await _editar(tutor, episode_id, student, _COMPLETO)  # sigue escribiendo
+    reloj.t += 61.383  # contesta el Leer: termina a los 161.383 s
+    await tutor.emit_codigo_ejecutado(
+        episode_id, student, _ejec_larga(_NUEVE, 161_383, stdout="nombe\n")
+    )
+
+    state = await tutor.sessions.get(episode_id)
+    assert state is not None
+    assert state.current_code == _COMPLETO
+    # La salida igual se guarda, marcada como de otra versión del código.
+    assert state.last_execution is not None
+    assert state.last_execution["stdout"] == "nombe\n"
+    from tutor_service.services.contexto_ejecucion import formatear_bloque
+
+    assert "edito el codigo despues de ejecutarlo" in formatear_bloque(
+        state.last_execution, state.current_code
+    )
+
+
+@pytest.mark.asyncio
+async def test_ejecucion_larga_sin_ediciones_en_el_medio_si_pisa(
+    tutor: TutorCore, reloj: _Reloj
+) -> None:
+    """Una corrida larga sin ediciones durante la espera sigue pisando: su
+    código es el último que se vio (la edición fue ANTES del arranque)."""
+    episode_id, student = await _abrir(tutor)
+    await _editar(tutor, episode_id, student, "a = 1\n")
+    reloj.t += 10
+    reloj.t += 60
+    await tutor.emit_codigo_ejecutado(episode_id, student, _ejec_larga("a = 2\n", 60_000))
+    state = await tutor.sessions.get(episode_id)
+    assert state is not None
+    assert state.current_code == "a = 2\n"
+
+
+@pytest.mark.asyncio
+async def test_ejecucion_sin_duracion_valida_conserva_el_comportamiento_anterior(
+    tutor: TutorCore, reloj: _Reloj
+) -> None:
+    episode_id, student = await _abrir(tutor)
+    await _editar(tutor, episode_id, student, "a = 1\n")
+    payload = _ejec_larga("a = 0\n", 0)
+    payload.pop("duration_ms")
+    await tutor.emit_codigo_ejecutado(episode_id, student, payload)
+    state = await tutor.sessions.get(episode_id)
+    assert state is not None
+    assert state.current_code == "a = 0\n"
+
+
+@pytest.mark.asyncio
+async def test_ultima_edicion_at_sobrevive_a_la_persistencia_de_la_sesion(
+    tutor: TutorCore, reloj: _Reloj
+) -> None:
+    episode_id, student = await _abrir(tutor)
+    await _editar(tutor, episode_id, student, "a = 1\n")
+    state = await tutor.sessions.get(episode_id)
+    assert state is not None
+    assert state.ultima_edicion_at == reloj.t
 
 
 @pytest.mark.asyncio

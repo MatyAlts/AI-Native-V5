@@ -448,6 +448,40 @@ async def test_resume_con_edicion_posterior_marca_desactualizada(
     )
 
 
+async def test_resume_ejecucion_que_termina_tarde_no_pisa_una_edicion_posterior(
+    tutor: TutorCore, fake_ctr: _FakeCTR
+) -> None:
+    """Misma regla que la sesión viva: los eventos llegan a 1 s de distancia
+    (`_ts`), y una corrida de 5 s que termina después de una edición hecha
+    mientras corría no pisa el código del editor al reanudar."""
+    larga = {**_ejecucion("viejo", stdout="nombe"), "duration_ms": 5000.0}
+    state = await _reanudar(
+        tutor,
+        fake_ctr,
+        [
+            ("edicion_codigo", {"snapshot": "viejo", "origin": "student_typed"}),
+            ("edicion_codigo", {"snapshot": "completo", "origin": "student_typed"}),
+            ("codigo_ejecutado", larga),
+        ],
+    )
+    assert state.current_code == "completo"
+    assert state.last_execution["stdout"] == "nombe"
+
+
+async def test_resume_ejecucion_corta_despues_de_editar_si_pisa(
+    tutor: TutorCore, fake_ctr: _FakeCTR
+) -> None:
+    state = await _reanudar(
+        tutor,
+        fake_ctr,
+        [
+            ("edicion_codigo", {"snapshot": "a = 1", "origin": "student_typed"}),
+            ("codigo_ejecutado", _ejecucion("a = 2")),
+        ],
+    )
+    assert state.current_code == "a = 2"
+
+
 async def test_resume_sin_codigo_ejecutado_deja_last_execution_none(
     tutor: TutorCore, fake_ctr: _FakeCTR
 ) -> None:

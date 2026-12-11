@@ -41,6 +41,7 @@ from tutor_service.services.contexto_codigo import mensaje_con_codigo
 from tutor_service.services.contexto_ejecucion import (
     construir_ultima_ejecucion,
     construir_ultimo_probar,
+    editor_mas_nuevo_que_la_ejecucion,
     formatear_bloque,
     formatear_bloque_probar,
 )
@@ -244,6 +245,16 @@ _RETRIEVAL_APAGADO = RetrievalResult(
     chunks_used_hash=RAG_DESACTIVADO,
     latency_ms=0.0,
 )
+
+
+def _epoch_de_ts(ts: Any) -> float | None:
+    """`ts` ISO-8601 de un evento del CTR (sufijo `Z`) a epoch en segundos."""
+    if not isinstance(ts, str):
+        return None
+    try:
+        return datetime.fromisoformat(ts.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
 
 
 class TutorCore:
@@ -1368,6 +1379,7 @@ class TutorCore:
         # Historia conversacional + último código desde la cadena persistida.
         messages: list[dict[str, str]] = [{"role": "system", "content": system_content}]
         current_code: str | None = None
+        ultima_edicion_at: float | None = None
         last_execution: dict[str, Any] | None = None
         last_probar: dict[str, Any] | None = None
         notas: list[str] = []
@@ -1384,8 +1396,21 @@ class TutorCore:
                     messages.append({"role": "assistant", "content": content})
             elif et in ("edicion_codigo", "codigo_ejecutado"):
                 code = payload.get("snapshot") or payload.get("code")
-                if isinstance(code, str):
+                ev_at = _epoch_de_ts(ev.get("ts"))
+                # Misma regla que la sesion viva: una ejecucion que termino
+                # despues de una edicion posterior a su arranque no pisa el
+                # codigo del editor (ver emit_codigo_ejecutado).
+                pisa = not (
+                    et == "codigo_ejecutado"
+                    and ev_at is not None
+                    and editor_mas_nuevo_que_la_ejecucion(
+                        ev_at, payload.get("duration_ms"), ultima_edicion_at
+                    )
+                )
+                if isinstance(code, str) and pisa:
                     current_code = code
+                if et == "edicion_codigo":
+                    ultima_edicion_at = ev_at
                 if et == "codigo_ejecutado":
                     last_execution = construir_ultima_ejecucion(payload)
             elif et == "tests_ejecutados":
@@ -1416,6 +1441,7 @@ class TutorCore:
             ejercicio_orden=ejercicio_orden,
             rubrica_context=rubrica_context,
             current_code=current_code,
+            ultima_edicion_at=ultima_edicion_at,
             last_execution=last_execution,
             last_probar=last_probar,
             notas=notas,
@@ -1547,9 +1573,15 @@ class TutorCore:
         # tutor-ve-salida-de-ejecucion: recien con el evento publicado, la sesion
         # "ve" la ejecucion (misma disciplina que record_edicion_codigo). El CTR
         # ya recibio la salida completa; aca se guarda la version truncada.
-        # Tambien alinea current_code con el codigo ejecutado (igual que resume).
+        # Tambien alinea current_code con el codigo ejecutado (igual que resume),
+        # SALVO que el editor se haya actualizado despues de que la corrida
+        # arranco: el evento llega al terminar y trae el codigo del arranque, y
+        # una corrida que quedo esperando un `Leer` puede terminar minutos
+        # despues, con el alumno ya habiendo escrito el resto del programa.
         code = payload.get("code")
-        if isinstance(code, str):
+        if isinstance(code, str) and not editor_mas_nuevo_que_la_ejecucion(
+            time.time(), payload.get("duration_ms"), state.ultima_edicion_at
+        ):
             state.current_code = code
         state.last_execution = construir_ultima_ejecucion(payload)
         await self.sessions.set(state)
@@ -1635,6 +1667,7 @@ class TutorCore:
         # estás declarando X..."). next_seq() ya persistió la sesión arriba,
         # así que actualizamos y volvemos a persistir.
         state.current_code = snapshot
+        state.ultima_edicion_at = time.time()
         await self.sessions.set(state)
         return seq
 

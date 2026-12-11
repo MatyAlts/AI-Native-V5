@@ -148,6 +148,12 @@ class SessionState:
     # que el tutor pueda referirse a líneas específicas ("en la línea 7 estás haciendo X"). None = el alumno
     # no escribió nada todavía en este episodio.
     current_code: str | None = None
+    # Epoch (segundos) del ultimo `edicion_codigo` (NO de las ejecuciones): con
+    # el reloj del server en la sesion viva, con el `ts` del evento al reanudar.
+    # Sirve para que una ejecucion que termino tarde (quedo esperando un
+    # `Leer`) no pise con su codigo viejo una edicion posterior a su arranque.
+    # None = sesion legacy o sin ediciones. Ver `editor_mas_nuevo_que_la_ejecucion`.
+    ultima_edicion_at: float | None = None
     # tutor-ve-salida-de-ejecucion: salida de la ULTIMA ejecucion del alumno,
     # ya truncada (stdout/stderr/duration_ms/code_sha256). Ver
     # services/contexto_ejecucion.py. None = no ejecuto nada todavia.
@@ -201,6 +207,8 @@ class SessionManager:
             rubrica_context=data.get("rubrica_context"),
             # Sesiones legacy no tienen current_code — default None.
             current_code=data.get("current_code"),
+            # Sesiones previas no tienen ultima_edicion_at — default None.
+            ultima_edicion_at=data.get("ultima_edicion_at"),
             # Sesiones legacy no tienen last_execution — default None.
             last_execution=data.get("last_execution"),
             # Sesiones previas a HU-009 no tienen last_probar — default None.
@@ -233,6 +241,7 @@ class SessionManager:
             "ejercicio_orden": state.ejercicio_orden,
             "rubrica_context": state.rubrica_context,
             "current_code": state.current_code,
+            "ultima_edicion_at": state.ultima_edicion_at,
             "last_execution": state.last_execution,
             "last_probar": state.last_probar,
             "notas": state.notas,
