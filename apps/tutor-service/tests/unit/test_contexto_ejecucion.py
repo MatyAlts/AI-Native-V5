@@ -12,6 +12,7 @@ from tutor_service.services.contexto_ejecucion import (
     STDERR_MAX_CHARS,
     STDOUT_MAX_CHARS,
     construir_ultima_ejecucion,
+    editor_mas_nuevo_que_la_ejecucion,
     formatear_bloque,
     truncar_stderr,
     truncar_stdout,
@@ -155,3 +156,24 @@ def test_codigo_igual_no_agrega_aviso() -> None:
 def test_current_code_none_no_agrega_aviso() -> None:
     b = formatear_bloque(_ult(stdout="x", code="a = 1"), None)
     assert AVISO not in b
+
+
+# ── Ejecución que termina tarde (caso episodio 3999ab8a, 11/12/2026) ──
+
+
+def test_edicion_durante_la_corrida_hace_al_editor_mas_nuevo() -> None:
+    # arrancó en 1000 - 161.383 = 838.617; la edición fue en 900
+    assert editor_mas_nuevo_que_la_ejecucion(1000.0, 161_383, 900.0) is True
+
+
+def test_edicion_antes_del_arranque_no_hace_al_editor_mas_nuevo() -> None:
+    assert editor_mas_nuevo_que_la_ejecucion(1000.0, 161_383, 800.0) is False
+
+
+def test_sin_marca_del_editor_no_se_puede_saber() -> None:
+    assert editor_mas_nuevo_que_la_ejecucion(1000.0, 161_383, None) is False
+
+
+def test_duracion_invalida_no_se_puede_saber() -> None:
+    for dur in (None, "161383", True, -5):
+        assert editor_mas_nuevo_que_la_ejecucion(1000.0, dur, 999.0) is False
