@@ -22,6 +22,7 @@
         "platform-contracts",
         "platform-observability",
         "jsonschema>=4.21",
+    "openpyxl>=3.1",
     ]
 
     [dependency-groups]
