@@ -11,8 +11,14 @@ export const Route = createFileRoute("/export")({
   component: function ExportRoute() {
     const { getToken } = Route.useRouteContext()
     const { comisionId } = Route.useSearch()
+    // `key`: la vista lee la comisión sólo al montar. Sin esto, al cambiarla en
+    // el encabezado se seguían bajando los datos de la anterior (HU-115).
     return (
-      <ExportView getToken={getToken} {...(comisionId ? { comisionIdDefault: comisionId } : {})} />
+      <ExportView
+        key={comisionId ?? ""}
+        getToken={getToken}
+        {...(comisionId ? { comisionIdDefault: comisionId } : {})}
+      />
     )
   },
 })

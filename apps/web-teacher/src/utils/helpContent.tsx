@@ -55,6 +55,38 @@ export const helpContent: HelpContentMap = {
 
   export: (
     <div className="space-y-4 text-sidebar-text-muted">
+      <p className="text-lg font-medium text-[var(--text-inverse)]">Excel para Moodle</p>
+      <p>
+        "Descargar Excel" baja un archivo de la comision con nombres, mails y notas reales. Trae dos
+        hojas:
+      </p>
+      <ul className="list-disc list-inside space-y-2 ml-4">
+        <li>
+          <strong>Estado academico:</strong> para mirar. Por alumno y por TP, el estado, los
+          ejercicios completados y la nota; al final, cuantos entrego y su promedio.
+        </li>
+        <li>
+          <strong>Notas para Moodle:</strong> para copiar y pegar. Solo lleva nota y comentario lo
+          que esta corregido; lo entregado sin corregir, lo devuelto y lo vuelto a entregar van
+          vacios.
+        </li>
+      </ul>
+      <p>
+        <strong>Como pasarlo a Moodle:</strong>
+      </p>
+      <ol className="list-decimal list-inside space-y-2 ml-4">
+        <li>Abri la hoja "Notas para Moodle", selecciona todo y copia.</li>
+        <li>En el aula, entra a Calificaciones → Importar → "Pegar desde hoja de calculo".</li>
+        <li>Pega los datos y segui a la vista previa.</li>
+        <li>
+          Para identificar al alumno, elegi la columna "Email" y la direccion de correo de Moodle.
+          Despues elegi a que tarea va cada columna "Nota" y cada "Comentario"; el resto, ignorar.
+        </li>
+      </ol>
+      <p>
+        Los alumnos sin mail quedan marcados en amarillo: Moodle no los puede reconocer. Completa el
+        mail en la hoja antes de copiar o carga esa nota a mano.
+      </p>
       <p className="text-lg font-medium text-[var(--text-inverse)]">Exportar Dataset Academico</p>
       <p>
         Genera un dataset anonimizado con los episodios, eventos y clasificaciones N4 de una

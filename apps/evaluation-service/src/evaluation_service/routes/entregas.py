@@ -9,6 +9,7 @@ Endpoints:
   GET    /api/v1/entregas/declaracion-pendiente ¿falta la declaración? (lo usa el tutor)
   GET    /api/v1/entregas                      listar con filtros
   GET    /api/v1/entregas/conteos              totales por estado (mismo alcance)
+  GET    /api/v1/entregas/estado-academico.xlsx Excel de la comisión (HU-115)
   GET    /api/v1/entregas/{id}                 detalle
   POST   /api/v1/entregas/{id}/submit          draft -> submitted + audit tp_entregada
   PATCH  /api/v1/entregas/{id}/ejercicio/{n}   marcar ejercicio completado
@@ -23,13 +24,14 @@ from __future__ import annotations
 import copy
 import hashlib
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any, Literal
 from uuid import UUID
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import and_, bindparam, exists, func, not_, select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -55,6 +57,8 @@ from evaluation_service.schemas.entrega import (
     MarkEjercicioBody,
     ReturnEntregaBody,
 )
+from evaluation_service.services.estado_academico import cargar_estado_academico
+from evaluation_service.services.estado_academico_excel import armar_excel
 
 router = APIRouter(prefix="/api/v1/entregas", tags=["entregas"])
 
@@ -439,6 +443,38 @@ async def _condiciones_de_listado(
         conditions.append(Entrega.student_pseudonym == user.id)
 
     return conditions
+
+
+# Declarada ANTES de `/{entrega_id}` por lo mismo que `/conteos`.
+@router.get("/estado-academico.xlsx")
+async def descargar_estado_academico(
+    comision_id: UUID,
+    user: User = Depends(require_permission("entrega", "read")),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    """Excel de la comisión con el estado académico y las notas para Moodle (HU-115)."""
+    await _assert_docente_de_la_comision(db, comision_id, user)
+    datos = await cargar_estado_academico(db, comision_id, user.tenant_id)
+    if datos is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="La comisión no existe")
+    # El día de acá (UTC-3 todo el año), no el del servidor: a las 22 h ya es mañana en UTC.
+    hoy = datetime.now(timezone(timedelta(hours=-3))).date()
+    # En un hilo: armar el archivo es CPU y frenaría al resto de los pedidos.
+    contenido = await run_in_threadpool(armar_excel, datos, hoy)
+    structlog.get_logger().info(
+        "estado_academico_exportado",
+        comision_id=str(comision_id),
+        user_id=str(user.id),
+        alumnos=len(datos.alumnos),
+    )
+    return Response(
+        content=contenido,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={
+            "Content-Disposition": f'attachment; filename="estado-academico-{hoy:%Y-%m-%d}.xlsx"',
+            "Cache-Control": "no-store",
+        },
+    )
 
 
 @router.get("/{entrega_id}", response_model=EntregaOut)
@@ -1676,6 +1712,28 @@ async def _assert_comision_visible(db: AsyncSession, entrega: Entrega, user: Use
     )
     if rows.first() is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Entrega no existe")
+
+
+async def _assert_docente_de_la_comision(db: AsyncSession, comision_id: UUID, user: User) -> None:
+    """403 si el caller no es miembro vigente de la comisión (ni supervisión).
+
+    El rol del token no alcanza: con Clerk toda cuenta trae `docente`, también
+    la de un alumno.
+    """
+    if user.roles & _OVERSIGHT_ROLES:
+        return
+    rows = await db.execute(
+        text(
+            "SELECT 1 FROM usuarios_comision "
+            "WHERE user_id = :uid AND comision_id = :cid AND deleted_at IS NULL "
+            "AND (fecha_hasta IS NULL OR fecha_hasta >= CURRENT_DATE)"
+        ),
+        {"uid": str(user.id), "cid": str(comision_id)},
+    )
+    if rows.first() is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="No sos docente de esta comisión"
+        )
 
 
 def _assert_can_read(entrega: Entrega, user: User) -> None:

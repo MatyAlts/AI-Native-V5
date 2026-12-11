@@ -2915,6 +2915,18 @@ export async function descargarPdfCorreccion(
   return r.blob()
 }
 
+/** HU-115: Excel de la comision (estado academico + notas para Moodle). */
+export async function descargarEstadoAcademico(
+  comisionId: string,
+  getToken?: TokenGetter,
+): Promise<Blob> {
+  const r = await fetch(`/api/v1/entregas/estado-academico.xlsx?comision_id=${comisionId}`, {
+    headers: await authHeaders(getToken),
+  })
+  await throwIfNotOk(r)
+  return r.blob()
+}
+
 // ── Pedidos de ayuda (change alumno-pide-ayuda-al-docente) ─────────────
 //
 // El alumno le pide ayuda a los docentes de su comision desde el ejercicio. Lo
