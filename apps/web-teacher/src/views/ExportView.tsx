@@ -10,11 +10,13 @@
  * Salt mínimo 16 chars — el componente valida en cliente antes de enviar.
  */
 import { HelpButton, PageContainer } from "@platform/ui"
+import { useQuery } from "@tanstack/react-query"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useComisionLabel } from "../components/ComisionSelector"
 import { InformeAvanceComision } from "../components/InformeAvanceComision"
 import {
   type ExportJobStatus,
+  descargarEstadoAcademico,
   downloadExport,
   getCohortAlertsSummary,
   getCohortCIIQuartiles,
@@ -23,6 +25,7 @@ import {
   listStudentProfiles,
   requestCohortExport,
 } from "../lib/api"
+import { formatApiError } from "../utils/errorApi"
 import { helpContent } from "../utils/helpContent"
 import {
   type DetalleAlumnoRow,
@@ -207,6 +210,12 @@ export function ExportView({ getToken, comisionIdDefault = "" }: Props) {
       helpContent={helpContent.export}
     >
       <div className="max-w-2xl space-y-6">
+        <ExcelComision
+          comisionId={comisionIdValid ? comisionId.trim() : null}
+          comisionLabel={comisionLabelText}
+          getToken={getToken}
+        />
+
         {!job && (
           <div className="rounded-lg border border-border-soft dark:border-sidebar-bg-edge bg-white dark:bg-sidebar-bg p-6 space-y-4">
             <div className="flex items-center gap-2 mb-2">
@@ -399,6 +408,88 @@ export function ExportView({ getToken, comisionIdDefault = "" }: Props) {
         )}
       </div>
     </PageContainer>
+  )
+}
+
+/** HU-115: el Excel con el estado academico y las notas para pegar en Moodle. */
+function ExcelComision({
+  comisionId,
+  comisionLabel,
+  getToken,
+}: {
+  /** `null` si todavia no hay una comision valida. */
+  comisionId: string | null
+  comisionLabel: string
+  getToken: () => Promise<string | null>
+}) {
+  const [bajando, setBajando] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  // Con `useQuery` y no un effect: `getToken` puede cambiar de referencia en
+  // cada render y no tiene que disparar otro pedido. Si falla no se avisa nada
+  // y el Excel se puede bajar igual.
+  const { data: sinMail = 0 } = useQuery({
+    queryKey: ["alumnos-sin-mail", comisionId],
+    queryFn: async () => {
+      const perfiles = await listStudentProfiles(comisionId ?? "", getToken)
+      return perfiles.filter((p) => !p.email?.trim()).length
+    },
+    enabled: comisionId !== null,
+  })
+
+  const handleDescargar = async () => {
+    if (!comisionId) return
+    setError(null)
+    setBajando(true)
+    try {
+      const blob = await descargarEstadoAcademico(comisionId, getToken)
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement("a")
+      a.href = url
+      a.download = `estado-academico_${comisionLabel.replace(/[^\p{L}\p{N}]+/gu, "-")}.xlsx`
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      URL.revokeObjectURL(url)
+    } catch (e) {
+      setError(formatApiError(e))
+    } finally {
+      setBajando(false)
+    }
+  }
+
+  return (
+    <section className="rounded-lg border border-border-soft dark:border-sidebar-bg-edge bg-white dark:bg-sidebar-bg p-6 space-y-3">
+      <div>
+        <h3 className="font-medium">Estado académico y notas para Moodle</h3>
+        <p className="text-xs text-muted">
+          {comisionId
+            ? `Un Excel de ${comisionLabel} con dos hojas: cómo viene cada alumno en cada TP y las notas listas para pegar en Moodle.`
+            : "Elegí una comisión para bajar el Excel."}{" "}
+          Lleva nombres, mails y notas reales: es para uso interno de la cátedra.
+        </p>
+      </div>
+      {sinMail > 0 && (
+        <p className="p-3 rounded bg-warning-soft text-ink text-sm">
+          {sinMail === 1 ? "1 alumno sin mail" : `${sinMail} alumnos sin mail`}: Moodle no va a
+          poder reconocer{sinMail === 1 ? "lo" : "los"}. En el Excel{" "}
+          {sinMail === 1 ? "queda marcado" : "quedan marcados"} en amarillo.
+        </p>
+      )}
+      <button
+        type="button"
+        onClick={handleDescargar}
+        disabled={!comisionId || bajando}
+        className="px-4 py-2 bg-accent-brand hover:bg-accent-brand-deep disabled:bg-border-strong text-white rounded font-medium text-sm"
+      >
+        {bajando ? "Preparando el Excel..." : "Descargar Excel"}
+      </button>
+      {error && (
+        <div role="alert" className="p-3 rounded bg-danger-soft text-danger text-sm">
+          No se pudo bajar el Excel: {error}
+        </div>
+      )}
+    </section>
   )
 }
 
