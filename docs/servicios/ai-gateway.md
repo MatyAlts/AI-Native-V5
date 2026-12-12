@@ -60,7 +60,7 @@ Content-Type: application/json
   "model": "claude-sonnet-4-6",
   "feature": "tutor",
   "temperature": 0.7,
-  "max_tokens": 2048
+  "max_tokens": 4096
 }
 ```
 
