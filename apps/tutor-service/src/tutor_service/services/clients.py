@@ -181,7 +181,9 @@ class AIGatewayClient:
         model: str,
         tenant_id: UUID,
         temperature: float = 0.7,
-        max_tokens: int = 2048,
+        # HU-116: DeepSeek V4.1 Flash razona antes de responder y con 2048 a
+        # veces gastaba todo el tope pensando (finish_reason=length) sin texto.
+        max_tokens: int = 4096,
         materia_id: UUID | None = None,
     ) -> AsyncIterator[dict]:
         """Yieldea eventos del SSE del ai-gateway en forma de dict.

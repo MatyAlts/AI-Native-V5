@@ -86,6 +86,15 @@ _PROMPT_KIND_MAPPING: dict[str, str] = {
 
 logger = logging.getLogger(__name__)
 
+
+class RespuestaVaciaDelModeloError(ValueError):
+    """El modelo terminó sin texto (HU-116).
+
+    Subclase de `ValueError` para que la ruta `/message` la convierta en un
+    evento SSE `error` con este mensaje, igual que los demás errores conocidos.
+    """
+
+
 # Etiqueta de los warnings que avisan que el tutor arranca SIN el contexto
 # pedagogico (enunciado, rubrica, banco socratico) porque la consulta al
 # academic-service fallo. El episodio se abre igual (best-effort) y el prompt
@@ -972,6 +981,21 @@ class TutorCore:
                 llm_tokens_input = event.get("tokens_input")
                 llm_tokens_output = event.get("tokens_output")
                 llm_cost_usd = event.get("cost_usd")
+
+        # 5.bis (HU-116): una respuesta sin texto no es una respuesta. No se
+        # guarda el turno (un assistant vacío en el historial empujaba al modelo
+        # a repetir el vacío), no se publica `tutor_respondio` y no sale `done`:
+        # el alumno ve el error y reintenta con la misma clave de idempotencia,
+        # así que el `prompt_enviado` ya publicado no se duplica.
+        if not full_response.strip():
+            logger.warning(
+                "tutor_respuesta_vacia episode=%s model=%s",
+                state.episode_id,
+                self.default_model,
+            )
+            raise RespuestaVaciaDelModeloError(
+                "El tutor no pudo generar una respuesta. Reintentá en unos segundos."
+            )
 
         # 6. Actualizar session con los mensajes nuevos
         state.messages.append({"role": "user", "content": user_message})
