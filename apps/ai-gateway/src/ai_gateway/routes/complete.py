@@ -90,7 +90,18 @@ _RETRIABLE_MARKERS = (
 )
 
 
+class EmptyLLMResponseError(RuntimeError):
+    """El modelo terminó el stream sin texto (o sólo con espacios en blanco).
+
+    HU-116: DeepSeek por OpenRouter devolvía a veces 0 caracteres (18 de 343
+    respuestas del Pre, 12/12/2026) y se daba por éxito: un `done` sin tokens.
+    Se trata como un error transitorio: reintento, respaldo y si no, `error`.
+    """
+
+
 def _is_retriable(exc: Exception) -> bool:
+    if isinstance(exc, EmptyLLMResponseError):
+        return True
     msg = str(exc).lower()
     return any(m in msg for m in _RETRIABLE_MARKERS)
 
@@ -100,7 +111,10 @@ async def _collect_stream(provider: BaseProvider, req: CompletionRequest) -> str
     parts: list[str] = []
     async for chunk in provider.stream_complete(req):
         parts.append(chunk)
-    return "".join(parts)
+    text = "".join(parts)
+    if not text.strip():
+        raise EmptyLLMResponseError(f"respuesta vacía del modelo {req.model}")
+    return text
 
 
 async def _collect_with_retry(
@@ -110,7 +124,8 @@ async def _collect_with_retry(
 
     Como buffereamos (no emitimos hasta tener todo), un 503 a mitad de stream se
     reintenta de cero sin que el alumno haya visto nada. Solo reintenta errores
-    transitorios (503/timeout/etc.); los permanentes fallan rápido.
+    transitorios (503/timeout/etc.) y la respuesta vacía (HU-116); los
+    permanentes fallan rápido.
     """
     last_err: Exception | None = None
     for attempt in range(max_attempts):
@@ -118,6 +133,13 @@ async def _collect_with_retry(
             return await _collect_stream(provider, req)
         except Exception as exc:
             last_err = exc
+            if isinstance(exc, EmptyLLMResponseError):
+                logger.warning(
+                    "llm_stream_empty attempt=%d/%d model=%s",
+                    attempt + 1,
+                    max_attempts,
+                    req.model,
+                )
             if not _is_retriable(exc) or attempt == max_attempts - 1:
                 raise
             backoff = 0.6 * (2**attempt)
