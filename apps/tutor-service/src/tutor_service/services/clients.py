@@ -167,8 +167,12 @@ class ContentClient:
 
 
 class AIGatewayClient:
+    # HU-116: el ai-gateway arma la respuesta entera antes del primer byte y la
+    # reintenta si sale vacía; con 4096 tokens, 60 s no alcanzaba. Tiene que
+    # quedar por debajo de los 120 s del api-gateway (proxy_client_timeout_seconds),
+    # que corta la ruta del mensaje: si no, el alumno recibe un corte opaco.
     def __init__(
-        self, base_url: str, timeout: float = 60.0, internal_service_token: str = ""
+        self, base_url: str, timeout: float = 110.0, internal_service_token: str = ""
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
