@@ -798,6 +798,9 @@ export function EpisodeView({ episodeId, onExit, ejercicioContext, getToken }: E
           }
         }
       }
+      // HU-116: un stream que termina sin texto es una falla del tutor, no una
+      // respuesta. Va al mismo catch: aviso con Reintentar y sin burbuja vacia.
+      if (!tutorMessage.content.trim()) throw new Error("tutor_respuesta_vacia")
     } catch (e) {
       // UI-8: mantener al alumno DENTRO. Sacamos la burbuja del tutor de ESTE
       // intento —este o no llego ningun chunk— porque el "Reintentar" vuelve a
