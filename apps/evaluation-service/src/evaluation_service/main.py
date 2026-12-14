@@ -22,6 +22,7 @@ from evaluation_service.routes import (
     entregas,
     health,
     pedidos_ayuda,
+    presencias,
 )
 from evaluation_service.services.correccion_worker import (
     reconciliar_running,
@@ -102,6 +103,7 @@ app.include_router(entregas.router)
 app.include_router(activeia.router)
 app.include_router(correccion_ia.router)
 app.include_router(pedidos_ayuda.router)
+app.include_router(presencias.router)
 
 
 @app.exception_handler(RequestValidationError)

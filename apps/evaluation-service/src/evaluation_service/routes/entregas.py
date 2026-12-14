@@ -26,13 +26,13 @@ import hashlib
 import uuid
 from datetime import UTC, datetime, timedelta, timezone
 from decimal import Decimal
-from typing import Any, Literal
+from typing import Any, Literal, cast
 from uuid import UUID
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from fastapi.concurrency import run_in_threadpool
-from sqlalchemy import and_, bindparam, exists, func, not_, select, text
+from sqlalchemy import Table, and_, bindparam, exists, func, not_, select, text
 from sqlalchemy import update as sa_update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -1010,7 +1010,7 @@ async def recalificar_entrega(
     # WHERE contra la version nueva y no afecta filas: 409 sin tocar la nota.
     # Sin `expected_version` (clientes viejos) la version sube igual y gana el
     # ultimo, como antes.
-    tabla = Calificacion.__table__
+    tabla = cast(Table, Calificacion.__table__)
     subir_version = (
         sa_update(tabla)
         .where(tabla.c.id == cal.id)

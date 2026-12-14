@@ -20,9 +20,9 @@
 
 ## 3. Back: presencia (spec correccion-presencia)
 
-- [ ] 3.1 Tests primero: PUT registra y devuelve a los otros presentes sin incluir al caller; un aviso de hace más de 90 s no se lista; PUT repetido no duplica; DELETE responde 204 aunque no haya fila; docente de otra comisión → 404; dueño de la entrega → 404; aislamiento por tenant. Verificar: tests en rojo.
-- [ ] 3.2 Rutas `PUT`/`DELETE /api/v1/entregas/{id}/presencia` según D7 y D8, con limpieza de filas de más de 10 min de esa entrega. Verificar: tests de 3.1 en verde; la ruta cae bajo el prefijo `/api/v1/entregas` ya presente en el ROUTE_MAP.
-- [ ] 3.3 Documentar los endpoints nuevos y el 409 con objeto en `docs/servicios/evaluation-service.md`. Verificar: el doc nombra los dos códigos de 409 y la ventana de 90 s.
+- [x] 3.1 Tests primero: PUT registra y devuelve a los otros presentes sin incluir al caller; un aviso de hace más de 90 s no se lista; PUT repetido no duplica; DELETE responde 204 aunque no haya fila; docente de otra comisión → 404; dueño de la entrega → 404; aislamiento por tenant. Verificar: tests en rojo.
+- [x] 3.2 Rutas `PUT`/`DELETE /api/v1/entregas/{id}/presencia` según D7 y D8, con limpieza de filas de más de 10 min de esa entrega. Verificar: tests de 3.1 en verde; la ruta cae bajo el prefijo `/api/v1/entregas` ya presente en el ROUTE_MAP.
+- [x] 3.3 Documentar los endpoints nuevos y el 409 con objeto en `docs/servicios/evaluation-service.md`. Verificar: el doc nombra los dos códigos de 409 y la ventana de 90 s.
 
 ## 4. Front: aviso de choque
 
