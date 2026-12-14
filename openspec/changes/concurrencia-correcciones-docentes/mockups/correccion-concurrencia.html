@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup — Dos docentes corrigiendo la misma entrega</title>
+<link rel="stylesheet" href="../../../../design-system/tokens.css">
+<script src="../../../../design-system/brand.js"></script>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: var(--font-sans); font-size: var(--text-body); line-height: 1.55; color: var(--color-body); background: var(--color-canvas); }
+  [hidden] { display: none !important; }
+
+  /* Barra del mockup (no es parte de la app) */
+  .mk { position: sticky; top: 0; z-index: 30; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; padding: 8px 12px; background: #1f2937; color: #e5e7eb; font-size: 12px; }
+  .mk b { margin-right: 6px; }
+  .mk a { color: #e5e7eb; text-decoration: none; padding: 3px 10px; border-radius: 999px; border: 1px solid #4b5563; }
+  .mk a.on { background: #e5e7eb; color: #111827; border-color: #e5e7eb; }
+
+  .shell { display: flex; min-height: calc(100vh - 40px); }
+  aside { width: 232px; flex-shrink: 0; background: var(--color-sidebar-bg); border-right: 1px solid var(--color-border); padding: 16px 12px; }
+  aside .brand { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--color-ink); font-size: 13px; margin-bottom: 20px; }
+  aside .brand img { width: 20px; }
+  aside .grp { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--color-sidebar-text-muted); margin: 14px 8px 6px; }
+  aside a { display: block; padding: 6px 8px; border-radius: var(--radius-md); color: var(--color-sidebar-text); text-decoration: none; font-size: 13px; }
+  aside a.on { background: var(--color-accent-brand-soft); color: var(--color-accent-brand-deep); font-weight: 500; }
+  main { flex: 1; min-width: 0; padding: 24px 32px 48px; max-width: 980px; }
+  .stack > * + * { margin-top: 24px; }
+
+  .back { font-size: 12px; color: var(--color-muted); display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
+  .card { border: 1px solid var(--color-border); background: var(--color-surface); border-radius: 16px; padding: 24px; box-shadow: var(--shadow-card); }
+  .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; }
+  .head .tp { font-size: 12px; color: var(--color-muted); margin: 0 0 4px; }
+  .head .tp code { font-family: var(--font-mono); }
+  .head h3 { margin: 0; font-size: var(--text-headline); font-weight: 600; color: var(--color-ink); }
+  .head .when { margin: 2px 0 0; font-size: 12px; color: var(--color-muted); }
+  .pill { border-radius: 999px; padding: 4px 12px; font-size: 12px; font-weight: 600; background: var(--color-accent-brand-soft); color: var(--color-accent-brand-deep); }
+
+  /* NUEVO: cartel de presencia */
+  .presencia { display: flex; gap: 12px; align-items: flex-start; border: 1px solid color-mix(in oklch, var(--color-accent-brand) 30%, var(--color-border)); background: color-mix(in oklch, var(--color-accent-brand-soft) 45%, var(--color-surface)); border-radius: var(--radius-xl); padding: 12px 16px; color: var(--color-accent-brand-deep); }
+  .presencia svg { width: 18px; height: 18px; flex-shrink: 0; margin-top: 2px; }
+  .presencia p { margin: 0; font-size: 13px; }
+  .presencia .det { margin-top: 2px; font-size: 12px; color: var(--color-body); opacity: .85; }
+  .presencia strong { font-weight: 600; overflow-wrap: anywhere; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 999px; background: var(--color-success); margin-right: 6px; vertical-align: 1px; }
+
+  .pasos { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 16px; }
+  .paso { display: flex; align-items: center; gap: 8px; border-radius: 12px; padding: 8px 12px; font-size: 13px; color: var(--color-muted); }
+  .paso.on { background: var(--color-accent-brand-soft); color: var(--color-accent-brand-deep); font-weight: 500; }
+  .paso span { width: 22px; height: 22px; border-radius: 999px; display: grid; place-items: center; font-size: 12px; font-weight: 600; border: 1px solid currentColor; flex-shrink: 0; }
+
+  h2 { margin: 0 0 20px; font-size: var(--text-headline); font-weight: 600; color: var(--color-ink); display: flex; align-items: center; gap: 12px; }
+  h2 .n { width: 28px; height: 28px; border-radius: 999px; display: grid; place-items: center; font-size: 13px; background: var(--color-accent-brand-soft); color: var(--color-accent-brand-deep); }
+  label { display: block; font-size: 13px; font-weight: 500; color: var(--color-ink); margin-bottom: 6px; }
+  label span { font-weight: 400; color: var(--color-muted); }
+  input, textarea { font: inherit; width: 100%; border: 1px solid var(--color-border); border-radius: var(--radius-lg); padding: 8px 12px; background: var(--color-surface); color: var(--color-ink); }
+  input { max-width: 140px; }
+  textarea { min-height: 96px; resize: vertical; }
+  .field + .field { margin-top: 16px; }
+  .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; flex-wrap: wrap; }
+  .btn { font: inherit; font-size: 13px; font-weight: 500; border-radius: var(--radius-lg); padding: 9px 16px; cursor: pointer; border: 1px solid transparent; }
+  .btn:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+  .btn-pri { background: var(--color-accent-brand); color: #fff; }
+  .btn-pri:hover { background: var(--color-accent-brand-deep); }
+  .btn-sec { background: var(--color-surface); color: var(--color-ink); border-color: var(--color-border); }
+  .btn-sec:hover { background: var(--color-surface-alt); }
+
+  /* NUEVO: diálogo de choque (Modal de @platform/ui, variante light) */
+  .overlay { position: fixed; inset: 0; z-index: 40; background: rgba(10,10,10,.45); display: grid; place-items: center; padding: 16px; }
+  .modal { width: 100%; max-width: 480px; background: var(--color-surface); border-radius: 16px; box-shadow: var(--shadow-modal); overflow: hidden; }
+  .modal header { display: flex; gap: 12px; align-items: flex-start; padding: 20px 24px 0; }
+  .modal header .ic { width: 36px; height: 36px; border-radius: 999px; display: grid; place-items: center; background: var(--color-warning-soft); color: var(--color-warning); flex-shrink: 0; }
+  .modal header .ic svg { width: 18px; height: 18px; }
+  .modal h4 { margin: 6px 0 0; font-size: var(--text-headline); font-weight: 600; color: var(--color-ink); }
+  .modal .body { padding: 12px 24px 4px; }
+  .modal .body p { margin: 0 0 12px; }
+  .modal .body strong { color: var(--color-ink); overflow-wrap: anywhere; }
+  .cmp { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 4px 0 12px; }
+  .cmp > div { border: 1px solid var(--color-border-soft); border-radius: var(--radius-lg); padding: 10px 12px; background: var(--color-surface-alt); }
+  .cmp .k { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--color-muted); }
+  .cmp .v { font-size: 24px; font-weight: 600; color: var(--color-ink); font-variant-numeric: tabular-nums; line-height: 1.2; }
+  .cmp .s { font-size: 12px; color: var(--color-muted); }
+  .cmp .mine { background: var(--color-accent-brand-soft); border-color: transparent; }
+  .cmp .mine .v, .cmp .mine .k { color: var(--color-accent-brand-deep); }
+  .fb { font-size: 12.5px; color: var(--color-body); border-left: 3px solid var(--color-border); padding: 2px 0 2px 10px; margin: 0 0 12px; }
+  .nota { font-size: 12px; color: var(--color-muted); }
+  .modal footer { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 24px 20px; flex-wrap: wrap; }
+
+  @media (max-width: 720px) {
+    aside { display: none; }
+    main { padding: 16px; }
+    .card { padding: 16px; }
+    .pasos { grid-template-columns: 1fr; padding: 12px; }
+    .modal footer { flex-direction: column-reverse; }
+    .modal footer .btn { width: 100%; }
+    input { max-width: none; }
+  }
+</style>
+</head>
+<body>
+<nav class="mk" aria-label="Estados del mockup">
+  <b>Mockup</b>
+  <a href="?estado=presencia" data-e="presencia">1 · Cartel: otro docente la está corrigiendo</a>
+  <a href="?estado=varios" data-e="varios">1b · Cartel con dos docentes</a>
+  <a href="?estado=choque" data-e="choque">2 · Choque al publicar</a>
+  <a href="?estado=choque-sin-email" data-e="choque-sin-email">2b · Choque con nota vieja (sin email)</a>
+</nav>
+
+<div class="shell">
+  <aside>
+    <div class="brand"><img src="../../../../design-system/assets/logo.svg" alt=""><span data-brand-name>Plataforma</span></div>
+    <div class="grp">Trabajo del docente</div>
+    <a href="#">Campus</a>
+    <a href="#" class="on">Correcciones</a>
+    <a href="#">Ejercicios</a>
+    <div class="grp">Mis alumnos</div>
+    <a href="#">Progreso</a>
+  </aside>
+
+  <main class="stack">
+    <a class="back" href="#">‹ Volver a entregas</a>
+
+    <div class="card">
+      <div class="head">
+        <div>
+          <p class="tp"><code>TP2</code> · Estructuras condicionales</p>
+          <h3>Martina Gómez</h3>
+          <p class="when">Entregó el 14/12, 18:02</p>
+        </div>
+        <span class="pill">Para corregir</span>
+      </div>
+    </div>
+
+    <!-- NUEVO · cartel de presencia: debajo de la cabecera, arriba de los pasos -->
+    <div class="presencia" role="status" data-cartel>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
+      <div>
+        <p data-uno><span class="dot" aria-hidden="true"></span><strong>ana.perez@frm.utn.edu.ar</strong> también está corrigiendo esta entrega.</p>
+        <p data-varios hidden><span class="dot" aria-hidden="true"></span><strong>ana.perez@frm.utn.edu.ar</strong> y <strong>jlopez@frm.utn.edu.ar</strong> también están corrigiendo esta entrega.</p>
+        <p class="det">Podés seguir. Si alguien publica la nota antes que vos, te vamos a avisar antes de reemplazarla.</p>
+      </div>
+    </div>
+
+    <div class="card pasos" aria-label="Pasos de la corrección">
+      <div class="paso"><span>1</span>La IA corrige</div>
+      <div class="paso"><span>2</span>Vos revisás</div>
+      <div class="paso on"><span>3</span>Publicás</div>
+    </div>
+
+    <div class="card">
+      <h2><span class="n">3</span>Publicás la nota</h2>
+      <div class="field">
+        <label for="nota">Nota final <span>(0 a 10)</span></label>
+        <input id="nota" value="4">
+      </div>
+      <div class="field">
+        <label for="fb">Devolución para el alumno</label>
+        <textarea id="fb">El ejercicio 2 no contempla el caso de la nota exactamente 4. Revisá la condición del Si.</textarea>
+      </div>
+      <div class="actions">
+        <button class="btn btn-sec">Cancelar</button>
+        <button class="btn btn-pri">Publicar nota</button>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- NUEVO · diálogo de choque -->
+<div class="overlay" data-dialogo hidden>
+  <div class="modal" role="alertdialog" aria-modal="true" aria-labelledby="t-choque" aria-describedby="d-choque">
+    <header>
+      <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg></div>
+      <h4 id="t-choque">Esta entrega ya tiene nota</h4>
+    </header>
+    <div class="body" id="d-choque">
+      <p data-con-email><strong>ana.perez@frm.utn.edu.ar</strong> la publicó hace 2 minutos, mientras vos la corregías.</p>
+      <p data-sin-email hidden><strong>Otro docente</strong> la publicó hoy a las 18:40, mientras vos la corregías.</p>
+      <div class="cmp">
+        <div><div class="k">Su nota</div><div class="v">7</div><div class="s">publicada</div></div>
+        <div class="mine"><div class="k">Tu nota</div><div class="v">4</div><div class="s">sin publicar</div></div>
+      </div>
+      <p class="fb">«Muy bien resuelto. En el ejercicio 3 podrías evitar repetir la lectura.»</p>
+      <p class="nota">Si dejás su nota, se descarta lo que cargaste. Si la reemplazás, el alumno ve la tuya.</p>
+    </div>
+    <footer>
+      <button class="btn btn-sec">Dejar su nota</button>
+      <button class="btn btn-pri">Reemplazar con mi nota</button>
+    </footer>
+  </div>
+</div>
+
+<script>
+  const e = new URLSearchParams(location.search).get("estado") || "presencia";
+  document.querySelectorAll(".mk a").forEach(a => a.classList.toggle("on", a.dataset.e === e));
+  const cartel = document.querySelector("[data-cartel]");
+  const choque = e.startsWith("choque");
+  cartel.hidden = choque;
+  document.querySelector("[data-uno]").hidden = e === "varios";
+  document.querySelector("[data-varios]").hidden = e !== "varios";
+  document.querySelector("[data-dialogo]").hidden = !choque;
+  document.querySelector("[data-con-email]").hidden = e === "choque-sin-email";
+  document.querySelector("[data-sin-email]").hidden = e !== "choque-sin-email";
+</script>
+</body>
+</html>

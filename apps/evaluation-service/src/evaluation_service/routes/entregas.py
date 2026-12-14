@@ -33,6 +33,7 @@ import structlog
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import and_, bindparam, exists, func, not_, select, text
+from sqlalchemy import update as sa_update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -827,6 +828,42 @@ async def mark_ejercicio_completado(
 # ── Endpoints de Calificaciones ───────────────────────────────────────────
 
 
+def _conflicto_calificacion(code: str, cal: Calificacion) -> HTTPException:
+    """409 de calificacion con la nota vigente (change concurrencia-correcciones-docentes).
+
+    `code` es `calificacion_existente` (POST sobre una entrega ya calificada) o
+    `calificacion_modificada` (PATCH con una `expected_version` que ya no es la
+    vigente). Trae quien la escribio y cuando, para que el front muestre el
+    aviso de choque en vez de pisar la nota. `message` conserva un texto
+    legible para los clientes que mostraban el `detail` como string.
+    """
+    vigente = CalificacionOut.model_validate(cal)
+    mensajes = {
+        "calificacion_existente": "Esta entrega ya tiene una calificacion",
+        "calificacion_modificada": (
+            "La calificacion cambio desde que la abriste: otra persona la modifico"
+        ),
+    }
+    return HTTPException(
+        status_code=status.HTTP_409_CONFLICT,
+        detail={
+            "code": code,
+            "message": mensajes[code],
+            "calificacion": vigente.model_dump(
+                mode="json",
+                include={
+                    "nota_final",
+                    "version",
+                    "graded_by_email",
+                    "graded_at",
+                    "updated_at",
+                    "feedback_general",
+                },
+            ),
+        },
+    )
+
+
 @router.post(
     "/{entrega_id}/calificar", response_model=CalificacionOut, status_code=status.HTTP_201_CREATED
 )
@@ -839,11 +876,21 @@ async def calificar_entrega(
     """Crea calificacion. Transicion submitted -> graded.
 
     Solo docentes pueden calificar. Rechaza si no esta en submitted.
-    Rechaza si ya tiene calificacion (v1 no permite re-correccion).
+    Si ya tiene calificacion responde 409 `calificacion_existente` con la
+    calificacion vigente (change concurrencia-correcciones-docentes): el front
+    decide con eso si es la nota vieja de una re-entrega o si otro docente
+    califico mientras tanto. Ese chequeo va ANTES que el de estado: si otro
+    docente ya califico, la entrega quedo en `graded` y un 422 por estado
+    escondia el choque detras de un error tecnico.
     Emite audit log tp_calificada (structlog, no CTR chain).
     """
     entrega = await _get_or_404(db, entrega_id, para_escritura=True)
     await _assert_comision_visible(db, entrega, user)
+
+    existing_stmt = select(Calificacion).where(Calificacion.entrega_id == entrega_id)
+    existing_cal = (await db.execute(existing_stmt)).scalar_one_or_none()
+    if existing_cal is not None:
+        raise _conflicto_calificacion("calificacion_existente", existing_cal)
 
     if entrega.estado != "submitted":
         raise HTTPException(
@@ -851,29 +898,35 @@ async def calificar_entrega(
             detail=f"Solo se puede calificar entregas en 'submitted' (estado actual: '{entrega.estado}')",
         )
 
-    # Verificar que no tenga ya calificacion
-    existing_stmt = select(Calificacion).where(Calificacion.entrega_id == entrega_id)
-    existing_cal = (await db.execute(existing_stmt)).scalar_one_or_none()
-    if existing_cal is not None:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Esta entrega ya tiene una calificacion",
-        )
-
     cal = Calificacion(
         id=uuid.uuid4(),
         tenant_id=user.tenant_id,
         entrega_id=entrega_id,
         graded_by=user.id,
+        graded_by_email=user.email or None,
         nota_final=data.nota_final,
         feedback_general=data.feedback_general,
         detalle_criterios=[c.model_dump(mode="json") for c in data.detalle_criterios],
         graded_at=datetime.now(UTC),
+        version=1,
     )
     db.add(cal)
 
     entrega.estado = "graded"
-    await db.flush()
+    try:
+        await db.flush()
+    except IntegrityError:
+        # Dos docentes calificaron a la vez: los dos pasaron el chequeo de arriba
+        # y el UNIQUE(entrega_id) frenó al segundo. Es el mismo choque.
+        await db.rollback()
+        await db.execute(
+            text("SELECT set_config('app.current_tenant', :t, true)"),
+            {"t": str(user.tenant_id)},
+        )
+        ganadora = (await db.execute(existing_stmt)).scalar_one_or_none()
+        if ganadora is None:
+            raise
+        raise _conflicto_calificacion("calificacion_existente", ganadora) from None
     await db.refresh(cal)
 
     # Audit log (meta-evento, NO va al CTR chain — ADR-010)
@@ -938,6 +991,8 @@ async def recalificar_entrega(
         )
 
     updates = data.model_dump(exclude_unset=True)
+    # `expected_version` es la condicion del update, no un campo a cambiar.
+    updates.pop("expected_version", None)
     if not updates:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -948,6 +1003,28 @@ async def recalificar_entrega(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail="nota_final no puede ser null.",
         )
+
+    # Concurrencia optimista (change concurrencia-correcciones-docentes, D1):
+    # comparar y subir la version en UN solo UPDATE. Bajo READ COMMITTED, si otro
+    # docente re-califico en el medio, este UPDATE espera su commit, reevalua el
+    # WHERE contra la version nueva y no afecta filas: 409 sin tocar la nota.
+    # Sin `expected_version` (clientes viejos) la version sube igual y gana el
+    # ultimo, como antes.
+    tabla = Calificacion.__table__
+    subir_version = (
+        sa_update(tabla)
+        .where(tabla.c.id == cal.id)
+        .values(version=tabla.c.version + 1)
+        .returning(tabla.c.version)
+    )
+    if data.expected_version is not None:
+        subir_version = subir_version.where(tabla.c.version == data.expected_version)
+    nueva_version = (await db.execute(subir_version)).scalar_one_or_none()
+    # Releer: trae la version nueva (o la vigente, para el 409) y la nota que
+    # habia de verdad al momento del UPDATE, no la del SELECT de arriba.
+    await db.refresh(cal)
+    if nueva_version is None:
+        raise _conflicto_calificacion("calificacion_modificada", cal)
 
     nota_anterior = float(cal.nota_final)
 
@@ -969,6 +1046,7 @@ async def recalificar_entrega(
 
     now = datetime.now(UTC)
     cal.graded_by = user.id
+    cal.graded_by_email = user.email or None
     cal.updated_at = now
     # Normaliza el estado: una re-calificacion deja la entrega calificada.
     # Cubre el caso NB-4 de una entrega re-enviada (returned -> submitted) que
