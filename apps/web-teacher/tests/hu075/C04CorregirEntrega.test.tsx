@@ -486,8 +486,15 @@ describe("HU-075 C04b · tres pasos visibles", () => {
     await waitFor(() => expect(document.body.textContent).toMatch(/Revisaste\s+1\s+de\s+2/))
     // Aceptar no publica nada.
     // HU-088: la propuesta de devolución es un POST que no guarda nada.
+    // concurrencia-correcciones-docentes: el aviso de presencia (PUT/DELETE
+    // /presencia) tampoco toca la nota ni la entrega.
     expect(
-      pedidos.filter((p) => p.method !== "GET" && !p.url.includes("/devolucion-propuesta")),
+      pedidos.filter(
+        (p) =>
+          p.method !== "GET" &&
+          !p.url.includes("/devolucion-propuesta") &&
+          !p.url.includes("/presencia"),
+      ),
     ).toEqual([])
   })
 

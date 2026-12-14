@@ -26,19 +26,19 @@
 
 ## 4. Front: aviso de choque
 
-- [ ] 4.1 `lib/api.ts`: tipos `version`/`graded_by_email` en `Calificacion`, `expected_version` en el PATCH, error tipado que expone el `detail` del 409. Mover `recalificarEntrega` de `CorreccionesView.tsx` a `entregasDocenteApi.recalificar` (FOLLOW-UP ya anotado en el código). Verificar: `pnpm typecheck` en web-teacher.
-- [ ] 4.2 Test primero (vitest): 409 del POST con calificación posterior a `submitted_at` → muestra el diálogo y no guarda; anterior → PATCH silencioso con `expected_version`; 409 del PATCH en re-edición → diálogo; "Reemplazar" → PATCH con la versión del 409; "Dejar su nota" → recarga. Verificar: tests en rojo.
-- [ ] 4.3 Implementar D4 y D5 en `handleCalificar` y `handleRecalificar`, sacando el fallback mudo, con el `Modal` de `@platform/ui` según el mockup aprobado. Un 409 sin `calificacion` (back viejo) recarga y pregunta. Verificar: tests de 4.2 en verde, y `grep` de otros usos del `detail` de 409 de calificar sin regresiones.
+- [x] 4.1 `lib/api.ts`: tipos `version`/`graded_by_email` en `Calificacion`, `expected_version` en el PATCH, error tipado que expone el `detail` del 409. Mover `recalificarEntrega` de `CorreccionesView.tsx` a `entregasDocenteApi.recalificar` (FOLLOW-UP ya anotado en el código). Verificar: `pnpm typecheck` en web-teacher.
+- [x] 4.2 Test primero (vitest): 409 del POST con calificación posterior a `submitted_at` → muestra el diálogo y no guarda; anterior → PATCH silencioso con `expected_version`; 409 del PATCH en re-edición → diálogo; "Reemplazar" → PATCH con la versión del 409; "Dejar su nota" → recarga. Verificar: tests en rojo.
+- [x] 4.3 Implementar D4 y D5 en `handleCalificar` y `handleRecalificar`, sacando el fallback mudo, con el `Modal` de `@platform/ui` según el mockup aprobado. Un 409 sin `calificacion` (back viejo) recarga y pregunta. Verificar: tests de 4.2 en verde, y `grep` de otros usos del `detail` de 409 de calificar sin regresiones.
 
 ## 5. Front: cartel de presencia
 
-- [ ] 5.1 Test primero: el hook hace PUT al montar y cada 30 s (timers falsos), DELETE al desmontar, y el cartel aparece con los emails de la respuesta y desaparece cuando la lista llega vacía; un error del PUT no muestra nada ni rompe el formulario. Verificar: tests en rojo.
-- [ ] 5.2 `usePresenciaCorreccion` + cartel en el formulario de corrección según el mockup aprobado (D9: `useCallback`, `keepalive` en `pagehide`). Verificar: tests de 5.1 en verde.
-- [ ] 5.3 Actualizar `helpContent.correcciones` con una línea sobre el cartel y el aviso de choque. Verificar: la ayuda de Correcciones lo menciona.
+- [x] 5.1 Test primero: el hook hace PUT al montar y cada 30 s (timers falsos), DELETE al desmontar, y el cartel aparece con los emails de la respuesta y desaparece cuando la lista llega vacía; un error del PUT no muestra nada ni rompe el formulario. Verificar: tests en rojo.
+- [x] 5.2 `usePresenciaCorreccion` + cartel en el formulario de corrección según el mockup aprobado (D9: `useCallback`, `keepalive` en `pagehide`). Verificar: tests de 5.1 en verde.
+- [x] 5.3 Actualizar `helpContent.correcciones` con una línea sobre el cartel y el aviso de choque. Verificar: la ayuda de Correcciones lo menciona.
 
 ## 6. Verificación integrada
 
-- [ ] 6.1 Suite de evaluation-service y vitest de web-teacher completas, comparando los rojos contra `origin/main` (rojos ambientales conocidos). Verificar: cero regresiones nuevas.
+- [x] 6.1 Suite de evaluation-service y vitest de web-teacher completas, comparando los rojos contra `origin/main` (rojos ambientales conocidos). Verificar: cero regresiones nuevas.
 - [ ] 6.2 Prueba local con dos sesiones de docente sobre la misma entrega: cartel en las dos, choque al guardar con diálogo, re-entrega sin diálogo. Capturas a 390x844 y 1440x900 en `mockups/verify/` comparadas con los mockups aprobados; registrar `Visual verify` en `design.md`. Verificar: capturas y lista de diferencias por prioridad.
 - [ ] 6.3 `openspec validate concurrencia-correcciones-docentes --strict`. Verificar: sin errores.
 
