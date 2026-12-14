@@ -40,7 +40,7 @@
 
 - [x] 6.1 Suite de evaluation-service y vitest de web-teacher completas, comparando los rojos contra `origin/main` (rojos ambientales conocidos). Verificar: cero regresiones nuevas.
 - [ ] 6.2 Prueba local con dos sesiones de docente sobre la misma entrega: cartel en las dos, choque al guardar con diálogo, re-entrega sin diálogo. Capturas a 390x844 y 1440x900 en `mockups/verify/` comparadas con los mockups aprobados; registrar `Visual verify` en `design.md`. Verificar: capturas y lista de diferencias por prioridad.
-- [ ] 6.3 `openspec validate concurrencia-correcciones-docentes --strict`. Verificar: sin errores.
+- [x] 6.3 `openspec validate concurrencia-correcciones-docentes --strict`. Verificar: sin errores.
 
 ## Workflow follow-up
 
