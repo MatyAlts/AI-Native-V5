@@ -97,4 +97,9 @@ Un hook `usePresenciaCorreccion(entregaId)` en el formulario de corrección:
 - Mockups: `openspec/changes/concurrencia-correcciones-docentes/mockups/`
 - Approval: approved (2026-12-14, by user)
 - Preview: rendered (2026-12-14, `mockups/previews/`, 4 estados × 390x844 y 1440x900, Chrome headless)
-- Visual verify: pending
+- Visual verify: passed (2026-12-14, escritorio 1568x713; `mockups/verify/`). Dos docentes reales (docente01 y docente02) sobre la misma entrega, con academic, evaluation y api-gateway locales contra Postgres:
+  - Presencia: cada uno ve el email del otro en el cartel (`presencia-docente0*.png`).
+  - Choque al publicar: 02 publica 7, 01 publica 4 y ve el aviso con Su nota 7 / Tu nota 4; la base sigue en 7 v1 hasta que 01 elige "Reemplazar" (queda 4 v2, firmada por docente01) (`choque-al-publicar.jpg`).
+  - Choque al re-calificar: 02, con su 7 en pantalla, guarda 9 y ve el aviso con la nota 4 de 01; "Dejar su nota" no escribe nada (sigue 4 v2) (`choque-al-recalificar.jpg`).
+  - Re-entrega: tras re-entregar, publicar 6 se guarda sin aviso (6 v3).
+  - Sin diferencias con los mockups aprobados. No revisado: 390x844 (el panel de corrección ya no es responsive en celular, deuda previa) ni la carga inicial en consola (se empezó a registrar después de cargar).
