@@ -34,6 +34,29 @@ def test_setup_con_sentry_dsn_vacio_no_falla() -> None:
     )
 
 
+def test_setup_con_sentry_dsn_inicializa_sdk_con_privacidad(monkeypatch) -> None:
+    import sentry_sdk
+
+    captured: dict = {}
+    monkeypatch.setattr(sentry_sdk, "init", lambda **kw: captured.update(kw))
+    tags: dict = {}
+    monkeypatch.setattr(sentry_sdk, "set_tag", lambda k, v: tags.update({k: v}))
+
+    setup_observability(
+        service_name="tutor-service",
+        environment="staging",
+        otel_enabled=False,
+        sentry_dsn="https://public@example.invalid/1",
+    )
+
+    assert captured["dsn"] == "https://public@example.invalid/1"
+    assert captured["environment"] == "staging"
+    assert captured["send_default_pii"] is False
+    assert captured["max_request_body_size"] == "never"
+    assert captured["traces_sample_rate"] == 0.0
+    assert tags == {"service": "tutor-service"}
+
+
 def test_get_tracer_devuelve_algo_usable() -> None:
     """El tracer debe soportar start_as_current_span con context manager."""
     tracer = get_tracer("test.module")

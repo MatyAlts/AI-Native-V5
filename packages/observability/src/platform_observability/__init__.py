@@ -323,16 +323,30 @@ def _setup_sentry(config: ObservabilityConfig) -> None:
     """Captura errores críticos a Sentry."""
     try:
         import sentry_sdk
-
-        sentry_sdk.init(
-            dsn=config.sentry_dsn,
-            environment=config.environment,
-            traces_sample_rate=0.0,  # Usamos OTel para traces, Sentry solo errores
-            profiles_sample_rate=0.0,
-            release=os.environ.get("SERVICE_VERSION", "unknown"),
-        )
     except ImportError:
-        pass
+        # Con DSN configurado, que falte el SDK es un error de despliegue:
+        # no lo silenciamos (antes los eventos se perdían sin dejar rastro).
+        logging.getLogger(__name__).warning(
+            "SENTRY_DSN configurado pero sentry-sdk no está instalado; "
+            "Sentry queda deshabilitado para %s",
+            config.service_name,
+        )
+        return
+
+    sentry_sdk.init(
+        dsn=config.sentry_dsn,
+        environment=config.environment,
+        traces_sample_rate=0.0,  # Usamos OTel para traces, Sentry solo errores
+        profiles_sample_rate=0.0,
+        release=os.environ.get("SERVICE_VERSION", "unknown"),
+        # Privacidad: los servicios manejan código y conversaciones de
+        # estudiantes (datos de la tesis). Nada de PII ni bodies de request.
+        send_default_pii=False,
+        max_request_body_size="never",
+    )
+    # Tag para filtrar por servicio en el dashboard de Sentry (un proyecto,
+    # 12 servicios).
+    sentry_sdk.set_tag("service", config.service_name)
 
 
 # ── Helpers para usar en código de negocio ─────────────────────────────
