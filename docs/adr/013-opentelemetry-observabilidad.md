@@ -63,6 +63,19 @@ Convenciones:
 ### Neutras
 - Migración futura a DD/Honeycomb es viable manteniendo la instrumentación.
 
+## Nota 2026-12-16 — privacidad en Sentry
+
+La plataforma maneja código y conversaciones de estudiantes, así que Sentry se
+configura cerrado por defecto:
+
+- Backend: `send_default_pii=False`, `max_request_body_size="never"`,
+  `include_local_variables=False`. Solo errores (`traces_sample_rate=0.0`).
+- Frontends (pendiente de implementar): sin identificar al usuario, sin Session
+  Replay y sin breadcrumbs de consola, texto ni red.
+
+Límite conocido: el mensaje de una excepción puede contener texto del usuario.
+La validación del lado de la tesis está pendiente.
+
 ## Referencias
 
 - [OpenTelemetry](https://opentelemetry.io/)

@@ -2,9 +2,9 @@ name: E2E Smoke (API)
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, sentry]
   push:
-    branches: [main]
+    branches: [main, sentry]
   # Corre en cada PR contra main + pushes a main. Para que sea efectivamente
   # obligatorio (bloquee merges si falla) hay que marcarlo como `Required check`
   # en GitHub Settings -> Branches -> main -> Branch protection rules.

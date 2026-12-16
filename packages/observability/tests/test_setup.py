@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import logging
+import sys
+
 from platform_observability import (
     ObservabilityConfig,
+    _setup_sentry,
     get_meter,
     get_tracer,
     setup_metrics,
@@ -54,7 +58,25 @@ def test_setup_con_sentry_dsn_inicializa_sdk_con_privacidad(monkeypatch) -> None
     assert captured["send_default_pii"] is False
     assert captured["max_request_body_size"] == "never"
     assert captured["traces_sample_rate"] == 0.0
+    assert captured["include_local_variables"] is False
     assert tags == {"service": "tutor-service"}
+
+
+def test_sentry_con_dsn_sin_sdk_avisa_y_no_rompe(monkeypatch, caplog) -> None:
+    # None en sys.modules hace que `import sentry_sdk` lance ImportError.
+    monkeypatch.setitem(sys.modules, "sentry_sdk", None)
+    config = ObservabilityConfig(
+        service_name="tutor-service",
+        sentry_dsn="https://public@example.invalid/1",
+    )
+
+    # Directo a _setup_sentry: setup_observability reconfigura el logging y
+    # puede desconectar el handler de caplog.
+    with caplog.at_level(logging.WARNING, logger="platform_observability"):
+        _setup_sentry(config)
+
+    assert "sentry-sdk no está instalado" in caplog.text
+    assert "tutor-service" in caplog.text
 
 
 def test_get_tracer_devuelve_algo_usable() -> None:

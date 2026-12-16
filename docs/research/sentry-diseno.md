@@ -1,8 +1,7 @@
 # Sentry: estado del backend y diseño del frontend
 
-Estado: **pendiente de revisión** (juani: @JuaniSarmiento, neyen: @Nesheen).
-Las decisiones de la sección 4 las toman los revisores; la implementación
-del frontend no arranca hasta tener sus respuestas.
+Estado: **decisiones respondidas por @JuaniSarmiento** (sección 5); falta
+@Nesheen. El frontend va en una PR aparte contra `sentry`.
 
 ## 1. Backend (implementado en esta PR)
 
@@ -80,4 +79,15 @@ Sentry.
 | D6 | Nota en ADR-013 sobre privacidad | sí / no | sí |
 | D7 | CI en la rama `sentry`: `ci.yml` y `e2e-smoke.yml` solo corren en PRs y pushes a `main` | a) agregar `sentry` a sus `branches` / b) correr chequeos a mano | a |
 
-Responder en la PR, por ejemplo: `D1: a, D2: a, ...`.
+## 5. Resoluciones (@JuaniSarmiento, 2026-12-16)
+
+- D1: a (subir sourcemaps a Sentry y borrarlos del `dist`). Confirmó que hoy
+  los `.map` se sirven públicos en producción.
+- D2: a. D3: a. D5: a. D6: sí. D7: a.
+- D4: lo propuesto más `include_local_variables=False` en backend. La
+  validación de la tesis la ven con Alberto.
+- Cuenta, proyectos, DSN y `SENTRY_AUTH_TOKEN`: los gestionan ellos y se
+  cargan en EasyPanel.
+
+Aplicado en la PR del backend: D4, D6, D7. D1, D2 y D3 van en la PR del front.
+Pendiente: respuesta de @Nesheen.

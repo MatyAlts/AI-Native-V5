@@ -343,6 +343,9 @@ def _setup_sentry(config: ObservabilityConfig) -> None:
         # estudiantes (datos de la tesis). Nada de PII ni bodies de request.
         send_default_pii=False,
         max_request_body_size="never",
+        # Las variables locales de un stack trace pueden traer el código o el
+        # prompt del alumno (send_default_pii no lo cubre).
+        include_local_variables=False,
     )
     # Tag para filtrar por servicio en el dashboard de Sentry (un proyecto,
     # 12 servicios).
