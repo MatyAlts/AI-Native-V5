@@ -83,6 +83,18 @@ def setup_observability(
         _setup_sentry(config)
 
 
+def setup_error_reporting(config: ObservabilityConfig | None = None, **kwargs) -> None:
+    """Configura SOLO Sentry, sin tocar logging ni OTel.
+
+    Para los procesos sin FastAPI (workers del CTR, consumer de attestations,
+    runner, CLIs), que ya configuran su propio logging. Sin DSN no hace nada.
+    """
+    if config is None:
+        config = ObservabilityConfig(**kwargs)
+    if config.sentry_dsn:
+        _setup_sentry(config)
+
+
 def setup_metrics(config: ObservabilityConfig | None = None, **kwargs) -> None:
     """Configura SOLO metrics (sin tracing/logging/sentry).
 
@@ -133,6 +145,8 @@ def _setup_logging(config: ObservabilityConfig) -> None:
         structlog.processors.add_log_level,
         structlog.processors.TimeStamper(fmt="iso", utc=True),
         structlog.processors.StackInfoRenderer(),
+        # Antes de format_exc_info, que convierte la excepcion en texto.
+        _report_to_sentry,
         structlog.processors.format_exc_info,
     ]
     if config.log_format == "json":
@@ -148,6 +162,32 @@ def _setup_logging(config: ObservabilityConfig) -> None:
         logger_factory=structlog.PrintLoggerFactory(),
         cache_logger_on_first_use=True,
     )
+
+
+def _report_to_sentry(logger: Any, method_name: str, event_dict: dict[str, Any]) -> dict[str, Any]:
+    """Manda a Sentry los errores logueados con structlog.
+
+    structlog escribe con `PrintLoggerFactory`, sin pasar por `logging`, asi que
+    la integracion de Sentry no los ve. Solo viaja el nombre del evento y la
+    excepcion: el resto de los campos puede traer datos del alumno. Sin
+    `sentry_sdk.init` las capturas son un no-op.
+    """
+    if method_name not in ("error", "critical", "exception"):
+        return event_dict
+    try:
+        import sentry_sdk
+    except ImportError:
+        return event_dict
+
+    nombre = str(event_dict.get("event", ""))
+    exc_info = event_dict.get("exc_info")
+    with sentry_sdk.new_scope() as scope:
+        scope.set_tag("log_event", nombre[:200])
+        if exc_info:
+            sentry_sdk.capture_exception(None if exc_info is True else exc_info)
+        else:
+            sentry_sdk.capture_message(nombre, level="error")
+    return event_dict
 
 
 def _add_trace_context(logger: Any, method_name: str, event_dict: dict[str, Any]) -> dict[str, Any]:

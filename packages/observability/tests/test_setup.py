@@ -7,6 +7,7 @@ import sys
 
 from platform_observability import (
     ObservabilityConfig,
+    _report_to_sentry,
     _setup_sentry,
     get_meter,
     get_tracer,
@@ -133,3 +134,20 @@ def test_setup_observability_inicializa_metrics_implicitamente() -> None:
     meter = get_meter("test.post_setup")
     counter = meter.create_counter("post_setup_counter", description="t", unit="1")
     counter.add(1, {"foo": "bar"})  # No debe crashear independiente del provider
+
+
+def test_errores_de_structlog_llegan_a_sentry_sin_campos_extra(monkeypatch) -> None:
+    import sentry_sdk
+
+    mensajes: list[str] = []
+    excepciones: list[object] = []
+    monkeypatch.setattr(sentry_sdk, "capture_message", lambda m, **_: mensajes.append(m))
+    monkeypatch.setattr(sentry_sdk, "capture_exception", excepciones.append)
+
+    _report_to_sentry(None, "info", {"event": "no_va"})
+    _report_to_sentry(None, "error", {"event": "correccion_fallo", "codigo": "del alumno"})
+    fallo = RuntimeError("x")
+    _report_to_sentry(None, "error", {"event": "con_excepcion", "exc_info": fallo})
+
+    assert mensajes == ["correccion_fallo"]
+    assert excepciones == [fallo]
