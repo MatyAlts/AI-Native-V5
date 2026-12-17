@@ -91,3 +91,13 @@ Sentry.
 
 Aplicado en la PR del backend: D4, D6, D7. D1, D2 y D3 van en la PR del front.
 Pendiente: respuesta de @Nesheen.
+
+## 6. Frontend implementado
+
+- `packages/ui/src/sentry.ts` (`initSentry`), captura en `ErrorBoundary`, y
+  `packages/ui/sentry.vite.ts` para sourcemaps. SDK `@sentry/react` 11.
+- Diferencia con el diseño: los handlers globales son los del SDK, y se
+  descartan todos los breadcrumbs.
+- El SDK queda en el bundle aunque no haya DSN; sin DSN no hace requests.
+- Sin verificar: envío a un Sentry real, subida de sourcemaps y build Docker.
+- Límite conocido: el mensaje de una excepción puede contener texto del usuario.

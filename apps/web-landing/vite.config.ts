@@ -2,6 +2,10 @@ import path from "node:path"
 import tailwindcss from "@tailwindcss/vite"
 import react from "@vitejs/plugin-react"
 import { defineConfig } from "vite"
+import { sentryBuild } from "../../packages/ui/sentry.vite"
+
+// Sourcemaps solo cuando se pueden subir a Sentry (y borrar de dist/).
+const sentry = sentryBuild()
 
 export default defineConfig({
   // Se sirve bajo /landing/ (ver infrastructure/nginx-frontends.conf). La raiz
@@ -9,7 +13,7 @@ export default defineConfig({
   // de alumnos del piloto en curso. Sin este `base`, los assets del bundle se
   // pedirian a /assets/* y nginx los resolveria contra web-student (404).
   base: "/landing/",
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), ...sentry.plugins],
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),
@@ -20,6 +24,6 @@ export default defineConfig({
   },
   build: {
     outDir: "dist",
-    sourcemap: true,
+    sourcemap: sentry.sourcemap,
   },
 })

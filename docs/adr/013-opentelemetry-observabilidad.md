@@ -70,8 +70,9 @@ configura cerrado por defecto:
 
 - Backend: `send_default_pii=False`, `max_request_body_size="never"`,
   `include_local_variables=False`. Solo errores (`traces_sample_rate=0.0`).
-- Frontends (pendiente de implementar): sin identificar al usuario, sin Session
-  Replay y sin breadcrumbs de consola, texto ni red.
+- Frontends (`packages/ui/src/sentry.ts`): sin identificar al usuario, sin
+  Session Replay, sin breadcrumbs, `dataCollection` apagado y URLs sin query ni
+  ids. Los sourcemaps se suben a Sentry y nunca se sirven.
 
 Límite conocido: el mensaje de una excepción puede contener texto del usuario.
 La validación del lado de la tesis está pendiente.
