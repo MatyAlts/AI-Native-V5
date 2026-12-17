@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+import logging
+import sys
+
 from platform_observability import (
     ObservabilityConfig,
+    _report_to_sentry,
+    _setup_sentry,
     get_meter,
     get_tracer,
     setup_metrics,
@@ -32,6 +37,47 @@ def test_setup_con_sentry_dsn_vacio_no_falla() -> None:
         otel_enabled=False,
         sentry_dsn="",
     )
+
+
+def test_setup_con_sentry_dsn_inicializa_sdk_con_privacidad(monkeypatch) -> None:
+    import sentry_sdk
+
+    captured: dict = {}
+    monkeypatch.setattr(sentry_sdk, "init", lambda **kw: captured.update(kw))
+    tags: dict = {}
+    monkeypatch.setattr(sentry_sdk, "set_tag", lambda k, v: tags.update({k: v}))
+
+    setup_observability(
+        service_name="tutor-service",
+        environment="staging",
+        otel_enabled=False,
+        sentry_dsn="https://public@example.invalid/1",
+    )
+
+    assert captured["dsn"] == "https://public@example.invalid/1"
+    assert captured["environment"] == "staging"
+    assert captured["send_default_pii"] is False
+    assert captured["max_request_body_size"] == "never"
+    assert captured["traces_sample_rate"] == 0.0
+    assert captured["include_local_variables"] is False
+    assert tags == {"service": "tutor-service"}
+
+
+def test_sentry_con_dsn_sin_sdk_avisa_y_no_rompe(monkeypatch, caplog) -> None:
+    # None en sys.modules hace que `import sentry_sdk` lance ImportError.
+    monkeypatch.setitem(sys.modules, "sentry_sdk", None)
+    config = ObservabilityConfig(
+        service_name="tutor-service",
+        sentry_dsn="https://public@example.invalid/1",
+    )
+
+    # Directo a _setup_sentry: setup_observability reconfigura el logging y
+    # puede desconectar el handler de caplog.
+    with caplog.at_level(logging.WARNING, logger="platform_observability"):
+        _setup_sentry(config)
+
+    assert "sentry-sdk no está instalado" in caplog.text
+    assert "tutor-service" in caplog.text
 
 
 def test_get_tracer_devuelve_algo_usable() -> None:
@@ -88,3 +134,20 @@ def test_setup_observability_inicializa_metrics_implicitamente() -> None:
     meter = get_meter("test.post_setup")
     counter = meter.create_counter("post_setup_counter", description="t", unit="1")
     counter.add(1, {"foo": "bar"})  # No debe crashear independiente del provider
+
+
+def test_errores_de_structlog_llegan_a_sentry_sin_campos_extra(monkeypatch) -> None:
+    import sentry_sdk
+
+    mensajes: list[str] = []
+    excepciones: list[object] = []
+    monkeypatch.setattr(sentry_sdk, "capture_message", lambda m, **_: mensajes.append(m))
+    monkeypatch.setattr(sentry_sdk, "capture_exception", excepciones.append)
+
+    _report_to_sentry(None, "info", {"event": "no_va"})
+    _report_to_sentry(None, "error", {"event": "correccion_fallo", "codigo": "del alumno"})
+    fallo = RuntimeError("x")
+    _report_to_sentry(None, "error", {"event": "con_excepcion", "exc_info": fallo})
+
+    assert mensajes == ["correccion_fallo"]
+    assert excepciones == [fallo]

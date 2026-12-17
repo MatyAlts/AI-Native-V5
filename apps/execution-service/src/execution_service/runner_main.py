@@ -47,6 +47,7 @@ from collections.abc import AsyncIterator
 from typing import Literal
 
 from fastapi import FastAPI, Header, HTTPException, status
+from platform_observability import setup_error_reporting
 from pydantic import BaseModel, Field
 
 from execution_service.config import settings
@@ -204,6 +205,11 @@ def _problema_de_imagen(variable: str, imagen: str) -> str | None:
 
 @contextlib.asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    setup_error_reporting(
+        service_name="execution-runner",
+        environment=settings.environment,
+        sentry_dsn=settings.sentry_dsn,
+    )
     problemas = verificar_configuracion_segura()
     if problemas:
         detalle = "\n".join(f"  - {p}" for p in problemas)

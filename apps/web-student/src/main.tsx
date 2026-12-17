@@ -1,6 +1,6 @@
 import { ClerkProvider, useAuth, useUser } from "@clerk/clerk-react"
 import { installApiFetchInterceptor } from "@platform/auth-client/fetch"
-import { ConfirmProvider, ErrorBoundary } from "@platform/ui"
+import { ConfirmProvider, ErrorBoundary, initSentry } from "@platform/ui"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { RouterProvider, createRouter } from "@tanstack/react-router"
 import { StrictMode, useEffect } from "react"
@@ -15,6 +15,9 @@ import {
 import { localizacionClerk } from "./lib/clerkEnEspanol"
 import { routeTree } from "./routeTree.gen"
 import { debeIrAlPanelDocente } from "./utils/modoVista"
+
+// Antes que todo, para capturar tambien los errores de arranque.
+initSentry({ app: "web-student", env: import.meta.env })
 
 const CLERK_PUBLISHABLE_KEY = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY as string
 

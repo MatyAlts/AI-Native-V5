@@ -1,12 +1,15 @@
 import { ClerkProvider, SignIn, SignedIn, SignedOut } from "@clerk/clerk-react"
 import { installApiFetchInterceptor } from "@platform/auth-client/fetch"
-import { ConfirmProvider, ErrorBoundary } from "@platform/ui"
+import { ConfirmProvider, ErrorBoundary, initSentry } from "@platform/ui"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 import App from "./App"
 import "./index.css"
 import { SELECTED_TENANT_STORAGE_KEY } from "./constants"
+
+// Antes que todo, para capturar tambien los errores de arranque.
+initSentry({ app: "web-admin", env: import.meta.env })
 
 const CLERK_PUBLISHABLE_KEY = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY as string
 // Dev sin Clerk: si no hay publishable key, la identidad la inyecta el proxy
