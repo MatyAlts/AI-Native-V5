@@ -23,7 +23,7 @@ jobs:
           SENTRY_ORG: ${{ vars.SENTRY_ORG }}
           SENTRY_PROJECT: ${{ vars.SENTRY_PROJECT }}
         run: |
-          for name in SENTRY_AUTH_TOKEN VITE_API_URL VITE_CLERK_PUBLISHABLE_KEY VITE_SENTRY_DSN VITE_SENTRY_ENVIRONMENT SENTRY_ORG SENTRY_PROJECT; do
+          for name in SENTRY_AUTH_TOKEN VITE_CLERK_PUBLISHABLE_KEY VITE_SENTRY_DSN VITE_SENTRY_ENVIRONMENT SENTRY_ORG SENTRY_PROJECT; do
             [ -n "${!name}" ] || { echo "::error::Missing $name"; exit 1; }
           done
       - name: Image metadata
