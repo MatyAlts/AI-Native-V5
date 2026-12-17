@@ -33,7 +33,7 @@ ENV VITE_SENTRY_ENVIRONMENT=$VITE_SENTRY_ENVIRONMENT
 ARG VITE_SENTRY_RELEASE=
 ENV VITE_SENTRY_RELEASE=$VITE_SENTRY_RELEASE
 # Subida de sourcemaps. ARG sin ENV: solo existen en la etapa builder.
-ARG SENTRY_AUTH_TOKEN=
+# Token via BuildKit secret mount during the build.
 ARG SENTRY_ORG=
 ARG SENTRY_PROJECT=
 
@@ -86,7 +86,7 @@ COPY apps/web-landing/ apps/web-landing/
 COPY tests/fixtures/ tests/fixtures/
 
 # Build de los 4 frontends. Cada uno produce apps/<name>/dist/.
-RUN pnpm --filter @platform/web-admin   build \
+RUN --mount=type=secret,id=sentry_auth_token if [ -f /run/secrets/sentry_auth_token ]; then export SENTRY_AUTH_TOKEN="$(cat /run/secrets/sentry_auth_token)"; fi && pnpm --filter @platform/web-admin   build \
  && pnpm --filter @platform/web-teacher build \
  && pnpm --filter @platform/web-student build \
  && pnpm --filter @platform/web-landing build
