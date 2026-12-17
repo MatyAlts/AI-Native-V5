@@ -1,13 +1,12 @@
 name: Frontend image
 on:
   workflow_dispatch:
-  push: { branches: [ci/frontend-buildkit-secret] }
 permissions:
   contents: read
   packages: write
 jobs:
   build:
-    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/ci/frontend-buildkit-secret'
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: frontend-image
     steps:
