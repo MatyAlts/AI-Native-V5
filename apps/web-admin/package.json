@@ -22,7 +22,7 @@
     "@tanstack/react-router": "^1.90.0",
     "@tanstack/react-table": "^8.20.0",
     "clsx": "^2.1.0",
-    "keycloak-js": "^25.0.0",
+    "keycloak-js": "^26.2.5",
     "lucide-react": "^0.460.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",

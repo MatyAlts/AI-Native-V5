@@ -16,7 +16,7 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "keycloak-js": "^25.0.0",
+    "keycloak-js": "^26.2.5",
     "react": "^19.0.0"
   },
   "peerDependencies": {
