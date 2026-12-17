@@ -2843,6 +2843,7 @@ dependencies = [
     { name = "opentelemetry-api" },
     { name = "opentelemetry-sdk" },
     { name = "pydantic" },
+    { name = "sentry-sdk" },
     { name = "structlog" },
 ]
 
@@ -2853,7 +2854,6 @@ full = [
     { name = "opentelemetry-instrumentation-httpx" },
     { name = "opentelemetry-instrumentation-redis" },
     { name = "opentelemetry-instrumentation-sqlalchemy" },
-    { name = "sentry-sdk" },
 ]
 
 [package.dev-dependencies]
@@ -2872,7 +2872,7 @@ requires-dist = [
     { name = "opentelemetry-instrumentation-sqlalchemy", marker = "extra == 'full'", specifier = ">=0.48b0" },
     { name = "opentelemetry-sdk", specifier = ">=1.27" },
     { name = "pydantic", specifier = ">=2.0" },
-    { name = "sentry-sdk", marker = "extra == 'full'", specifier = ">=2.15" },
+    { name = "sentry-sdk", specifier = ">=2.15" },
     { name = "structlog", specifier = ">=24.4" },
 ]
 provides-extras = ["full"]

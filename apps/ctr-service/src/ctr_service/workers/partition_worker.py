@@ -27,6 +27,7 @@ from typing import Any, cast
 from uuid import UUID
 
 import redis.asyncio as redis
+from platform_observability import setup_error_reporting
 from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import DBAPIError, InterfaceError, OperationalError
@@ -896,6 +897,11 @@ async def run_worker(partition: int) -> None:
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
+    setup_error_reporting(
+        service_name="ctr-worker",
+        environment=settings.environment,
+        sentry_dsn=settings.sentry_dsn,
     )
 
     # Resiliencia (FIX-20): health check + retry. No cambia la semántica de

@@ -24,6 +24,19 @@ ENV VITE_API_URL=$VITE_API_URL
 ARG VITE_CLERK_PUBLISHABLE_KEY=
 ENV VITE_CLERK_PUBLISHABLE_KEY=$VITE_CLERK_PUBLISHABLE_KEY
 
+# Sentry (opcional). Sin DSN los bundles no envian nada.
+ARG VITE_SENTRY_DSN=
+ENV VITE_SENTRY_DSN=$VITE_SENTRY_DSN
+ARG VITE_SENTRY_ENVIRONMENT=production
+ENV VITE_SENTRY_ENVIRONMENT=$VITE_SENTRY_ENVIRONMENT
+# Hash del commit desplegado.
+ARG VITE_SENTRY_RELEASE=
+ENV VITE_SENTRY_RELEASE=$VITE_SENTRY_RELEASE
+# Subida de sourcemaps. ARG sin ENV: solo existen en la etapa builder.
+ARG SENTRY_AUTH_TOKEN=
+ARG SENTRY_ORG=
+ARG SENTRY_PROJECT=
+
 # pnpm via corepack (incluido en Node 20).
 RUN corepack enable && corepack prepare pnpm@9.12.0 --activate
 
@@ -104,6 +117,8 @@ COPY --from=builder /repo/apps/web-admin/dist/   /usr/share/nginx/html/admin/
 COPY --from=builder /repo/apps/web-teacher/dist/ /usr/share/nginx/html/teacher/
 COPY --from=builder /repo/apps/web-student/dist/ /usr/share/nginx/html/student/
 COPY --from=builder /repo/apps/web-landing/dist/ /usr/share/nginx/html/landing/
+# Red de seguridad: ningun sourcemap se sirve.
+RUN find /usr/share/nginx/html -name '*.map' -delete
 
 
 # nginx:alpine ya tiene CMD por default: nginx -g 'daemon off;'.

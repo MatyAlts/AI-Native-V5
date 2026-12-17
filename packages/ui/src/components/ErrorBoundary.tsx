@@ -1,3 +1,4 @@
+import { captureException } from "@sentry/react"
 import { Component, type ErrorInfo, type ReactNode } from "react"
 import { Button } from "./Button"
 
@@ -34,8 +35,9 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   }
 
   componentDidCatch(error: Error, info: ErrorInfo): void {
-    // Deja rastro en la consola para debug (Sentry/logging real es agenda aparte).
     console.error("[ErrorBoundary] error atrapado:", error, info.componentStack)
+    // Sin `initSentry` (no hay DSN) es un no-op.
+    captureException(error, { contexts: { react: { componentStack: info.componentStack } } })
   }
 
   private handleRetry = (): void => {

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import logging
 import secrets
 from collections.abc import Awaitable, Callable
 from datetime import datetime
@@ -38,6 +39,8 @@ from tutor_service.services.evaluation_client import EvaluationClient
 from tutor_service.services.guardrails import OveruseDetector
 from tutor_service.services.session import SeqReservationPendingError, SessionManager
 from tutor_service.services.tutor_core import TutorCore
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/v1/episodes", tags=["tutor"])
 
@@ -615,8 +618,11 @@ async def send_message(
                 yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
         except ValueError as e:
             yield f"data: {json.dumps({'type': 'error', 'message': str(e)})}\n\n"
-        except Exception as e:
-            yield f"data: {json.dumps({'type': 'error', 'message': f'Internal error: {e}'})}\n\n"
+        except Exception:
+            # El status ya es 200: sin este log la falla no llega a Sentry. Al
+            # alumno no se le muestra el texto interno de la excepcion.
+            logger.exception("tutor_interact_fallo episode_id=%s", episode_id)
+            yield f"data: {json.dumps({'type': 'error', 'message': 'Internal error'})}\n\n"
 
     return StreamingResponse(
         event_stream(),

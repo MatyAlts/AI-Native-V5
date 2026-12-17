@@ -9,6 +9,9 @@ dependencies = [
     "opentelemetry-api>=1.27",
     "opentelemetry-sdk>=1.27",
     "pydantic>=2.0",
+    # Base (no solo `full`): los servicios dependen del package sin extras y
+    # sin esto el SDK nunca se instalaba aunque hubiera SENTRY_DSN.
+    "sentry-sdk>=2.15",
 ]
 
 [project.optional-dependencies]
@@ -18,7 +21,6 @@ full = [
     "opentelemetry-instrumentation-httpx>=0.48b0",
     "opentelemetry-instrumentation-sqlalchemy>=0.48b0",
     "opentelemetry-instrumentation-redis>=0.48b0",
-    "sentry-sdk>=2.15",
 ]
 
 [dependency-groups]

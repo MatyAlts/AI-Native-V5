@@ -328,6 +328,21 @@ Si publicas `web-admin`, `web-teacher` o `web-student` con Vite, el proxy de `/a
 - Configura `VITE_API_URL` con la URL publica del gateway (ej. `https://api.tudominio.com`). Si usas URL interna (`http://api-gateway:8000`), solo sirve cuando quien resuelve esa URL es otro contenedor, no el navegador del usuario final.
 - Evita hostnames mal tipeados: el nombre interno debe coincidir exactamente con el service name de EasyPanel (sin inventar `_` o `-`).
 
+#### Sentry en los frontends (opcional)
+
+Cargar como **Build Args** de `infrastructure/frontends.Dockerfile`:
+
+| Build Arg | Valor |
+|---|---|
+| `VITE_SENTRY_DSN` | DSN del proyecto de front (uno para las 4 apps; se filtra por el tag `app`) |
+| `VITE_SENTRY_ENVIRONMENT` | `production` (default) |
+| `VITE_SENTRY_RELEASE` | hash del commit desplegado |
+| `SENTRY_AUTH_TOKEN` | secreto, para subir sourcemaps |
+| `SENTRY_ORG`, `SENTRY_PROJECT` | slugs de Sentry |
+
+Sin DSN no se envía nada. Sin token, org y proyecto no se generan sourcemaps.
+Con ellos se suben a Sentry y se borran del bundle; si la subida falla, falla el build.
+
 Ejemplo recomendado para frontends publicados por dominio:
 
 ```env

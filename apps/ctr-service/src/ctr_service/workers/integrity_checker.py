@@ -21,8 +21,10 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
+from platform_observability import setup_error_reporting
 from sqlalchemy import select, update
 
+from ctr_service.config import settings
 from ctr_service.db.session import get_engine, get_session_factory
 from ctr_service.metrics import ctr_episodes_integrity_compromised_total
 from ctr_service.models import Episode, Event
@@ -104,7 +106,7 @@ class IntegrityChecker:
             if is_valid:
                 valid += 1
             else:
-                logger.warning("integrity_violation episode_id=%s", ep.id)
+                logger.error("integrity_violation episode_id=%s", ep.id)
                 new_compromised.append(ep.id)
                 await self._mark_compromised(ep.id, ep.tenant_id)
 
@@ -202,6 +204,11 @@ async def run_cli(args: argparse.Namespace) -> int:
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
+    setup_error_reporting(
+        service_name="ctr-integrity-checker",
+        environment=settings.environment,
+        sentry_dsn=settings.sentry_dsn,
     )
 
     engine = get_engine()

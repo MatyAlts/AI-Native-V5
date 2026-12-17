@@ -6,6 +6,10 @@ Bitácora de sesiones de trabajo significativas. Lo que vive acá es **changelog
 
 ---
 
+## 2026-12-16 — Sentry en backend y frontends
+
+El backend ya tenía `_setup_sentry`, pero `sentry-sdk` estaba solo en el extra `full`, que ningún servicio pide: con `SENTRY_DSN` los eventos se perdían en silencio. En los frontends no había nada y los `.map` se servían públicos en producción. Decisiones y límites: `docs/research/sentry-diseno.md` y ADR-013. Va contra la rama `sentry`; falta probar con un Sentry real.
+
 ## 2026-12-04 — Corpus de guardrails 1.7.0: la ráfaga de sobreuso salta con 10 mensajes (HU-095)
 
 En la corrida 08 la señal por reglas marcó «Dependiente (sobreuso) · Intervenir» en 10 de 12 episodios, incluido el alumno al que el juez le dio Reflexiva 1,0. El disparador era `overuse_v1_6_0_burst`, con 6 mensajes en 300 s.
