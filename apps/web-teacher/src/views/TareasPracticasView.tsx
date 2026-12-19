@@ -1412,10 +1412,16 @@ function ComposicionModal({
     if (selectedIds.size === 0) return
     setAdding(true)
     setError(null)
+    // Se agregan TODOS los seleccionados, no solo los que pasan el filtro de
+    // ahora: el docente busca uno, lo tilda, busca otro... y el boton dice
+    // "Agregar N". Antes se filtraba contra `visibles` y los tildados bajo
+    // otra busqueda se perdian en silencio. Orden por titulo; los POST son
+    // secuenciales para asignar `orden` incremental sin colisiones.
+    const toAdd = disponibles
+      .filter((ej) => selectedIds.has(ej.id))
+      .sort((a, b) => a.titulo.localeCompare(b.titulo, "es"))
+    const agregados = new Set<string>()
     try {
-      // Insertamos en el orden visible (por titulo) de los seleccionados. Los
-      // POST son secuenciales para asignar `orden` incremental sin colisiones.
-      const toAdd = visibles.filter((ej) => selectedIds.has(ej.id))
       let nextOrden = pairs.length > 0 ? Math.max(...pairs.map((p) => p.orden)) + 1 : 1
       for (const ej of toAdd) {
         await tpEjerciciosApi.add(
@@ -1423,12 +1429,20 @@ function ComposicionModal({
           { ejercicio_id: ej.id, orden: nextOrden, peso_en_tp: nuevoPeso },
           getToken,
         )
+        agregados.add(ej.id)
         nextOrden += 1
       }
       setSelectedIds(new Set())
       setNuevoPeso("1.0")
       await fetchPairs()
     } catch (e) {
+      // Si falla a mitad, los que ya entraron salen de la seleccion y la lista
+      // se refresca: reintentar agrega solo los que faltan, sin chocar con el
+      // `orden` ni duplicar.
+      if (agregados.size > 0) {
+        setSelectedIds((prev) => new Set([...prev].filter((id) => !agregados.has(id))))
+        await fetchPairs()
+      }
       setError(String(e))
     } finally {
       setAdding(false)
