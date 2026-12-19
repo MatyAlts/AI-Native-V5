@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Mockup en celular (390 px)</title>
+<style>
+  body { margin: 0; background: #e5e7eb; }
+  iframe { display: block; width: 390px; height: 844px; border: 0; background: #fff; }
+</style>
+</head>
+<body>
+<!-- Chrome headless no baja de cierto ancho de ventana: el celular se simula con un iframe de 390 px. -->
+<iframe id="f" title="Mockup a 390 px"></iframe>
+<script>
+  document.getElementById("f").src = "correccion-concurrencia.html" + location.search;
+</script>
+</body>
+</html>

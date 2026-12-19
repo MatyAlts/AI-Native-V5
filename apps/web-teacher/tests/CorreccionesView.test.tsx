@@ -755,16 +755,18 @@ describe("CorreccionesView — re-entrega (submitted con calificacion previa)", 
     expect(w[0].url).toContain("/calificar")
   })
 
-  it("si el POST responde 409 reintenta con PATCH y no muestra el error al docente", async () => {
-    // Sin calificacion previa visible (sondeo viejo/fallido) pero el back ya la tiene.
+  it("si el POST responde 409 y la nota no aparece, NO reintenta a ciegas con PATCH", async () => {
+    // Antes el 409 se reintentaba con PATCH sin mirar, y eso pisaba la nota de
+    // otro docente (change concurrencia-correcciones-docentes). Los casos con la
+    // nota vigente estan en CorreccionesChoque.test.tsx; aca, sin nota que
+    // mostrar, se informa el error y no se escribe nada mas.
     const calls = stubFetch({ previa: null, postStatus: 409 })
     await abrirEntrega()
     await calificarConNotaYFeedback()
     await waitFor(() => {
-      expect(screen.getByTestId("devolver-btn")).toBeDefined()
+      expect(screen.getByText(/ya tiene una calificacion/)).toBeDefined()
     })
-    expect(escrituras(calls).map((c) => c.method)).toEqual(["POST", "PATCH"])
-    expect(screen.queryByText(/ya tiene una calificacion/)).toBeNull()
+    expect(escrituras(calls).map((c) => c.method)).toEqual(["POST"])
   })
 
   it("re-entrega: muestra la nota anterior como referencia y el form arranca vacio", async () => {

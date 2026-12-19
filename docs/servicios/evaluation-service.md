@@ -49,8 +49,11 @@ Todos los endpoints exigen `X-Tenant-Id` + `X-User-Id` + `X-User-Roles` inyectad
 | `GET` | `/api/v1/entregas/{id}` | Detalle. | `entrega:read` |
 | `POST` | `/api/v1/entregas/{id}/submit` | `draft → submitted`. Emite `tp_entregada` a structlog. | `entrega:update` (estudiante) |
 | `PATCH` | `/api/v1/entregas/{id}/ejercicio/{n}` | Marcar ejercicio individual completado en `ejercicio_estados`. | `entrega:update` |
-| `POST` | `/api/v1/entregas/{id}/calificar` | `submitted → graded`. Crea `Calificacion`. Emite `tp_calificada` a structlog. | `calificacion:create` (docente+) |
+| `POST` | `/api/v1/entregas/{id}/calificar` | `submitted → graded`. Crea `Calificacion` (`version=1`, `graded_by_email`). Emite `tp_calificada` a structlog. Si ya hay calificación: **409 `calificacion_existente`** con la vigente (se chequea antes que el estado). | `calificacion:create` (docente+) |
+| `PATCH` | `/api/v1/entregas/{id}/calificacion` | Re-califica in-place. Con `expected_version` distinta de la vigente: **409 `calificacion_modificada`** sin tocar la nota. Sin `expected_version`, gana el último (compatibilidad). Sube `version`. | `calificacion:update` |
 | `GET` | `/api/v1/entregas/{id}/calificacion` | Leer la `Calificacion`. | `calificacion:read` |
+| `PUT` | `/api/v1/entregas/{id}/presencia` | Aviso "lo estoy corrigiendo" (cada 30 s desde el front). Devuelve `{otros: [{email, desde}]}`: los otros docentes con aviso de **90 s** o menos. No bloquea nada. El dueño de la entrega recibe 404. | `calificacion:create` + comisión |
+| `DELETE` | `/api/v1/entregas/{id}/presencia` | Saca el aviso propio. 204 siempre. | `calificacion:create` |
 | `POST` | `/api/v1/entregas/{id}/return` | `graded → returned`. | `entrega:update` (docente+) |
 | `GET` | `/health`, `/health/ready` | Health real con `check_postgres` (epic `real-health-checks`, 2026-05-04). | Ninguna |
 
@@ -102,6 +105,8 @@ Base lógica: **`academic_main`** (compartida). Migraciones Alembic propias en `
   - `calificado_por` (UUID del docente).
   - `created_at`.
   - Constraint UNIQUE `(tenant_id, entrega_id)` — una calificación por entrega.
+  - `version` (int, 1 al crear, +1 por re-calificación) y `graded_by_email` (NULL en las anteriores al 14/12/2026): concurrencia optimista entre docentes. Los dos 409 traen `detail = {code, message, calificacion: {nota_final, version, graded_by_email, graded_at, updated_at, feedback_general}}`. Change `concurrencia-correcciones-docentes`.
+- **`presencias_correccion`**: quién tiene abierta una entrega para corregir. UNIQUE `(entrega_id, user_id)`, RLS por tenant. Vence sola por `ultimo_aviso` (90 s); cada `PUT` borra las filas de esa entrega con más de 10 min. Aviso, no bloqueo.
 
 **RLS**: ambas tablas con policy `tenant_isolation`. Como comparte la base con academic-service, ambos servicios respetan el `SET LOCAL app.current_tenant` independientemente — ADR-003 no se rompe porque no hay JOINs cross-service en SQL (sólo refs por UUID).
 

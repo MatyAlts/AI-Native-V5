@@ -259,6 +259,12 @@ class CalificacionUpdate(BaseModel):
     nota_final: Decimal | None = Field(default=None, ge=0, le=10)
     feedback_general: str | None = None
     detalle_criterios: list[CriterioCalificacion] | None = None
+    # Concurrencia optimista (change concurrencia-correcciones-docentes): la
+    # `version` de la calificacion que vio el docente. Si ya no es la vigente,
+    # el PATCH responde 409 `calificacion_modificada` sin tocar nada. Opcional
+    # para no romper clientes que no la mandan: sin ella, gana el ultimo.
+    # No cuenta como "campo a actualizar".
+    expected_version: int | None = Field(default=None, ge=1)
 
 
 class CalificacionOut(BaseModel):
@@ -284,6 +290,10 @@ class CalificacionOut(BaseModel):
     graded_at: datetime
     updated_at: datetime | None = None
     created_at: datetime
+    # Token de concurrencia: 1 al crear, +1 por re-calificacion.
+    version: int = 1
+    # Email de quien escribio la nota vigente. None en las anteriores a este cambio.
+    graded_by_email: str | None = None
 
     @field_validator("nota_final", mode="before")
     @classmethod
