@@ -17,6 +17,13 @@ export { Sidebar } from "./components/Sidebar"
 export type { NavItem, NavGroup, SidebarProps } from "./components/Sidebar"
 export { MarkdownRenderer } from "./components/MarkdownRenderer"
 export { HtmlAislado, documentoAislado } from "./components/HtmlAislado"
+export {
+  crearInterpreteAislado,
+  documentoInterprete,
+  ErrorInterpreteAislado,
+  type InterpreteAislado,
+  type InterpreteAisladoOpciones,
+} from "./utils/interpreteAislado"
 export { DiagramaFlujo, type DiagramaFlujoProps } from "./components/DiagramaFlujo"
 export { ReadonlyField } from "./components/ReadonlyField"
 export { Modal } from "./components/Modal"
