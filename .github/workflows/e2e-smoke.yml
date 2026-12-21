@@ -10,6 +10,9 @@ on:
   # en GitHub Settings -> Branches -> main -> Branch protection rules.
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -53,10 +56,10 @@ jobs:
           --health-retries 10
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v3
+        uses: astral-sh/setup-uv@caf0cab7a618c569241d31dcd442f54681755d39 # v3
         with:
           # enable-cache desactivado: setup-uv cachea contra `**/uv.lock` y ese
           # archivo NO esta versionado (.gitignore). Con cache activada la action
@@ -197,7 +200,7 @@ jobs:
 
       - name: Subir logs como artifact (si fallo)
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: piloto-logs
           # upload-artifact resuelve paths contra el workspace root, no contra
