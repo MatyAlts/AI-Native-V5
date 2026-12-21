@@ -45,8 +45,8 @@ Todas las rutas (salvo health) leen la identidad de los headers del [api-gateway
 
 | Método | Ruta | Permiso | Qué hace |
 |---|---|---|---|
-| `POST`, `GET` | `/api/v1/comisiones` | `comision:create/read` | Alta y listado (filtros `materia_id`, `periodo_id`). |
-| `POST` | `/api/v1/comisiones/join` | autenticado | Auto-inscripción con `invite_code`. Inscribe solo al caller y reactiva una inscripción borrada si existe. Rate limit por actor y por código (Redis). |
+| `POST`, `GET` | `/api/v1/comisiones` | `comision:create/read` | Alta y listado (filtros `materia_id`, `periodo_id`). El listado general es para supervisión (`superadmin`, `docente_admin`); el resto recibe lista vacía y pide las suyas por `/comisiones/mis`. |
+| `POST` | `/api/v1/comisiones/join` | autenticado | Auto-inscripción con `invite_code`. Inscribe solo al caller y reactiva una inscripción borrada si existe. Rate limit por actor y por código (Redis). La respuesta no incluye el `invite_code`. |
 | `GET` | `/api/v1/comisiones/mis` | `comision:read` | Comisiones donde el caller está en `usuarios_comision` (docentes). No incluye inscripciones de alumnos: para eso, `GET /materias/mias`. |
 | `GET/PATCH/DELETE` | `/api/v1/comisiones/{id}` | `comision:*` | Detalle, edición, baja lógica. |
 | `GET` | `/api/v1/comisiones/{id}/config-hashes` | `comision:read` | Hashes de configuración vigentes (consulta al classifier). |
@@ -142,6 +142,7 @@ Variables de [`config.py`](../../apps/academic-service/src/academic_service/conf
 - **Con Clerk toda cuenta trae `estudiante,docente`**: el control real entre alumno y docente es por membresía (`assert_comision_member`), no por rol. El filtro de contenido sensible de `services/content_visibility.py` (`FULL_CONTENT_ROLES`: tests ocultos, pistas, banco socrático) es por rol e incluye `docente`.
 - **Bulk-import centralizado acá** ([ADR-029](../adr/029-bulk-import-inscripciones.md), [ADR-030](../adr/030-deprecate-enrollment-service.md)): una entidad nueva va a `SUPPORTED_ENTITIES` de `services/bulk_import.py` y a `_RESOURCE_BY_ENTITY` de `routes/bulk.py`.
 - **CTR apunta a la instancia, nunca a la plantilla** ([ADR-016](../adr/016-tp-template-instance.md)): `Episode.problema_id = TareaPractica.id`. Editar una instancia que sale de una plantilla la marca `has_drift=true`.
+- **El `invite_code` de una comisión lo ve su staff**: listados, detalle y edición de comisiones lo devuelven solo a quien tiene fila en `usuarios_comision` para esa comisión, o a supervisión (`_comisiones_con_codigo_visible` en `routes/comisiones.py`). Para el resto sale `null`. Con el código una cuenta se inscribe sola.
 - **Versionado inmutable**: un TP `published` no se edita; se crea otra versión con `new-version`.
 - **Casbin**: la fuente de verdad es [`seeds/casbin_policies.py`](../../apps/academic-service/src/academic_service/seeds/casbin_policies.py) (225 policies). Contarlas con `grep -c "^    (" apps/academic-service/src/academic_service/seeds/casbin_policies.py`. Después de `make seed-casbin` hay que **reiniciar** el servicio: el enforcer en memoria no se refresca, ni con `--reload`.
 - **`IntegrityError` → 409**: un handler global en `main.py` traduce violaciones de unicidad.
