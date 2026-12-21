@@ -43,10 +43,13 @@ Todos desde el arranque, no agregados despues:
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import re
 import unicodedata
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from uuid import uuid4
 
 from execution_service.config import settings
@@ -118,9 +121,17 @@ class DockerRunResult:
     stderr: str
     timed_out: bool
     compile_failed: bool
+    # La corrida se corto porque el programa paso el tope de salida. Va con
+    # `exit_code=-1`: se trata como error del programa, no como infraestructura.
+    salida_excedida: bool = False
 
 
-def _acotar(crudo: bytes) -> str:
+# Tamano de cada lectura del pipe. La memoria por corrida queda acotada por el
+# tope de salida mas un bloque, no por lo que el programa llegue a imprimir.
+_BLOQUE_LECTURA = 64 * 1024
+
+
+def _acotar(crudo: bytes, *, parcial: bool = False) -> str:
     """Corta la salida en `execution_max_output_bytes` y lo AVISA.
 
     POR QUE EXISTE (reporte de una alumna de Prog 2, 2026-09-01)
@@ -143,15 +154,8 @@ def _acotar(crudo: bytes) -> str:
     completa, y el alumno buscaria el error en la logica de su programa en vez
     de en la cantidad que imprime.
 
-    LO QUE ESTO **NO** ARREGLA
-    --------------------------
-    El pico de memoria del proceso HOST durante la corrida sigue sin techo:
-    `communicate()` ya leyo todo antes de que esta funcion vea un byte. Acotarlo
-    de verdad pide leer el pipe de a pedazos, o cortar adentro del contenedor
-    (`| head -c N`), que cambia el codigo de salida que ve `to_sandbox_result` y
-    merece su propio cambio, medido contra Docker real. Queda anotado, no
-    resuelto: esto acota lo que SALE del servicio, que es lo que llega al alumno
-    y a Redis.
+    La lectura del pipe tambien tiene tope (`_leer_acotado`): el pico de memoria
+    por corrida es el tope mas un bloque, y al pasarlo se mata el contenedor.
     """
     limite = settings.execution_max_output_bytes
     if len(crudo) <= limite:
@@ -160,13 +164,24 @@ def _acotar(crudo: bytes) -> str:
     # un caracter multibyte es normal aca, y `replace` lo vuelve un simbolo en
     # vez de una excepcion.
     texto = crudo[:limite].decode("utf-8", errors="replace")
-    kb = len(crudo) // 1024
+    # `parcial`: se dejo de leer al pasar el tope, el total ya no se conoce.
+    kb = f"mas de {limite // 1024}" if parcial else str(len(crudo) // 1024)
     return (
         f"{texto}\n\n"
         f"[... salida cortada: tu programa imprimio {kb} KB y solo se muestran "
         f"los primeros {limite // 1024} KB. Si no esperabas tanta salida, "
         f"probablemente tengas un bucle que imprime y nunca termina.]"
     )
+
+
+def _limite_interno() -> str:
+    """Prefijo que limita el tiempo del programa DENTRO del contenedor.
+
+    Vence un poco despues del wall-time de afuera (que es el que marca
+    `timed_out`): sirve para que el contenedor termine solo aunque el runner
+    haya dejado de existir.
+    """
+    return f"timeout -s KILL {int(settings.execution_wall_time_limit_seconds) + 2}"
 
 
 def _docker_args(source_code: str) -> list[str]:
@@ -176,7 +191,10 @@ def _docker_args(source_code: str) -> list[str]:
         imagen=settings.java_image,
         # Se compila y ejecuta en /work (tmpfs). El exit code 101 se reserva
         # para "no compilo", que es distinto de "el programa fallo".
-        comando='printf %s "$SRC" > Main.java && javac Main.java 2>&1 || exit 101; java Main',
+        comando=(
+            'printf %s "$SRC" > Main.java && javac Main.java 2>&1 || exit 101; '
+            f"{_limite_interno()} java Main"
+        ),
     )
 
 
@@ -225,7 +243,7 @@ def _docker_args_python(source_code: str) -> list[str]:
     return _docker_args_base(
         source_code,
         imagen=settings.python_image,
-        comando='printf %s "$SRC" > main.py && python3 -c "$PRELUDIO"',
+        comando=f'printf %s "$SRC" > main.py && {_limite_interno()} python3 -c "$PRELUDIO"',
         env_extra={"PRELUDIO": _PRELUDIO_PYTHON},
     )
 
@@ -242,7 +260,7 @@ def _docker_args_pseint(source_code: str) -> list[str]:
     return _docker_args_base(
         source_code,
         imagen=settings.pseint_image,
-        comando="node /opt/pseint/run.js",
+        comando=f"{_limite_interno()} node /opt/pseint/run.js",
     )
 
 
@@ -274,6 +292,8 @@ def _docker_args_base(
         "-i",
         # C2 del ADR-059: el codigo del alumno NO tiene salida de red.
         "--network=none",
+        # Marca de los contenedores de ejecucion: el barrido filtra por esto.
+        "--label=sandbox=exec",
         # El daemon de Docker escribe TODO el stdout del contenedor a
         # `/var/lib/docker/containers/<id>/<id>-json.log`, sin techo y en disco.
         # `_acotar` no lo toca: corta lo que sale de ESTE proceso, no lo que el
@@ -435,6 +455,45 @@ async def _matar_contenedor(nombre: str) -> None:
         logger.warning("docker_kill_timeout nombre=%s", nombre)
 
 
+async def _leer_acotado(
+    stream: asyncio.StreamReader | None,
+    on_exceso: Callable[[], Awaitable[None]],
+) -> tuple[bytes, bool]:
+    """Lee un pipe de a bloques y para al pasar `execution_max_output_bytes`.
+
+    Devuelve lo leido y si se paso del tope. Al pasarlo llama a `on_exceso`
+    (que mata la corrida) y deja de leer.
+    """
+    if stream is None:
+        return b"", False
+    limite = settings.execution_max_output_bytes
+    partes: list[bytes] = []
+    total = 0
+    while True:
+        bloque = await stream.read(_BLOQUE_LECTURA)
+        if not bloque:
+            return b"".join(partes), False
+        partes.append(bloque)
+        total += len(bloque)
+        if total > limite:
+            await on_exceso()
+            return b"".join(partes), True
+
+
+async def _escribir_stdin(proc: asyncio.subprocess.Process, datos: bytes) -> None:
+    """Escribe la entrada y cierra. Si el programa ya cerro su stdin, no es error."""
+    if proc.stdin is None:
+        return
+    try:
+        proc.stdin.write(datos)
+        await proc.stdin.drain()
+    except OSError:  # BrokenPipeError y ConnectionResetError son OSError
+        pass
+    finally:
+        with contextlib.suppress(OSError):
+            proc.stdin.close()
+
+
 async def _correr(args: list[str], stdin: str, *, compila: bool) -> DockerRunResult:
     """Lanza el `docker run` y aplica el wall-time.
 
@@ -442,6 +501,10 @@ async def _correr(args: list[str], stdin: str, *, compila: bool) -> DockerRunRes
     `compila=False` (Python): el 101 no se lee como fallo de compilacion. Un
     `sys.exit(101)` del alumno es un error de ejecucion comun, y tratarlo como
     "no compila" le cortaria la correccion con un motivo falso.
+
+    La salida se lee de a bloques con tope: si el programa imprime mas, se mata
+    el contenedor y la corrida cuenta como error del programa (`exit_code=-1`,
+    `salida_excedida=True`), no como fallo de infraestructura.
     """
     nombre = _nombre_de_corrida()
     proc = await asyncio.create_subprocess_exec(
@@ -450,10 +513,26 @@ async def _correr(args: list[str], stdin: str, *, compila: bool) -> DockerRunRes
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
     )
+
+    async def _cortar() -> None:
+        proc.kill()
+        await _matar_contenedor(nombre)
+
+    async def _todo() -> tuple[bytes, bool, bytes, bool]:
+        escritura = asyncio.ensure_future(_escribir_stdin(proc, stdin.encode()))
+        try:
+            (out, ex_out), (err, ex_err) = await asyncio.gather(
+                _leer_acotado(proc.stdout, _cortar),
+                _leer_acotado(proc.stderr, _cortar),
+            )
+            await proc.wait()
+        finally:
+            escritura.cancel()
+        return out, ex_out, err, ex_err
+
     try:
-        out, err = await asyncio.wait_for(
-            proc.communicate(stdin.encode()),
-            timeout=settings.execution_wall_time_limit_seconds,
+        out, ex_out, err, ex_err = await asyncio.wait_for(
+            _todo(), timeout=settings.execution_wall_time_limit_seconds
         )
     except TimeoutError:
         # `docker run` tambien se puede colgar: el limite del contenedor no
@@ -469,6 +548,16 @@ async def _correr(args: list[str], stdin: str, *, compila: bool) -> DockerRunRes
             exit_code=-1, stdout="", stderr="", timed_out=True, compile_failed=False
         )
 
+    if ex_out or ex_err:
+        return DockerRunResult(
+            exit_code=-1,
+            stdout=_acotar(out, parcial=ex_out),
+            stderr=_acotar(err, parcial=ex_err),
+            timed_out=False,
+            compile_failed=False,
+            salida_excedida=True,
+        )
+
     code = proc.returncode or 0
     return DockerRunResult(
         exit_code=code,
@@ -479,6 +568,56 @@ async def _correr(args: list[str], stdin: str, *, compila: bool) -> DockerRunRes
         # compilacion (error de sintaxis). En Python no hay: siempre False.
         compile_failed=compila and code == 101,
     )
+
+
+# ── Limpieza de contenedores de corridas anteriores ─────────────────────────
+
+
+async def _docker(*args: str) -> tuple[int, str]:
+    """Corre `docker <args>` con techo de tiempo. Nunca propaga: `(rc, stdout)`."""
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            "docker",
+            *args,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.DEVNULL,
+        )
+        out, _ = await asyncio.wait_for(proc.communicate(), timeout=_KILL_TIMEOUT_SECONDS)
+    except (OSError, TimeoutError):
+        return 127, ""
+    return proc.returncode or 0, out.decode("utf-8", errors="replace").strip()
+
+
+def _parsear_inicio(texto: str) -> datetime | None:
+    """`2026-12-21T10:00:00.123456789Z` -> datetime (Docker da nanosegundos)."""
+    base, _, resto = texto.strip().rstrip("Z").partition(".")
+    fraccion = resto[:6].ljust(6, "0") if resto else "000000"
+    try:
+        return datetime.strptime(f"{base}.{fraccion}", "%Y-%m-%dT%H:%M:%S.%f").replace(tzinfo=UTC)
+    except ValueError:
+        return None
+
+
+async def barrer_huerfanos(edad_max_s: float, *, ahora: datetime | None = None) -> int:
+    """Mata los contenedores de ejecucion con mas de `edad_max_s` segundos.
+
+    Devuelve cuantos mato. Falla blanda: cualquier error del daemon da 0.
+    """
+    rc, ids = await _docker("ps", "-q", "--filter", "label=sandbox=exec")
+    if rc != 0 or not ids:
+        return 0
+    ahora = ahora or datetime.now(UTC)
+    matados = 0
+    for cid in ids.split():
+        rc, inicio = await _docker("inspect", "-f", "{{.State.StartedAt}}", cid)
+        desde = _parsear_inicio(inicio) if rc == 0 else None
+        if desde is None or (ahora - desde).total_seconds() <= edad_max_s:
+            continue
+        rc, _ = await _docker("kill", cid)
+        if rc == 0:
+            matados += 1
+            logger.info("barrido_contenedor_viejo id=%s", cid)
+    return matados
 
 
 # ── Comparacion de salidas (JAVA-1) ──────────────────────────────────────────
