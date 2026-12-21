@@ -102,13 +102,19 @@ def test_export_persiste_user_id_del_header_en_requested_by(client: TestClient) 
     assert r.status_code == 202
     job_id = r.json()["job_id"]
 
-    r2 = client.get(f"/api/v1/analytics/cohort/export/{job_id}/status")
+    r2 = client.get(
+        f"/api/v1/analytics/cohort/export/{job_id}/status",
+        headers={"X-Tenant-Id": TENANT_ID, "X-User-Id": custom_user},
+    )
     assert r2.status_code == 200
     assert r2.json()["requested_by_user_id"] == custom_user
 
 
 def test_export_status_404_si_job_no_existe(client: TestClient) -> None:
-    r = client.get("/api/v1/analytics/cohort/export/00000000-0000-0000-0000-000000000000/status")
+    r = client.get(
+        "/api/v1/analytics/cohort/export/00000000-0000-0000-0000-000000000000/status",
+        headers=AUTH_HEADERS,
+    )
     assert r.status_code == 404
 
 
@@ -126,7 +132,7 @@ def test_export_status_devuelve_estado_del_job(client: TestClient) -> None:
     job_id = r.json()["job_id"]
 
     # Consultar status (puede estar pending o ya succeeded si el worker fue rápido)
-    r2 = client.get(f"/api/v1/analytics/cohort/export/{job_id}/status")
+    r2 = client.get(f"/api/v1/analytics/cohort/export/{job_id}/status", headers=AUTH_HEADERS)
     assert r2.status_code == 200
     data = r2.json()
     assert data["status"] in ("pending", "running", "succeeded")
@@ -150,7 +156,7 @@ def test_download_425_si_aun_pending(client: TestClient) -> None:
     job_id = r.json()["job_id"]
 
     # Intentar descargar inmediatamente — puede ser 425 (aún pending) o 200 (worker rápido)
-    r2 = client.get(f"/api/v1/analytics/cohort/export/{job_id}/download")
+    r2 = client.get(f"/api/v1/analytics/cohort/export/{job_id}/download", headers=AUTH_HEADERS)
     assert r2.status_code in (200, 425)
 
 
@@ -184,7 +190,7 @@ def test_download_200_eventualmente(client: TestClient) -> None:
 
     asyncio.run(_drain())
 
-    r3 = client.get(f"/api/v1/analytics/cohort/export/{job_id}/download")
+    r3 = client.get(f"/api/v1/analytics/cohort/export/{job_id}/download", headers=AUTH_HEADERS)
     assert r3.status_code == 200
     payload = r3.json()
     # El stub DataSource devuelve vacío, pero la estructura debe estar
@@ -193,7 +199,10 @@ def test_download_200_eventualmente(client: TestClient) -> None:
 
 
 def test_download_404_si_job_no_existe(client: TestClient) -> None:
-    r = client.get("/api/v1/analytics/cohort/export/00000000-0000-0000-0000-000000000001/download")
+    r = client.get(
+        "/api/v1/analytics/cohort/export/00000000-0000-0000-0000-000000000001/download",
+        headers=AUTH_HEADERS,
+    )
     assert r.status_code == 404
 
 
