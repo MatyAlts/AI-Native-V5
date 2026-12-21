@@ -226,7 +226,15 @@ async def test_aislamiento_por_tenant(mundo: Mundo) -> None:
     async with _client() as c:
         await c.put(_url(mundo), headers=mundo.headers(mundo.docente_a, EMAIL_A))
     async with mundo.factory() as s:
+        # En CI alembic corre como `postgres`: la tabla nueva no le da permisos
+        # a `academic_user`. El GRANT va en esta misma transacción y se deshace
+        # con ella. Sin él, el SELECT falla por permisos y no por RLS.
+        await s.execute(text("GRANT SELECT ON presencias_correccion TO academic_user"))
         await s.execute(text("SET LOCAL ROLE academic_user"))
+        # Con BYPASSRLS el conteo daría 0 o no según el rol, no según la policy.
+        assert (
+            await s.execute(text("SELECT rolbypassrls FROM pg_roles WHERE rolname = current_user"))
+        ).scalar_one() is False
         await s.execute(
             text("SELECT set_config('app.current_tenant', :t, true)"),
             {"t": str(mundo.otro_tenant)},
