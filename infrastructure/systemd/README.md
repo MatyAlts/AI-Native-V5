@@ -11,9 +11,9 @@ Son plantillas. Nada en el repositorio indica que estén instaladas en el host
 de producción: verificarlo con `systemctl list-timers platform-backup.timer`
 antes de contar con el backup. Hay que ajustarlas antes de instalarlas:
 
-- `WorkingDirectory` y `ExecStart` apuntan a un directorio de checkout que ya
-  no corresponde a la estructura del repositorio. Cambiarlos por la ruta real
-  del checkout en el host.
+- `WorkingDirectory` y `ExecStart` suponen el checkout del repo en
+  `/opt/platform/ai-native-n4` (`scripts/backup.sh` en su raíz). Si está en
+  otra ruta, cambiarlos.
 - `User=ops` / `Group=ops`: el usuario tiene que existir y poder escribir en
   `/var/backups/platform` y leer `ATTESTATIONS_DIR`.
 - `PG_HOST=127.0.0.1` supone que Postgres publica el puerto en el host. Si
@@ -30,10 +30,10 @@ alternativa con contenedor al final.
 |---|---|---|
 | `academic_main`, `ctr_store`, `classifier_db`, `content_db` | `pg_dump` formato custom, compresión 9 | Usuario `backup_user` (abajo) y `PG_BACKUP_PASSWORD`. |
 | Redis | `BGSAVE` y copia de `dump.rdb` | `REDIS_DUMP_PATH` apuntando al archivo; sin eso solo pide el snapshot. |
-| MinIO | `mc mirror` de `MINIO_BUCKETS` y `tar` | Binario `mc` en el PATH y credenciales. El default de `MINIO_BUCKETS` es `materiales,ctr-archive`; los servicios usan por default `materials` (content) y `correcciones` (evaluation): revisarlo. |
+| MinIO | `mc mirror` de `MINIO_BUCKETS` y `tar` | Binario `mc` en el PATH y credenciales. El default de `MINIO_BUCKETS` es `materials,correcciones`, los buckets por default del content-service y del evaluation-service. |
 | Attestations Ed25519 | `tar` de `attestations-*.jsonl` | `ATTESTATIONS_DIR` existente. Solo aplica si el servicio de attestation corre en el mismo host, cosa que el ADR-021 no prevé. |
 | Manifiesto | SHA-256 de todo lo anterior | — |
-| Copia remota | `aws s3 sync` (`s3://...`) o `rclone copy` | `REMOTE_BACKUP_URL` y la herramienta instalada. Si falta la herramienta, el script imprime `ERROR` pero termina bien: el backup queda solo local. |
+| Copia remota | `aws s3 sync` (`s3://...`) o `rclone copy` | `REMOTE_BACKUP_URL` y la herramienta instalada. Si falta la herramienta, el script termina con exit 1 (el backup queda solo local) y systemd marca la corrida como fallida. |
 
 Los dumps se llaman `.sql.gz` pero son formato custom: se restauran con
 `pg_restore` directo, sin `zcat`.
@@ -92,8 +92,8 @@ psql -h <host-postgres> -U postgres -d academic_main_restore_test -c "SELECT cou
 psql -h <host-postgres> -U postgres -c "DROP DATABASE academic_main_restore_test;"
 ```
 
-`scripts/restore.sh` no sirve para `classifier_db` ni `content_db` (su lista
-de bases está desactualizada); para esas, `pg_restore` como arriba.
+Para restaurar sobre las bases reales, `scripts/restore.sh <dir> [base]`
+(las borra y las recrea).
 
 ## Alternativa sin systemd: contenedor con cron
 

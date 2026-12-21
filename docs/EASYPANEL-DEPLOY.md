@@ -88,7 +88,7 @@ perfiles.
 | `/api/` | proxy al api-gateway por la red interna |
 
 Variables de Vite: se cargan como **Build Args**, no como variables de runtime
-(Vite las incrusta al compilar). El Dockerfile declara solo estas:
+(Vite las incrusta al compilar). El Dockerfile declara estas:
 
 | Build Arg | Para qué |
 |---|---|
@@ -98,10 +98,14 @@ Variables de Vite: se cargan como **Build Args**, no como variables de runtime
 | `SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, `SENTRY_PROJECT` | Subida de sourcemaps. Si se cargan y la subida falla, falla el build. Los `.map` se borran de la imagen igual. |
 | `FRONTEND_CACHEBUST` | Cambiar su valor fuerza a recompilar si EasyPanel sirve un bundle viejo por caché de build. |
 
-`VITE_STUDENT_APP_URL` (web-teacher) y `VITE_INSTRUMENTOS_HABILITADOS`
-(web-student) existen en el código pero **no son ARG del Dockerfile**: cargarlas
-como Build Arg en EasyPanel no llega al bundle. Para usarlas hay que agregar el
-`ARG`/`ENV` en `infrastructure/frontends.Dockerfile`.
+Dos Build Args más, opcionales:
+
+- `VITE_INSTRUMENTOS_HABILITADOS` (web-student): solo `true` muestra los
+  cuestionarios de investigación (ADR-053); vacía o ausente, quedan ocultos.
+- `VITE_STUDENT_APP_URL` (web-teacher): URL pública del web-student, para el
+  link a los instrumentos que copia el docente. Vacía o ausente, el bundle usa
+  el origen del propio web-teacher, que solo sirve si el web-student se sirve
+  en el mismo dominio.
 
 Dos detalles del nginx de la imagen:
 
@@ -271,13 +275,15 @@ Ninguno va en disco, en logs ni en el repo.
 
 ### 5.8 Diferencias del compose de referencia con el código
 
-`infrastructure/docker-compose.prod.yml` no coincide en todo con lo que leen
-los servicios. Si se toma como base, corregir:
+`infrastructure/docker-compose.prod.yml` pasa `CTR_DB_URL` al ctr-service y a
+los `ctr-worker-*` (la aplicación y `alembic/env.py` solo leen esa; el
+entrypoint acepta también `CTR_STORE_URL` para esperar a Postgres) y `STORAGE`
+y `S3_*` (con esquema, `http://minio:9000`) al content-service y al
+evaluation-service, con las credenciales de MinIO. En EasyPanel se cargan con
+esos mismos nombres. Lo que todavía no coincide con lo que leen los servicios:
 
 | En el compose | Lo que lee el código |
 |---|---|
-| `CTR_STORE_URL` en `ctr-service` y `ctr-worker-*` | `CTR_DB_URL` (el entrypoint acepta cualquiera de las dos para esperar a Postgres, pero la aplicación solo lee `CTR_DB_URL`). |
-| `MINIO_ENDPOINT`, `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD` en `content-service` | `S3_ENDPOINT` (con esquema, `http://minio:9000`), `S3_ACCESS_KEY`, `S3_SECRET_KEY`. |
 | `AI_GATEWAY_URL` en `content-service` | No la declara (no llama al ai-gateway). |
 | `CTR_STORE_URL` en `classifier-service` | No la declara (lee el CTR por HTTP del ctr-service). |
 | `PROMPTS_REPO_PATH` en `tutor-service` y volumen `./prompts` | El tutor no la lee; el governance sí, y `infrastructure/prompts` está desactualizado (§5.7). |
@@ -387,12 +393,12 @@ Scripts:
   `mc mirror` de los buckets de MinIO (si hay credenciales y `mc` en el PATH),
   los `attestations-*.jsonl` si existe `ATTESTATIONS_DIR`, un manifiesto con
   SHA-256 y, si `REMOTE_BACKUP_URL` está seteada, subida con `aws s3 sync` o
-  `rclone copy`. Default de destino: `/var/backups/platform/<fecha>/`.
-- `scripts/restore.sh <dir> [base]`: borra y recrea la base y hace
-  `pg_restore`. **Está desactualizado**: su lista de bases es `academic_main`,
-  `ctr_store` e `identity_realms` (que ya no existe). `classifier_db` y
-  `content_db` no se pueden restaurar con el script tal como está; para esas,
-  `pg_restore` a mano (abajo).
+  `rclone copy`. Si la subida no se puede hacer (falta `aws` o `rclone`, o el
+  protocolo no es soportado), termina con exit 1 aunque la copia local quede.
+  Default de destino: `/var/backups/platform/<fecha>/`.
+- `scripts/restore.sh <dir> [base]`: borra y recrea cada base (las mismas 4,
+  o solo la indicada) y hace `pg_restore` del dump más reciente, verificando
+  antes el SHA-256 contra el manifiesto si lo encuentra.
 
 Variables de `backup.sh`: `PG_HOST`, `PG_PORT`, `PG_BACKUP_USER` (default
 `backup_user`), `PG_BACKUP_PASSWORD` (obligatoria), `REDIS_HOST`,
@@ -403,15 +409,16 @@ Variables de `backup.sh`: `PG_HOST`, `PG_PORT`, `PG_BACKUP_USER` (default
 El usuario `backup_user` no lo crea `infrastructure/postgres/init-dbs.sql`:
 hay que crearlo con permiso de lectura sobre las 4 bases (comando en
 [`infrastructure/systemd/README.md`](../infrastructure/systemd/README.md)).
-Revisar también `MINIO_BUCKETS`: el default del script es
-`materiales,ctr-archive`, mientras que los servicios usan por default los
-buckets `materials` (content) y `correcciones` (evaluation).
+El default de `MINIO_BUCKETS` es `materials,correcciones`, los buckets de
+`S3_BUCKET_MATERIALS` (content) y `S3_BUCKET_CORRECCIONES` (evaluation); si se
+cambian esas variables, cambiar también esta.
 
 Cómo programarlo:
 
 - **Host con systemd**: `infrastructure/systemd/platform-backup.service` y
-  `.timer` (diario a las 03:00, retención de 30 días). Las rutas del unit
-  apuntan a un directorio de checkout que hay que ajustar al host real.
+  `.timer` (diario a las 03:00, retención de 30 días). El unit supone el
+  checkout del repo en `/opt/platform/ai-native-n4`; si está en otra ruta,
+  ajustar `WorkingDirectory` y `ExecStart`.
   Instalación en el README de esa carpeta.
 - **Sin acceso a systemd del host**: correr el script en un contenedor con
   cron, con acceso de red a Postgres, Redis y MinIO. En
@@ -421,7 +428,7 @@ Cómo programarlo:
 El repo no tiene evidencia de cuál de las dos está activa en producción:
 verificarlo en el host antes de contar con el backup.
 
-Restore manual de una base (sirve para las 4):
+Restore manual de una base, para probar sin pisar la original:
 
 ```bash
 # Probar primero sobre una base temporal

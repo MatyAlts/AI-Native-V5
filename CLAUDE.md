@@ -49,7 +49,7 @@ uv run python scripts/seed-3-comisiones.py    # Extendido: 3 comisiones, 18 estu
 
 Idempotentes. `seed-3-comisiones` **pisa** la data de `seed-demo-data`. Sincronizar el UUID hardcoded de `vite.config.ts` del web-student con el seed activo (ver "Frontends React" abajo).
 
-Comandos de análisis del piloto (`kappa`, `progression`, `export-academic`, `ab-test-profiles`) pegan a `analytics-service:8005` vía `curl` con `TOKEN` (default `dev-token`). El A/B testing de classifier profiles (OBJ-12, RN-111, HU-118) es **API-only por diseño en F7**: el endpoint es `POST /api/v1/analytics/ab-test-profiles` (`apps/analytics-service/src/analytics_service/routes/analytics.py`) y su uso está en `docs/servicios/analytics-service.md`. UI con drag-and-drop diferida a F8+.
+Comandos de análisis del piloto (`kappa`, `progression`, `export-academic`, `ab-test-profiles`) pegan a `analytics-service:8005` vía `curl` con `X-Tenant-Id`/`X-User-Id` (variables `TENANT` y `USER_ID` del `Makefile`, default el tenant y el docente del `seed-3-comisiones`). El A/B testing de classifier profiles (OBJ-12, RN-111, HU-118) es **API-only por diseño en F7**: el endpoint es `POST /api/v1/analytics/ab-test-profiles` (`apps/analytics-service/src/analytics_service/routes/analytics.py`) y su uso está en `docs/servicios/analytics-service.md`. UI con drag-and-drop diferida a F8+.
 
 ## Arquitectura en dos planos
 
