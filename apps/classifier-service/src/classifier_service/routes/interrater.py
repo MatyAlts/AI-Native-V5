@@ -23,6 +23,7 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from classifier_service.auth import User, require_gateway_auth, require_role
+from classifier_service.auth.acceso import assert_docente_de_comision
 from classifier_service.db import tenant_session
 from classifier_service.models import Classification, InterraterRating
 
@@ -35,6 +36,9 @@ router = APIRouter(
 )
 logger = logging.getLogger(__name__)
 
+# El rol es solo la primera puerta: con Clerk toda cuenta trae `docente`. Lo que
+# decide quién codifica es `assert_docente_de_comision` (membresía en
+# `usuarios_comision`), que cada ruta de abajo llama con la comisión del pedido.
 CODER_ROLES = ("docente", "docente_admin", "superadmin")
 
 # Etiquetas válidas por protocolo (mismo vocabulario que el clasificador).
@@ -102,12 +106,16 @@ async def get_sample(
     el alumno habló con el tutor (los 5 subgrupos con-prompts), con un tope de
     `per_eje` por cada eje (default 50) para que la reflexiva no domine y el κ no se
     hunda por prevalencia. Orden estable por `episode_id` → todos los codificadores
-    reciben el MISMO set → overlap → κ. NUNCA se devuelve la etiqueta de la máquina."""
+    reciben el MISMO set → overlap → κ. NUNCA se devuelve la etiqueta de la máquina.
+
+    Exige ser staff de CADA comisión pedida (o supervisión): si falla una, 403."""
     if not comision_id:
         raise HTTPException(
             status.HTTP_400_BAD_REQUEST,
             detail="Falta comision_id (el conjunto de comisiones de la materia).",
         )
+    for c in dict.fromkeys(comision_id):
+        await assert_docente_de_comision(user, c)
     async with tenant_session(user.tenant_id) as session:
         # Tope por eje vía window function: hasta `per_eje` episodios por cada
         # `appropriation`, ordenados estable por episode_id (mismo set para todos).
@@ -154,7 +162,11 @@ async def save_rating(
 ) -> None:
     """Guarda (o actualiza) la etiqueta del docente actual para un episodio.
     Upsert por (tenant, episodio, docente): re-etiquetar pisa la anterior, no
-    acumula duplicados."""
+    acumula duplicados.
+
+    Exige ser staff de la comisión (o supervisión), y que el episodio tenga una
+    clasificación en esa comisión: el par llega del cliente y sin esa
+    comprobación se podían guardar etiquetas de episodios que no existen."""
     valid = _LABELS.get(body.protocol)
     if valid is None:
         raise HTTPException(
@@ -165,7 +177,21 @@ async def save_rating(
             status.HTTP_400_BAD_REQUEST,
             detail=f"label '{body.label}' no es válida para protocol '{body.protocol}'",
         )
+    await assert_docente_de_comision(user, body.comision_id)
     async with tenant_session(user.tenant_id) as session:
+        clasificado = await session.execute(
+            select(Classification.id)
+            .where(
+                Classification.episode_id == body.episode_id,
+                Classification.comision_id == body.comision_id,
+            )
+            .limit(1)
+        )
+        if clasificado.first() is None:
+            raise HTTPException(
+                status.HTTP_404_NOT_FOUND,
+                detail="El episodio no tiene una clasificacion en esa comision.",
+            )
         stmt = (
             pg_insert(InterraterRating)
             .values(
