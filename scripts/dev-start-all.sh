@@ -20,6 +20,9 @@ mkdir -p .dev-logs
 #
 # Override puntual: `LLM_PROVIDER=mock bash scripts/dev-start-all.sh`
 # si necesitás canned responses para tests deterministicos.
+# El default de ENVIRONMENT del execution-service es `production` (exige RUNNER_TOKEN
+# e imagenes por digest): el dev loop y el smoke de CI corren en modo desarrollo.
+export ENVIRONMENT="${ENVIRONMENT:-development}"
 export LLM_PROVIDER="${LLM_PROVIDER:-gemini}"
 export EMBEDDER="${EMBEDDER:-local}"
 export RERANKER="${RERANKER:-identity}"
