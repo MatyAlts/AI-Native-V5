@@ -103,15 +103,15 @@ export function HtmlAislado({ html, titulo, className }: HtmlAisladoProps) {
     <div>
       <p className="mb-1 text-xs text-ink-muted">Contenido del docente</p>
       <iframe
-      ref={iframeRef}
-      title={titulo}
-      srcDoc={documentoAislado(html)}
-      sandbox="allow-scripts"
-      referrerPolicy="no-referrer"
-      // El borde va como ring (no ocupa lugar): con un borde de verdad el
-      // documento tendria 2 px menos que el alto avisado y quedaria scrolleando.
-      style={{ height: `${alto}px` }}
-      className={cn("block w-full rounded-lg border-0 ring-1 ring-border bg-surface", className)}
+        ref={iframeRef}
+        title={titulo}
+        srcDoc={documentoAislado(html)}
+        sandbox="allow-scripts"
+        referrerPolicy="no-referrer"
+        // El borde va como ring (no ocupa lugar): con un borde de verdad el
+        // documento tendria 2 px menos que el alto avisado y quedaria scrolleando.
+        style={{ height: `${alto}px` }}
+        className={cn("block w-full rounded-lg border-0 ring-1 ring-border bg-surface", className)}
       />
     </div>
   )
