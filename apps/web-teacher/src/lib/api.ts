@@ -2760,7 +2760,7 @@ export const tpEjerciciosApi = {
 
 // ============================================================================
 // INSTRUMENTOS COHORT SUMMARY (ADR-053)
-// P2-1/2/3 del PlanMejora.md. Lectura agregada por cohorte con k-anonymity gate.
+// P2-1/2/3 del plan de mejora. Lectura agregada por cohorte con k-anonymity gate.
 // ============================================================================
 
 export interface InstrumentoSummary {

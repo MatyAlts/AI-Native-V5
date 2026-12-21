@@ -20,7 +20,7 @@ import { submitReflection } from "../lib/api"
  * `classifier_config_hash`.
  */
 
-// NOTE (R6 del informeSoc.md, 2026-05-16): textos de las 3 preguntas
+// NOTE (R6 del informe socratico, 2026-05-16): textos de las 3 preguntas
 // reescritos para ser metacognitivamente situados en vez de genericos. Las
 // keys del payload (que_aprendiste, dificultad_encontrada, que_haria_distinto)
 // se preservan para no romper el contrato CTR ni los tests del tutor-service

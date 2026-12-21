@@ -222,7 +222,7 @@ class OpenAIProvider(BaseProvider):
     """Provider de OpenAI (gpt-4o, gpt-4o-mini, etc.).
 
     Soporta `OPENAI_BASE_URL` env var para apuntar a un endpoint compatible
-    distinto del oficial (ej. copilot-api proxy local, LM Studio, Ollama,
+    distinto del oficial (ej. LM Studio, Ollama,
     Azure OpenAI). Cuando se usa un proxy, la `api_key` puede ser cualquier
     string no-vacio (el proxy no la valida).
     """
@@ -231,8 +231,8 @@ class OpenAIProvider(BaseProvider):
 
     PRICING = {
         # Precios oficiales OpenAI a 2026-05 (en USD por 1M tokens).
-        # Si el provider corre via copilot-api u otro proxy, los costos son
-        # contables pero no reales — la cuota la consume Copilot, no esta key.
+        # Si el provider corre via un proxy local (LM Studio, Ollama), los
+        # costos son contables pero no reales.
         "gpt-4o": {"input": 2.5, "output": 10.0},
         "gpt-4o-mini": {"input": 0.15, "output": 0.6},
         "gpt-4-turbo": {"input": 10.0, "output": 30.0},
@@ -243,8 +243,8 @@ class OpenAIProvider(BaseProvider):
 
     def __init__(self, api_key: str | None = None) -> None:
         self.api_key = api_key or os.environ.get("OPENAI_API_KEY", "")
-        # OPENAI_BASE_URL permite apuntar a un proxy compatible (copilot-api,
-        # LM Studio, Ollama, Azure). Default = endpoint oficial OpenAI.
+        # OPENAI_BASE_URL permite apuntar a un proxy compatible (LM Studio,
+        # Ollama, Azure). Default = endpoint oficial OpenAI.
         self.base_url = os.environ.get("OPENAI_BASE_URL", "").strip() or None
         self._client: Any = None
 

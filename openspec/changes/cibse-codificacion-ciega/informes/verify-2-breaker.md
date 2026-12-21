@@ -26,7 +26,7 @@
 
 ## EVIDENCIA
 
-Entorno: `cibse-test-pg` (`127.0.0.1:55432`, `CLASSIFIER_TEST_DB_URL=postgresql+asyncpg://classifier_user:***@127.0.0.1:55432/classifier_db`); para el smoke, `cibse-smoke-pg` (`:55433`) y `cibse-smoke-redis` (`:6379`) del constructor E, con su `scratchpad/smoke/start.sh` y `env.sh`. No toqué `seguridad_jwt_db` (5432), producción ni EasyPanel. Esquema v0: `/home/juanisarmiento/Documentos/MTAC/CIbSE2027_muestra_150/codebook/esquema_v0.json`.
+Entorno: `cibse-test-pg` (`127.0.0.1:55432`, `CLASSIFIER_TEST_DB_URL=postgresql+asyncpg://classifier_user:***@127.0.0.1:55432/classifier_db`); para el smoke, `cibse-smoke-pg` (`:55433`) y `cibse-smoke-redis` (`:6379`) del constructor E, con su `scratchpad/smoke/start.sh` y `env.sh`. No toqué `seguridad_jwt_db` (5432), producción ni EasyPanel. Esquema v0: `~/Documentos/MTAC/CIbSE2027_muestra_150/codebook/esquema_v0.json`.
 
 ### Corridas propias (453 tests ejecutados por mí, más 2 skips del smoke)
 

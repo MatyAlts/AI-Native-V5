@@ -56,7 +56,7 @@ app.include_router(health.router)
 # Cubre kappa, progression, alerts, ab-test-profiles y cohort/export.
 app.include_router(analytics.router, dependencies=[Depends(require_gateway_auth)])
 
-# Caliper Analytics 1.2 + xAPI 1.0.3 exporters (P3-1 del PlanMejora.md, paper §5.1)
+# Caliper Analytics 1.2 + xAPI 1.0.3 exporters (P3-1 del plan de mejora, paper §5.1)
 app.include_router(export_standards.router, dependencies=[Depends(require_gateway_auth)])
 
 # Dashboard pedagógico agregado para el panel admin (sección "Pedagogía")

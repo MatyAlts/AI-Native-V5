@@ -1,137 +1,117 @@
 # web-teacher
 
-## 1. Qué hace (una frase)
+## 1. Qué es y para quién
 
-Es el panel del docente y del investigador: combina autoría de trabajos prácticos (instancias y templates ADR-016), gestión de materiales de cátedra, y las vistas analíticas del piloto (progresión longitudinal, rating intercoder para Cohen's κ, export académico anonimizado).
+Panel del **docente** (y del investigador del piloto). Reúne:
 
-## 2. Rol en la arquitectura
+- el trabajo de cursada: unidades, campus del alumno, banco de ejercicios, trabajos prácticos, correcciones (con corrección asistida por IA) y los errores de la plataforma que reportan los alumnos;
+- el seguimiento de los alumnos: cómo avanza la comisión, cómo va cada alumno, uso del tutor y la cola de revisión humana de clasificaciones;
+- las herramientas de investigación, plegadas en un grupo aparte: cuartiles, niveles N1-N4, el estudio de codificación ciega ([ADR-063](../adr/063-estudio-codificacion-ciega.md)), instrumentos y export académico anonimizado.
 
-Pertenece a los **frontends**. Materializa la interfaz del componente "Panel del docente y del investigador" descrito en el Capítulo 6 de la tesis (arquitectura C4 del sistema AI-Native), cuyas responsabilidades nominales son: dar al docente la autoría curricular (TPs, materiales) y al investigador las herramientas de análisis empírico que sostienen el capítulo de validación de la tesis (κ, progresión, export).
+El alumno trabaja en [web-student](./web-student.md); la administración institucional está en [web-admin](./web-admin.md).
 
-Es el frontend más cargado en cantidad de vistas: 9 vistas (las 6 de F6-F9 + 3 nuevas del MVP G7 / ADR-022) cubriendo >4.500 líneas (TP/Templates pesan ~1.000 cada una por el versionado inmutable + drift detection + modales de create/edit/publish).
+## 2. Puerto y despliegue
 
-## 3. Responsabilidades
+| Entorno | Dónde |
+|---|---|
+| Desarrollo | `pnpm --filter @platform/web-teacher dev` → Vite en el puerto **5174**. Con `base: "/teacher/"` y `basepath: "/teacher"` en el router, se abre en `http://localhost:5174/teacher/`. |
+| Producción | Build estático servido por el Nginx del contenedor `frontends` bajo **`/teacher/`** (`infrastructure/nginx-frontends.conf`). Comparte origen con el web-student (`/`), lo que permite el «Ver como alumno». |
 
-- Renderizar 9 vistas agrupadas navegacionalmente ([ADR-022](../adr/022-tanstack-router-migration.md) migró a **TanStack Router file-based**):
-  - **Trabajo del docente**: `TemplatesView` (plantillas canónicas [ADR-016](../adr/016-tp-template-instance.md) por Materia+Periodo), `TareasPracticasView` (instancias por comisión), `MaterialesView` (upload + listado por comisión).
-  - **Análisis (F7)**: `ProgressionView` (trayectoria longitudinal con SVG nativo), `KappaRatingView` (rating intercoder episodio por episodio, computa κ en vivo).
-  - **Operacional**: `ExportView` (enqueue job de export anonimizado + polling de status + download).
-  - **Drill-downs MVP G7 (ADR-022)**: `EpisodeNLevelView` (distribución N1-N4 derivada por episodio), `StudentLongitudinalView` (slope per-template + sparkline + panel de alertas + posición en cuartiles), `CohortAdversarialView` (intentos adversos agregados por estudiante + categoría).
-- Exponer el selector de comisión (`ComisionSelector`) y el selector cascada Universidad → Facultad → Carrera → Plan → Materia → Período (`AcademicContextSelector`) para filtrar las vistas por ámbito académico.
-- Gestionar el ciclo de vida de TPs y templates: draft → published (inmutable) → new-version (clona con `parent_id`) → archived.
-- Implementar el rating intercoder del workflow de κ (`KappaRatingView`): el docente revisa N episodios con su `classifier_label` ya asignado y marca su propia etiqueta (`rater_a` vs `rater_b`), luego el frontend pega a `POST /api/v1/analytics/kappa` con el batch.
-- Renderizar visualizaciones empíricas: distribución N4 por comisión, trayectorias estudiantiles con color por `appropriation`, timeseries de progresión.
-- Enqueue jobs de export + polling de status + download del payload JSON con el dataset anonymizado.
-- Soportar el sistema de ayuda in-app con entries en `helpContent.tsx` (una por vista; Export consolida con KappaRating). **Drift conocido**: 5/9 views (las 3 del MVP G7 + drill-downs nuevos) NO tienen `HelpButton` — gap declarado en CLAUDE.md, a cerrarse en el polish post-skill `impeccable`.
-- En dev mode, inyectar headers como docente (`x-user-id: 11111111-...`, role `docente`).
+El proxy de desarrollo reenvía `/api` al api-gateway (`VITE_API_URL`, por defecto `http://127.0.0.1:8000`).
 
-## 4. Qué NO hace (anti-responsabilidades)
+## 3. Autenticación y acceso
 
-- **NO es donde el estudiante trabaja**: los episodios se abren desde [web-student](./web-student.md). Acá el docente **observa** episodios cerrados (via KappaRating que consume episodios clasificados) o **autora** el material que los estudiantes van a usar.
-- **NO ejecuta Pyodide ni el editor de código**: eso es web-student.
-- **NO valida permisos localmente**: como los otros frontends, delega al api-gateway + Casbin del backend. En dev el role es `docente` hardcoded por el proxy Vite.
-- **NO tiene gestión institucional**: universidades/facultades/carreras/planes son de [web-admin](./web-admin.md). El `AcademicContextSelector` **lee** la jerarquía pero no la modifica.
-- **NO consume WebSockets ni SSE**: todas las vistas son request-response. El SSE del tutor-service no lo usa (eso es para web-student).
-- **NO tiene UI para A/B de profiles todavía**: `POST /analytics/ab-test-profiles` es API-only por diseño en F7 (CLAUDE.md). El investigador arma el JSON con gold + profiles y pega con curl. UI con drag-and-drop deferida F8+.
+- **Clerk** (con localización al español, `src/lib/clerkEnEspanol.ts`). Sin sesión se muestra el `SignIn`, que redirige a `/teacher/` después del ingreso. El token viaja como `Bearer` por `installApiFetchInterceptor` de `@platform/auth-client/fetch`; los pedidos a `/api/v1/ejercicios/generate` tienen un timeout largo (5 minutos), el resto 25 segundos.
+- Al entrar, `main.tsx` llama a `POST /api/v1/users/me/profile` (vincula la cuenta de Clerk con las comisiones asignadas por email) y después decide el modo de acceso con `src/utils/accesoPanel.ts`:
+  - con comisiones como docente → **panel completo**;
+  - sin comisiones pero con membresía en un estudio de codificación → **modo restringido**: solo `/entrenamiento-recalibracion` y `/interrater`, sin tour ni onboarding;
+  - sin ninguna de las dos → redirige al panel de alumno (`/`).
+- Con Clerk toda cuenta trae los roles `estudiante,docente`, así que el rol no distingue a un docente: lo que cuenta es la membresía en la comisión (o en el estudio), que el backend verifica.
+- **Desarrollo sin Clerk**: sin `VITE_CLERK_PUBLISHABLE_KEY`, el proxy de Vite inyecta los headers `x-user-id` (el docente del seed), `x-tenant-id`, `x-user-email` y `x-user-roles: docente`, y el gateway tiene que correr con `DEV_TRUST_HEADERS=true`. El tenant elegido en el `TenantSelector` viaja como `x-selected-tenant`.
 
-## 5. Rutas principales
+## 4. Rutas y pantallas
 
-Routing **TanStack Router file-based** ([ADR-022](../adr/022-tanstack-router-migration.md), 2026-04-27). Las rutas viven en `apps/web-teacher/src/routes/{__root,index,templates,kappa,progression,tareas-practicas,materiales,export,episode-n-level,student-longitudinal,cohort-adversarial}.tsx`. El árbol se genera por el plugin `TanStackRouterVite` en `vite.config.ts` (registrado **ANTES** del plugin `react()`). El estado del sidebar (`comisionId`) es un query param compartido.
+Ruteo **TanStack Router file-based** ([ADR-022](../adr/022-tanstack-router-migration.md)): un archivo por ruta en `src/routes/`, árbol generado en `src/routeTree.gen.ts`. El menú es `NAV_GROUPS` en `src/routes/__root.tsx`, dibujado por `components/MenuDocente.tsx`. La comisión activa es el query param `comisionId`, compartido entre rutas por `ComisionSelectorRouted`.
 
-| Ruta | Componente | Consume |
+| Grupo | Ruta | Vista | Qué hace |
+|---|---|---|---|
+| Inicio | `/` | `HomeView` | «Mis comisiones»: tarjetas por comisión con resumen del trabajo pendiente. |
+| Trabajo del docente | `/unidades` | `UnidadesView` | Unidades de la comisión: crear, editar, ordenar, borrar. |
+| | `/campus` | `CampusView` | Bienvenida del curso e introducción de cada unidad (HTML), fecha de apertura, declaraciones «¿Estás listo para el TP?» y plantillas de campus por materia. |
+| | `/ejercicios` | `EjerciciosView` | Banco de ejercicios reusables ([ADR-047](../adr/047-ejercicio-primera-clase-reusable.md), [ADR-048](../adr/048-ejercicio-schema-pedagogico.md)): crear, editar, generar con IA, importar JSON y «Probar» la solución contra los casos. |
+| | `/tareas-practicas` | `TareasPracticasView` | Trabajos prácticos de la comisión: borrador, publicación, versionado inmutable, archivo y ejercicios del TP. |
+| | `/correcciones` | `CorreccionesView` | Entregas por estado, calificación, devolución, corrección con IA (individual o de todo el lote), informe de avance y planilla de estado académico (`.xlsx`). |
+| | `/pedidos-ayuda` | `PedidosAyudaView` | «Errores de la plataforma» que reportan los alumnos; marcar como resueltos. |
+| Mis alumnos | `/progression` | `ProgressionView` | «Cómo avanza la clase»: trayectorias de la comisión. Cada fila lleva a `/student-longitudinal`. |
+| | `/student-longitudinal` | `StudentLongitudinalView` | «Cómo va cada alumno»: tendencia, avisos, evolución por unidad y TP, y veredicto por ejercicio. |
+| | `/cohort-adversarial` | `CohortAdversarialView` | «Uso del tutor»: intentos adversos y uso por alumno y categoría. |
+| | `/revision-cola` | `RevisionColaView` | Cola de revisión humana de clasificaciones ([ADR-062](../adr/062-regla-trivaluada-kleene-y-bump-tree-version.md)). |
+| Investigación (plegado) | `/cohort-quartiles` | `CohortQuartilesView` | Distribución en cuartiles de la cohorte (requiere al menos 5 alumnos). |
+| | `/episode-n-level` | `EpisodeNLevelView` | «Cómo trabajó en este ejercicio»: veredicto del episodio y distribución N1-N4. |
+| | `/entrenamiento-recalibracion` | `estudio/EntrenamientoEstudioView` | Codebook vigente, ejemplos y práctica del estudio de codificación ciega. |
+| | `/interrater` | `estudio/CodificacionEstudioView` | Codificación inter-jueces sobre traza ciega; el investigador ve la administración del estudio. |
+| | `/instrumentos-cohorte` | `InstrumentosCohorteView` | Resúmenes de cohorte de los instrumentos de investigación ([ADR-053](../adr/053-marcos-interpretativos-y-protocolo.md)). |
+| | `/export` | `ExportView` | Export académico anonimizado: encola el job, consulta el estado y descarga el JSON. |
+| Sin entrada en el menú | `/episode-timeline` | `EpisodeTimelineView` | Línea de tiempo de un episodio con verificación de la cadena CTR. Se llega desde el detalle del episodio y desde «Errores de la plataforma». |
+| | `/interrater-admin` | `InterraterAdminView` | Acuerdo κ histórico del piloto (docente-docente y clasificador-docente). Se llega desde el estudio de codificación. |
+| | `/templates` | `TemplatesView` | Plantillas de TP por materia y periodo ([ADR-016](../adr/016-tp-template-instance.md)). Solo por URL. |
+| | `/kappa` | `KappaRatingView` | Rating para κ: lote de entrenamiento sintético, o una muestra real con `?comisionId=`. Solo por URL. |
+
+El panel tiene un solo modo: no hay interruptor Docente/Investigador. El veredicto de un episodio se nombra igual en todas las vistas con `src/utils/veredicto.ts`. El botón «Ver como alumno» (`components/BotonVerComoAlumno.tsx`) guarda `localStorage["modo-vista"] = "alumno"` y lleva a `/`.
+
+Hay un tour de primer ingreso (`src/tour/`) y un onboarding por estado (`src/onboarding/`), que no se montan en modo restringido.
+
+## 5. Endpoints que consume
+
+Todos bajo `/api/v1`, vía api-gateway. Cliente principal en `src/lib/api.ts`; el estudio de codificación en `src/lib/estudioApi.ts`.
+
+| Grupo | Endpoints | Servicio |
 |---|---|---|
-| `/` (index) | `index.tsx` | Landing del dashboard. |
-| `/progression` | `ProgressionView.tsx` | `GET /api/v1/analytics/cohort/{id}/progression`. Drill-down navegacional: la fila de cada estudiante es clickable → `/student-longitudinal`. |
-| `/kappa` | `KappaRatingView.tsx` | `POST /api/v1/analytics/kappa` con batch de ratings. |
-| `/tareas-practicas` | `TareasPracticasView.tsx` | CRUD `/api/v1/tareas-practicas` + publish/archive/new-version. |
-| `/templates` | `TemplatesView.tsx` | CRUD `/api/v1/tareas-practicas-templates` + instances + drift detection. |
-| `/materiales` | `MaterialesView.tsx` | `POST/GET/DELETE /api/v1/materiales` — upload a content-service. |
-| `/export` | `ExportView.tsx` | Enqueue + polling + download de `/api/v1/analytics/cohort/export`. |
-| `/episode-n-level` | `EpisodeNLevelView.tsx` | `GET /api/v1/analytics/episode/{id}/n-level-distribution` (etiquetador N1-N4 derivado [ADR-020](../adr/020-event-labeler-n-level.md)). |
-| `/student-longitudinal` | `StudentLongitudinalView.tsx` | `GET /student/{id}/cii-evolution-longitudinal` + `/episodes` + `/alerts` + `/cohort/{id}/cii-quartiles` ([ADR-018](../adr/018-cii-evolution-longitudinal.md), [ADR-022](../adr/022-tanstack-router-migration.md)). |
-| `/cohort-adversarial` | `CohortAdversarialView.tsx` | `GET /api/v1/analytics/cohort/{id}/adversarial-events` ([ADR-019](../adr/019-guardrails-fase-a.md)). |
+| Identidad y contexto | `POST /users/me/profile`, `GET /universidades/mine`, `GET /comisiones/mis`, `/comisiones`, `/facultades`, `/carreras`, `/planes`, `/materias` | academic-service |
+| Campus | `/unidades` (CRUD, `/reorder`), `/unidades/{id}/declaraciones`, `/comisiones/{id}/bienvenida`, `/plantillas-campus` y `/plantillas-campus/{id}/aplicar`, `/comisiones/{id}/students/profiles` | academic-service |
+| Ejercicios y TPs | `/ejercicios` (CRUD, `/generate`), `/tareas-practicas` (CRUD, `/publish`, `/archive`, `/new-version`, `/versions`, `/ejercicios`, `/generate`), `/tareas-practicas-templates` (CRUD, `/publish`, `/archive`, `/new-version`, `/versions`, `/instances`, `/prompt`) | academic-service |
+| Prueba de ejercicios | `POST /executions`, `GET /executions/{id}` (Java; Python y PSeInt corren en el navegador) | execution-service |
+| Entregas y correcciones | `/entregas`, `/entregas/conteos`, `/entregas/{id}`, `/entregas/{id}/calificar`, `/entregas/{id}/calificacion`, `/entregas/{id}/return`, `/entregas/{id}/artefacto`, `/entregas/{id}/devolucion-propuesta`, `/entregas/{id}/correccion-ia` (y `/{id}`, `/{id}/pdf`), `/entregas/estado-academico.xlsx` | evaluation-service |
+| Errores de la plataforma | `GET /pedidos-ayuda`, `POST /pedidos-ayuda/{id}/resolver` | evaluation-service |
+| Analítica | `/analytics/cohort/{id}/progression`, `/adversarial-events`, `/cii-quartiles`, `/alerts-summary`, `/integrity-events`, `/episodes/resumen`; `/analytics/student/{id}/episodes`, `/alerts`, `/cii-evolution-longitudinal`; `/analytics/episode/{id}/n-level-distribution`; `/analytics/kappa`, `/analytics/kappa/sample`, `/analytics/interrater/aggregate`; `/analytics/cohort/export` (`/status`, `/download`) | analytics-service |
+| Clasificaciones | `GET /classifications/{episode_id}`, `GET /classifications/review-queue`, `POST /classifications/{episode_id}/review` | classifier-service |
+| Estudio de codificación | `/interrater/estudios/*`, `/interrater/sample`, `/interrater/ratings`, `/interrater/my-progress` | classifier-service |
+| Instrumentos | `/instrumentos/{pretest-autoeficacia,cuestionario-ia,transferencia}/{comision}/summary` | academic-service |
+| Auditoría | `GET /audit/episodes/{id}`, `POST /audit/episodes/{id}/verify` | ctr-service (alias) |
 
-## 6. Dependencias
+Para saber qué servicio atiende cada prefijo, la fuente es el `ROUTE_MAP` del api-gateway (`apps/api-gateway/src/api_gateway/routes/proxy.py`).
 
-**Depende de (servicios):**
-- [api-gateway](./api-gateway.md) via proxy Vite `/api`.
-- Aguas abajo: [academic-service](./academic-service.md) (TPs, templates, comisiones, selector cascada), [content-service](./content-service.md) (materiales), [analytics-service](./analytics-service.md) (κ, progression, export), [classifier-service](./classifier-service.md) (agregado por comisión).
+## 6. Gotchas
 
-**Depende de (packages workspace):**
-- `@platform/ui` — `Sidebar`, `Modal`, `HelpButton`, `PageContainer`, tokens CSS.
-- `@platform/auth-client`, `@platform/contracts`, `react-markdown@9` + `remark-gfm@4`, `lucide-react`.
+- **`routeTree.gen.ts` lo genera el plugin** `TanStackRouterVite`, registrado **antes** de `react()` en `vite.config.ts`. Si el typecheck no lo encuentra, correr `pnpm exec vite build` una vez.
+- **Search params con zod** en cada ruta, leídos con `Route.useSearch()`. Por `exactOptionalPropertyTypes`, las props opcionales se pasan con spread condicional (`{...(x ? { prop: x } : {})}`).
+- **Hooks con `fetchFn`**: si una función de fetch termina como dependencia de un `useEffect`, envolverla en `useCallback`. Un closure inline genera un loop de requests (caso real en `AcademicContextSelector.tsx`, que terminó en 429).
+- **Ayuda in-app obligatoria**: cada vista usa `HelpButton` o `PageContainer` con `helpContent`, y el contenido vive en `src/utils/helpContent.tsx` (ver `.claude/skills/help-system-content/SKILL.md`). Buscar solo el import de `HelpButton` da falsos negativos.
+- **HTML del docente**: la bienvenida y las introducciones se muestran con `HtmlAislado` de `@platform/ui` (iframe sandbox sin `allow-same-origin`). Nunca `dangerouslySetInnerHTML`.
+- **Comparación de salidas**: «Probar» usa `packages/contracts/src/comparacionSalida.ts`, que tiene que dar el mismo veredicto que el corrector del execution-service (tabla `tests/fixtures/paridad-salida.json`).
+- **Tailwind v4** necesita el `@source` a `packages/ui` en `src/index.css`.
+- **Seed y UUID del proxy**: el `x-user-id` que inyecta `vite.config.ts` es el docente de `seed-3-comisiones.py`; con otro seed, ajustarlo.
 
-**Dependen de él:** nadie (consumidor humano — docente y investigador del piloto).
+## 7. Cómo correrlo y testearlo
 
-## 7. Modelo de datos
+```bash
+pnpm --filter @platform/web-teacher dev        # Vite en :5174, abrir /teacher/
+pnpm --filter @platform/web-teacher build
+pnpm --filter @platform/web-teacher typecheck
+pnpm --filter @platform/web-teacher lint
+pnpm --filter @platform/web-teacher test       # vitest
+# un archivo:
+cd apps/web-teacher && pnpm test -- tests/CorreccionesView.test.tsx
+```
 
-Frontend — sin persistencia propia. State local con `useState` + `useEffect` (patrón "Promise.then()"). Las vistas más complejas (TareasPracticasView, TemplatesView) consolidan 5 booleans mutex de modales en un `ModalState` discriminated union — ajuste hecho en el repo por una race condition real de "dos modales abiertos simultáneos por handlers que no apagaban el previo" (CLAUDE.md "Sistema de ayuda in-app").
+Los tests están en `apps/web-teacher/tests/` y usan `setupFetchMock` de `tests/_mocks.tsx` para simular el backend por prefijo de path.
 
-## 8. Archivos clave para entender el servicio
+## 8. Archivos clave
 
-- `apps/web-teacher/src/main.tsx` — entry point + `RouterProvider` de TanStack Router.
-- `apps/web-teacher/src/routes/__root.tsx` — layout raíz con `Sidebar`, `ComisionSelectorRouted` (lee `comisionId` del query param compartido vía `useRouterState`) y `<Outlet />`.
-- `apps/web-teacher/src/routes/{index,templates,tareas-practicas,materiales,kappa,progression,export,episode-n-level,student-longitudinal,cohort-adversarial}.tsx` — 10 rutas file-based. `routeTree.gen.ts` lo regenera el plugin `TanStackRouterVite`.
-- `apps/web-teacher/src/views/TareasPracticasView.tsx` — 1018 líneas. Ciclo completo de TP instance con versionado inmutable, publish/archive, new-version. El ejemplo canónico del patrón CRUD + modales + discriminated union para ModalState.
-- `apps/web-teacher/src/views/TemplatesView.tsx` — 1036 líneas. ADR-016: vista cascada Universidad→Facultad→Carrera→Plan→Materia→Período, create template → auto-fan-out a instancias, drift badge, re-instance non-drifted.
-- `apps/web-teacher/src/views/ProgressionView.tsx` — **SVG nativo** (no Recharts — decisión de simplicidad). Colores por `appropriation` y `progression_label`. Trayectoria por estudiante + resumen de cohorte.
-- `apps/web-teacher/src/views/KappaRatingView.tsx` — UI para que el docente rate episodio por episodio, computa κ client-side antes de enviar (re-computa en backend para autoridad).
-- `apps/web-teacher/src/views/ExportView.tsx` — formulario (comision_id, period_days, include_prompts, salt ≥16, cohort_alias) → enqueue → polling cada N segundos hasta `succeeded`/`failed` → download.
-- `apps/web-teacher/src/views/MaterialesView.tsx` — upload multipart (drag-and-drop), status del pipeline de ingesta, listado con filtro por `comision_id`.
-- `apps/web-teacher/src/components/AcademicContextSelector.tsx` — el componente con el fix canónico de `useCallback` documentado en CLAUDE.md (ver referencia a `AcademicContextSelector.tsx:94-128`).
-- `apps/web-teacher/src/components/ComisionSelector.tsx` — selector compacto de comisiones del docente.
-- `apps/web-teacher/src/components/MarkdownRenderer.tsx` — **duplicado** con el de web-student (CLAUDE.md "Modelos no obvios"); sin `@tailwindcss/typography`, estilos arbitrarios `[&_h1]:...`.
-- `apps/web-teacher/src/utils/helpContent.tsx` — 5 entries de ayuda in-app.
-- `apps/web-teacher/vite.config.ts` — headers dev como `docente`.
-
-## 9. Configuración y gotchas
-
-**Env vars**:
-- `VITE_API_URL` — default `http://127.0.0.1:8000`.
-
-**Puerto de desarrollo**: `5174`.
-
-**Gotchas específicos**:
-
-- **Headers hardcoded en dev**: `x-user-id: 11111111-1111-1111-1111-111111111111`, role `docente`. Debe existir en `usuarios_comision` del seed corriente. Seed B (`seed-3-comisiones.py`) crea este docente con 3 comisiones (A-Mañana, B-Tarde, C-Noche).
-- **`useCallback` obligatorio en `AcademicContextSelector`**: el caso canónico documentado en CLAUDE.md. Sin memoizar los `fetchFn` dependientes de IDs, el selector entró a loop infinito con ~36 req/s → rate limiter 429 con miles de requests en 60s. Fix en `AcademicContextSelector.tsx:94-128`.
-- **Discriminated union para ModalState**: en `TareasPracticasView.tsx`, consolidación de 5 booleans mutex a un `ModalState` eliminó una race condition real. Patrón: si una vista tiene ≥3 modales mutex, usar discriminated union en lugar de booleans.
-- **`MarkdownRenderer` duplicado con web-student**: no hay shared package. Sin `@tailwindcss/typography` — estilos via selectors arbitrarios. Rubrica de TPs queda como `<pre>{JSON.stringify(...)}</pre>` (markdown wrapper sobre JSON luce raro). Documentado en CLAUDE.md.
-- **Seed Casbin desactualiza enforcer**: si agregás policies para `docente` sobre un recurso nuevo y hay backends corriendo, **matar y relanzar** (no basta con `--reload` de uvicorn).
-- **ProgressionView depende de `_real_data_source_enabled()` del backend**: si `CTR_STORE_URL`/`CLASSIFIER_DB_URL` no están declaradas en el `Settings` de analytics-service, la vista devuelve `n_students=0` silenciosamente. Trap del `pydantic_settings` documentado en CLAUDE.md (caso resuelto 2026-04-23).
-- **`HelpButton` en headers con espacio limitado**: si el espacio ya está comprometido (caso `EpisodePage` de web-student), usar `size="sm"` — pero en web-teacher los headers tienen espacio, usar default.
-
-## 10. Relación con la tesis doctoral
-
-El web-teacher es la UI donde se ejecutan **dos de los tres experimentos empíricos** que sostienen los resultados publicables:
-
-1. **Rating intercoder para κ** (`KappaRatingView`): es la operacionalización UI del workflow descrito en `docs/pilot/kappa-workflow.md`. Dos docentes etiquetan independientemente los mismos 50 episodios, el frontend arma el batch `{episode_id, rater_a, rater_b}` y pega a analytics-service. κ ≥ 0.70 (ADR-046) es la meta de la tesis (Capítulo 8). Si κ < 0.70, el profile del árbol N4 debe recalibrarse — el A/B testing de profiles (hoy API-only) es el siguiente paso.
-
-2. **Progresión longitudinal** (`ProgressionView`): la narrativa empírica de "los estudiantes mejoran con el tutor socrático" o "no mejoran" sale de esta vista. El `net_progression_ratio` de una cohorte es la cifra que aparece en el capítulo de resultados. El SVG nativo es deliberado — la tesis prefiere que la visualización sea reproducible y auditable (SVG simple > Recharts opaco).
-
-3. **Export académico** (`ExportView`): la entrega del dataset al comité de ética UTN pasa por acá. El formulario fuerza `salt ≥ 16 chars`, `include_prompts=False` por default, y el `cohort_alias` identifica la cohorte en los datasets publicables sin revelar identidad institucional. Es el punto de cumplimiento formal del convenio.
-
-Las vistas de `TareasPracticasView` y `TemplatesView` materializan [ADR-016](../adr/016-tp-template-instance.md) — fan-out automático de plantillas en instancias por comisión, con `has_drift` para instancias editadas manualmente. Sin la UI, ADR-016 sería un modelo teórico del backend; con la UI, un docente con 3 comisiones puede mantener un enunciado único sin copiar-pegar manualmente.
-
-## 11. Estado de madurez
-
-**Tests**: 11 tests E2E (vitest + RTL + jsdom) en `apps/web-teacher/tests/{EpisodeNLevelView,CohortAdversarialView,StudentLongitudinalView}.test.tsx` cubriendo las 3 vistas del MVP G7 (ADR-022). Helper `setupFetchMock(handlers)` en `tests/_mocks.ts` mockea fetch por path-prefix con default benigno `{data:[],meta:{cursor_next:null}}` para los componentes que firen fetch al mount. Los tests del resto de las vistas viven en la foundation `packages/ui/`.
-
-**Known gaps**:
-- A/B testing de profiles (HU-118) sin UI — API-only, el investigador arma el JSON con curl. Drag-and-drop deferida F8+.
-- `MarkdownRenderer` duplicado entre web-teacher y web-student — overhead aceptado.
-- ML predictivo verdadero (>1σ del propio trayecto, no de cohorte) deferido a piloto-2 ([ADR-032](../adr/032-ml-predictive-deferred.md)) — el MVP estadístico (z-score vs cohorte + cuartiles + drill-down + 3 vistas) ya está hecho pre-defensa con [ADR-022](../adr/022-tanstack-router-migration.md) / RN-131.
-- Rubrica de TPs renderizada como JSON crudo (no markdown wrapper) — documentado como gap estético.
-- `ProgressionView` con SVG nativo — interactividad limitada (no tooltips on hover, no zoom).
-- **5/9 views del web-teacher NO tienen `HelpButton`** (las nuevas G7/ADR-022: `EpisodeNLevelView`, `StudentLongitudinalView`, `CohortAdversarialView`, etc.) — drift declarado para cerrar en polish post-skill `impeccable`.
-- UI wizard para TP-gen IA ([ADR-036](../adr/036-tp-gen-ia.md)) DEFERIDA — endpoint operable vía curl.
-- Sin redirección visual al cierre de epic UX/UI — paleta "Stack Blue institucional" #185FA5 + tokens centralizados en `packages/ui/src/tokens/theme.css` cumplen contrato base; el polish completo (denso académico, no SaaS-genérico) está en deuda — ver `PRODUCT.md` y `DESIGN.md` en root.
-
-**Fase de consolidación**:
-- F6 — κ workflow + rating UI básico (`docs/F6-STATE.md`).
-- F7 — progresión + export con polling (`docs/F7-STATE.md`).
-- F8 — adaptadores DB reales + TareasPracticasView con versionado.
-- F9 — Templates ([ADR-016](../adr/016-tp-template-instance.md)) + auto-fan-out UI.
-- 2026-04-27 — MVP G7 ([ADR-022](../adr/022-tanstack-router-migration.md)): migración a TanStack Router file-based + 3 vistas nuevas (`EpisodeNLevelView`, `StudentLongitudinalView`, `CohortAdversarialView`) + drill-down navegacional desde `ProgressionView` + 11 tests E2E + alertas predictivas estadística clásica (NO ML) + cuartiles privacy-safe N≥5.
-- 2026-05-04 — refactor de tokens centralizados en `packages/ui` con paleta "Stack Blue institucional" #185FA5. Sidebar agrupa rutas por dominio (apropiación + acento marca).
-- 2026-05-XX — `commit 2064442` preserva `comisionId` al navegar desde el sidebar (estado del sidebar como query param compartido).
+- `src/main.tsx`: Clerk, interceptor de fetch, vinculación de perfil y modo de acceso.
+- `src/routes/__root.tsx`: layout, menú (`NAV_GROUPS`), modo restringido, selector de comisión.
+- `src/lib/api.ts` y `src/lib/estudioApi.ts`: clientes HTTP.
+- `src/lib/pyodideRunner.ts` y `src/lib/pseintRunner.ts`: «Probar» en el navegador.
+- `src/utils/accesoPanel.ts`, `src/utils/veredicto.ts`, `src/utils/helpContent.tsx`.
+- `src/views/`: una vista por pantalla; `src/views/estudio/` para el estudio de codificación.
+- `vite.config.ts`: plugin del router, `base`, proxy de desarrollo.

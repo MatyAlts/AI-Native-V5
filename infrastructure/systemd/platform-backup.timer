@@ -1,6 +1,6 @@
 [Unit]
 Description=AI-Native N4 — disparador diario del backup (03:00 hora del VPS)
-Documentation=file:///opt/platform/ai-native-n4/AI-NativeV3-main/docs/VPS-DEPLOY.md
+Documentation=file:///opt/platform/ai-native-n4/docs/EASYPANEL-DEPLOY.md
 Requires=platform-backup.service
 
 [Timer]

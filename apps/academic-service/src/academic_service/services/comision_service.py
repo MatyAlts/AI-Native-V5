@@ -69,7 +69,7 @@ async def assert_comision_member(session: AsyncSession, user: User, comision_id:
     El aislamiento entre docentes NO lo da la RLS (en prod todos comparten
     un tenant fijo); lo da la asignacion `usuarios_comision`. Los roles
     oversight (superadmin/docente_admin) ven todo el tenant.
-    Ver docs/filtrado-teacher-plan.md.
+    Ver el plan de filtrado del panel docente (2026-06-01, retirado).
 
     SOLO para endpoints de gestion docente (escritura). Para lecturas que
     tambien consumen alumnos (unidades, TPs publicadas) usar
@@ -83,6 +83,54 @@ async def assert_comision_member(session: AsyncSession, user: User, comision_id:
             status_code=status.HTTP_403_FORBIDDEN,
             detail="No tenes acceso a esta comision (no sos docente asignado).",
         )
+
+
+async def materias_del_usuario(session: AsyncSession, user_id: UUID) -> set[UUID]:
+    """materia_ids de las comisiones donde `user_id` es staff activo."""
+    rows = await session.execute(
+        select(Comision.materia_id)
+        .join(UsuarioComision, UsuarioComision.comision_id == Comision.id)
+        .where(
+            UsuarioComision.user_id == user_id,
+            UsuarioComision.deleted_at.is_(None),
+            Comision.deleted_at.is_(None),
+        )
+    )
+    return {r[0] for r in rows.all()}
+
+
+async def assert_staff_de_materia(
+    session: AsyncSession, user: User, materia_id: UUID | None
+) -> None:
+    """Lanza 403 si `user` no es staff de alguna comision de `materia_id`.
+
+    Gate de ESCRITURA para lo que cuelga de la materia y no de una comision:
+    el banco de ejercicios y los templates de TP. Hasta el 2026-12-21 esas
+    escrituras solo pasaban por Casbin, y el rol `docente` lo trae toda cuenta
+    de Clerk: cualquier alumno podia reescribir los `test_cases` de un
+    ejercicio (ANV5-AUTHZ-001).
+
+    Con `materia_id=None` (un ejercicio puede no tener materia) alcanza con ser
+    staff de alguna comision cualquiera: no hay materia contra la cual
+    comparar, pero sigue sin alcanzar el rol.
+
+    Mira la materia y no el periodo a proposito: un docente prepara el template
+    del cuatrimestre siguiente antes de que le asignen esa comision.
+
+    Los roles oversight (superadmin/docente_admin) pasan sin consultar.
+    """
+    if user.roles & OVERSIGHT_ROLES:
+        return
+    materias = await materias_del_usuario(session, user.id)
+    if materia_id is None:
+        if materias:
+            return
+    elif materia_id in materias:
+        return
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="No tenes acceso: no sos docente de una comision de esta materia.",
+    )
 
 
 async def comisiones_inscriptas_del_usuario(session: AsyncSession, user_id: UUID) -> set[UUID]:

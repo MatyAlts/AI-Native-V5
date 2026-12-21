@@ -22,6 +22,7 @@ import httpx
 import structlog
 from fastapi import APIRouter, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
+from platform_observability import SERVICE_TOKEN_HEADER
 
 from api_gateway.config import settings
 
@@ -203,6 +204,9 @@ async def proxy(full_path: str, request: Request) -> StreamingResponse:
     # X-User-Roles + firma X-Gateway-Signature), content-type, etc.
     headers = dict(request.headers)
     headers.pop("host", None)  # httpx setea el correcto
+    # El token de service-account solo lo ponen los servicios en sus llamadas
+    # directas; uno que llegue desde afuera no se reenvía.
+    headers.pop(SERVICE_TOKEN_HEADER.lower(), None)
 
     body = await request.body()
 

@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from fastapi import Depends, Header, HTTPException, status
-from platform_observability import verify_gateway_signature
+from platform_observability import valid_service_token, verify_gateway_signature
 
 from tutor_service.config import settings
 
@@ -17,6 +17,7 @@ def _enforce_gateway_signature(
     x_user_roles: str | None,
     x_gateway_signature: str | None,
     x_gateway_ts: str | None,
+    x_internal_service_token: str | None = None,
 ) -> None:
     """Defensa en profundidad: exige firma HMAC del gateway si el flag está ON.
 
@@ -25,6 +26,10 @@ def _enforce_gateway_signature(
     JWT. Firma ausente/invalida => 401.
     """
     if not settings.require_gateway_signature:
+        return
+    # Llamada directa de otro servicio, que no pasa por el gateway y no trae
+    # su firma: la procedencia la prueba el token de service-account.
+    if valid_service_token(settings.internal_service_token, x_internal_service_token):
         return
     ok = verify_gateway_signature(
         settings.gateway_shared_secret,
@@ -58,11 +63,17 @@ async def get_current_user(
     x_user_roles: str | None = Header(default=None),
     x_gateway_signature: str | None = Header(default=None),
     x_gateway_ts: str | None = Header(default=None),
+    x_internal_service_token: str | None = Header(default=None),
 ) -> User:
     # Defensa en profundidad (default OFF): exigir firma del gateway si el flag
     # está ON, antes de confiar en los headers X-*.
     _enforce_gateway_signature(
-        x_user_id, x_tenant_id, x_user_roles, x_gateway_signature, x_gateway_ts
+        x_user_id,
+        x_tenant_id,
+        x_user_roles,
+        x_gateway_signature,
+        x_gateway_ts,
+        x_internal_service_token,
     )
     if x_user_id and x_tenant_id and x_user_email:
         return User(

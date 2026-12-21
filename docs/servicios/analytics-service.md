@@ -1,153 +1,216 @@
 # analytics-service
 
-## 1. Qué hace (una frase)
+## 1. Qué hace
 
-Expone la capa de análisis empírico del piloto: Cohen's κ inter-rater, A/B testing de profiles del clasificador contra gold standard humano, progresión longitudinal por cohorte, y export académico anonimizado como jobs asíncronos — leyendo cross-base (CTR + classifier + academic) con RLS por tenant.
+Calcula los agregados analíticos que ven los paneles y que usa la investigación del piloto: progresión longitudinal por cohorte, distribución N1–N4 de un episodio, CII longitudinal, cuartiles y alertas por cohorte, eventos adversos y de integridad, acuerdo inter-jueces (Cohen κ), A/B testing de profiles del clasificador, el export académico anonimizado y los exports Caliper/xAPI. No escribe en ninguna base: solo lee y agrega.
 
-## 2. Rol en la arquitectura
+Plano: **académico-operacional** (dashboards e investigación). Las funciones puras de cálculo viven en [`packages/platform-ops`](../../packages/platform-ops/src/platform_ops/); este servicio arma los datos y las expone por HTTP.
 
-Pertenece al **plano académico-operacional**. Materializa el componente "Servicio de analítica" descrito en el Capítulo 6 de la tesis (arquitectura C4 del sistema AI-Native), cuyas responsabilidades nominales son: producir los indicadores empíricos que sostienen los resultados publicables de la tesis (κ ≥ 0.70 como meta — ADR-046, progresión longitudinal de cohortes, calibración del árbol N4) y ofrecer los datasets anonymizados que el investigador entrega al comité de ética UTN.
+## 2. Puerto, base de datos y dependencias
 
-Es el único servicio del repo que lee **cross-base** (`ctr_store` + `classifier_db`) — y lo hace con sesiones separadas, cada una con su propio `SET LOCAL app.current_tenant` (RN-108).
+| Ítem | Valor |
+|---|---|
+| Puerto | `8005` |
+| Bases (solo lectura) | `ctr_store` (`CTR_STORE_URL`), `classifier_db` (`CLASSIFIER_DB_URL`) y `academic_main` (`ACADEMIC_DB_URL`, para membresía en `usuarios_comision`). Cada consulta entra con `set_tenant_rls`. |
+| Modo stub | Sin `CTR_STORE_URL` **y** `CLASSIFIER_DB_URL` los endpoints devuelven estructuras vacías (`n_students=0`, listas vacías) y el readiness da 503. |
+| Código importado | `classifier_service.services.pipeline` (in-process) para `/ab-test-profiles` y la distribución N1–N4. |
 
-## 3. Responsabilidades
+Se expone por el [api-gateway](./api-gateway.md) bajo `/api/v1/analytics` y `/api/v1/export`. Lo consumen [web-teacher](./web-teacher.md), [web-admin](./web-admin.md) y [web-student](./web-student.md) (rutas `student/me/*`).
 
-- Exponer `POST /api/v1/analytics/kappa` que calcula Cohen's κ sobre un batch de ratings (`rater_a`, `rater_b` de 1–10.000 episodios). Devuelve `kappa`, `observed_agreement`, `expected_agreement`, interpretación Landis & Koch, `per_class_agreement` y matriz de confusión (RN-095, RN-096).
-- Exponer `POST /api/v1/analytics/ab-test-profiles` que recibe un gold standard de episodios con `human_label` + 2+ profiles candidatos, clasifica cada episodio contra cada profile **in-process** (importando `classifier_service.services.pipeline`), calcula κ por profile y devuelve el `winner_by_kappa` (HU-118).
-- Exponer `GET /api/v1/analytics/cohort/{comision_id}/progression` que construye trayectorias por estudiante (primer/último clasificación, `max_appropriation_reached`, `progression_label ∈ {mejorando, estable, empeorando, insuficiente}`), agrega por cohorte y devuelve `net_progression_ratio`.
-- Exponer `POST /api/v1/analytics/cohort/export` que encola un job asíncrono de export académico anonimizado; `GET /status/{job_id}` + `GET /download/{job_id}` cierran el flujo.
-- Exponer las vistas de drill-down del MVP G7 ([ADR-022](../adr/022-tanstack-router-migration.md), RN-131) consumidas por `web-teacher`: `GET /episode/{id}/n-level-distribution` (etiquetador N1-N4 derivado, [ADR-020](../adr/020-event-labeler-n-level.md)), `GET /student/{id}/cii-evolution-longitudinal` (slope longitudinal por `template_id`, [ADR-018](../adr/018-cii-evolution-longitudinal.md)), `GET /student/{id}/episodes` (lista de episodios + clasificaciones del estudiante), `GET /cohort/{id}/cii-quartiles` (estadística de cohorte con privacy gate N≥5), `GET /student/{id}/alerts` (3 alertas predictivas estadística clásica), `GET /cohort/{id}/adversarial-events` (eventos `intento_adverso_detectado` agregados, [ADR-019](../adr/019-guardrails-fase-a.md)).
-- **Nuevo (epic `unidades-trazabilidad`)**: `compute_evolution_per_unidad()` análogo a `cii_evolution_longitudinal` pero agrupando por `unidad_id` (cuando `template_id=NULL`). Función pura en `packages/platform-ops/src/platform_ops/cii_longitudinal.py`.
-- **Nuevo (ADR-037)**: `GET /api/v1/analytics/governance/events` cross-cohort para gobernanza institucional desde web-admin (filtros cascade facultad → materia → período + CSV export con headers ASCII cp1252-safe).
-- Correr un `ExportWorker` en el `lifespan` de FastAPI (RN-109) que consume el `ExportJobStore` global y procesa los jobs en background.
-- Aplicar las reglas de anonimización: `salt` mínimo 16 chars obligatorio (validado por Pydantic), `include_prompts=False` por default, `cohort_alias` para identificar la cohorte en el dataset publicable.
-- Seleccionar la fuente de datos: `RealCohortDataSource` + `RealLongitudinalDataSource` si `CTR_STORE_URL` y `CLASSIFIER_DB_URL` están configuradas, o `_StubDataSource` (data vacía) en su ausencia — permite arrancar en dev sin DB real sin que el servicio crashee.
-- Emitir logs estructurados (`kappa_computed`, `ab_test_profiles_completed`) con `tenant_id`, `user_id`, métricas resultantes y `classifier_config_hash` como trail de auditoría (HU-088 — structlog a Loki, no tabla persistente).
+## 3. Endpoints
 
-## 4. Qué NO hace (anti-responsabilidades)
+Todos los routers (salvo health) corren detrás de `require_gateway_auth` ([`auth.py`](../../apps/analytics-service/src/analytics_service/auth.py)), que solo actúa con `REQUIRE_GATEWAY_SIGNATURE=true`. Casi todos exigen `X-Tenant-Id` y `X-User-Id` (401 si faltan, 400 si no son UUID).
 
-- **NO tiene DB propia**: lee read-only de `ctr_store` + `classifier_db` + `academic_main` (vía `platform_ops.real_datasources`). No hay migraciones Alembic.
-- **NO persiste el audit log de κ/AB**: emite el evento a structlog → Loki → Grafana. Si el compliance team del piloto requiere tabla queryable, hay que agregarla (documentado en CLAUDE.md "HU-088 audit log es structlog").
-- **NO hace joins cross-base en SQL**: usa sesiones separadas (`ctr_engine` + `cls_engine`, cada una con su `async_sessionmaker`) y combina los resultados en Python (`platform_ops.build_trajectories`). ADR-003 prohíbe joins cross-base.
-- **NO reclasifica episodios persistidos**: el A/B testing es **in-process** — los episodios del gold standard se pasan en el request con sus eventos embebidos, se clasifican contra cada profile sin tocar `classifier_db`. Ni el gold ni los predicciones quedan persistidos. La reclasificación real (persistida) se invoca via `POST /classify_episode/{id}` de [classifier-service](./classifier-service.md).
-- **NO valida JWT**: confía en los headers `X-Tenant-Id` + `X-User-Id` inyectados por [api-gateway](./api-gateway.md). `get_tenant_id`/`get_user_id` dependencies los extraen y rechazan con 401 si faltan (RN aplicada a todos los endpoints del servicio).
-- **NO ofrece UI**: el A/B de profiles es **API-only por diseño en F7** (CLAUDE.md). El investigador arma el JSON con `gold_standard` + `profiles` candidatos y pega con curl. UI con drag-and-drop deferida a F8+.
+Control de acceso, en [`routes/analytics.py`](../../apps/analytics-service/src/analytics_service/routes/analytics.py):
 
-## 5. Endpoints HTTP
+- **Comisión** (`require_comision_access` / `assert_comision_member`): el `X-User-Id` tiene que estar en `usuarios_comision` de esa comisión; si no, 403. Es por membresía, no por rol. Se apaga con `ENFORCE_COMISION_ACCESS=false` o si `ACADEMIC_DB_URL` está vacío.
+- **Progreso de un alumno** (`require_student_progress_access`): staff de la comisión o el propio alumno.
+- **Admin** (`require_admin`, en `pedagogia.py`): `X-User-Roles` con `superadmin` o `docente_admin`.
 
-| Método | Path | Qué hace | Headers |
+### `/api/v1/analytics`
+
+| Método | Ruta | Acceso | Qué hace |
 |---|---|---|---|
-| `POST` | `/api/v1/analytics/kappa` | Cohen's κ sobre batch de 1–10k ratings. | `X-Tenant-Id`, `X-User-Id`. |
-| `POST` | `/api/v1/analytics/ab-test-profiles` | Compara ≥2 profiles contra gold standard humano. | Mismos headers. 503 si no puede importar `classifier_service`. |
-| `GET` | `/api/v1/analytics/cohort/{comision_id}/progression` | Trayectorias por estudiante + agregado de cohorte. | `X-Tenant-Id`. |
-| `POST` | `/api/v1/analytics/cohort/export` | Encola job async de export anonimizado. 202 con `job_id`. | `X-Tenant-Id`, `X-User-Id`. |
-| `GET` | `/api/v1/analytics/cohort/export/{job_id}/status` | Estado del job (`pending\|running\|succeeded\|failed`). | — |
-| `GET` | `/api/v1/analytics/cohort/export/{job_id}/download` | Payload inline si succeeded. 425 si aún running, 500 si failed. | — |
-| `GET` | `/api/v1/analytics/episode/{episode_id}/n-level-distribution` | Distribución de tiempo por nivel N1–N4 derivada en lectura ([ADR-020](../adr/020-event-labeler-n-level.md)). Consumido por `EpisodeNLevelView` del web-teacher. Trae `desanimo` (HU-072): hasta 3 citas de los `prompt_enviado` del alumno que expresan desánimo o ganas de abandonar (`platform_ops.senales_de_desanimo`), señal para acompañar y no parte del veredicto. Solo se llena si el caller es miembro de la comisión del episodio (`assert_comision_member`); si no, `[]`. | `X-Tenant-Id`. |
-| `GET` | `/api/v1/analytics/student/{student_pseudonym}/cii-evolution-longitudinal` | Slope ordinal por `template_id` ([ADR-018](../adr/018-cii-evolution-longitudinal.md), RN-130). Mínimo 3 episodios por template; `insufficient_data: true` si N<3. | `X-Tenant-Id`. |
-| `GET` | `/api/v1/analytics/student/{student_pseudonym}/episodes` | Lista de episodios del estudiante + última clasificación de cada uno (drill-down navegacional desde el cohort progression). Cada episodio trae `desanimo` (HU-072, mismas citas, una sola consulta extra al CTR para todos los episodios), solo si el caller pasa `assert_comision_member` (el alumno que mira su propio progreso no las recibe); `/student/me/episodes` lo deja en `[]`. | `X-Tenant-Id`. |
-| `GET` | `/api/v1/analytics/cohort/{comision_id}/cii-quartiles` | Estadística de cohorte (cuartiles + media) sobre `cii_evolution_longitudinal` per-template. **Privacy gate**: con N<5 → `insufficient_data: true` SIN cuartiles ([ADR-022](../adr/022-tanstack-router-migration.md), RN-131). | `X-Tenant-Id`. |
-| `GET` | `/api/v1/analytics/student/{student_pseudonym}/alerts` | 3 alertas predictivas (`regresion_vs_cohorte`, `bottom_quartile`, `slope_negativo_significativo`) computadas con z-score vs cohorte (NO ML). Degrada graciosamente si cohorte<5. | `X-Tenant-Id`. |
-| `GET` | `/api/v1/analytics/cohort/{comision_id}/adversarial-events` | Eventos `intento_adverso_detectado` agregados por estudiante + categoría ([ADR-019](../adr/019-guardrails-fase-a.md), Sección 17.8). Consumido por `CohortAdversarialView`. | `X-Tenant-Id`. |
-| `GET` | `/api/v1/analytics/governance/events` | Eventos cross-cohort de gobernanza institucional ([ADR-037](../adr/037-governance-ui.md)). Filtros cascade facultad/materia/período + CSV export. Consumido por `GovernanceEventsPage` del web-admin. | `X-Tenant-Id`. |
-| `GET` | `/health`, `/health/ready` | Health real con `check_postgres` (cross-base) + `check_classifier_db` (epic `real-health-checks`, 2026-05-04). | — |
+| `POST` | `/kappa?language=` | headers | Cohen κ (+ AC1, error estándar, IC 95 %) sobre un lote de pares de etiquetas. |
+| `GET` | `/kappa/sample?comision_id=&limit=` | comisión | Episodios reales con su clasificación automática, para etiquetar. |
+| `GET` | `/interrater/aggregate?materia_id=&protocol=` | headers | κ entre codificadores humanos y máquina-humano sobre `interrater_ratings`. |
+| `POST` | `/cohort/export` | comisión (del body) | Encola un export académico anonimizado. 202 con `job_id`. |
+| `GET` | `/cohort/export/{job_id}/status` | headers | Estado del job. |
+| `GET` | `/cohort/export/{job_id}/download` | headers | Dataset (425 si no terminó, 500 si falló). |
+| `GET` | `/cohort/{comision_id}/progression?language=` | comisión | Trayectorias y resumen de progresión. |
+| `GET` | `/episode/{episode_id}/n-level-distribution` | headers | Tiempo y conteo por nivel N1–N4 (labeler derivado en lectura, [ADR-020](../adr/020-event-labeler-n-level.md)). Incluye `desanimo` solo para la membresía de la comisión (HU-072). |
+| `GET` | `/student/me/cii-evolution-longitudinal?comision_id=` | headers | CII longitudinal propio ([ADR-018](../adr/018-cii-evolution-longitudinal.md)). |
+| `GET` | `/student/{pseudonym}/cii-evolution-longitudinal?comision_id=` | progreso de alumno | Idem, de un alumno. |
+| `GET` | `/student/me/episodes?comision_id=` | headers | Episodios propios (`desanimo` siempre vacío). |
+| `GET` | `/student/{pseudonym}/episodes?comision_id=` | progreso de alumno | Episodios del alumno con veredicto, `pasiva_por_sobreuso`, `sin_veredicto`, `desanimo`. |
+| `GET` | `/cohort/{comision_id}/episodes/resumen` | comisión | Alumno, ejercicio y TP por episodio (cola de revisión). |
+| `GET` | `/cohort/{comision_id}/cii-quartiles` | comisión | Cuartiles del slope; `insufficient_data` con menos de 5 alumnos. |
+| `GET` | `/student/me/alerts?comision_id=` | headers | Alertas propias. |
+| `GET` | `/student/{pseudonym}/alerts?comision_id=` | progreso de alumno | Alertas z-score vs cohorte (RN-131). |
+| `GET` | `/cohort/{comision_id}/alerts-summary` | comisión | Resumen de alertas de la cohorte. |
+| `GET` | `/cohort/{comision_id}/adversarial-events` | comisión | `intento_adverso_detectado` de la cohorte ([ADR-019](../adr/019-guardrails-fase-a.md)). |
+| `GET` | `/cohort/{comision_id}/integrity-events` | comisión | Pestaña perdida, copia y pega intentadas (HU-090). |
+| `POST` | `/ab-test-profiles` | headers | A/B testing de profiles del clasificador contra un gold standard (ver sección 4). |
+| `GET` | `/governance/events` | headers + `superadmin`/`docente_admin` | Eventos adversos cross-cohorte con filtros y cursor. 403 sin rol de administración. |
+| `GET` | `/student/me/reflections` | headers | Reflexiones propias. |
 
-## 6. Dependencias
+### `/api/v1/analytics/pedagogia` (`routes/pedagogia.py`)
 
-**Depende de (infraestructura):**
-- PostgreSQL — lee cross-base. `CTR_STORE_URL` (ctr_store), `CLASSIFIER_DB_URL` (classifier_db). Sesiones separadas con `set_tenant_rls(session, tenant_id)`.
+| Método | Ruta | Acceso | Qué hace |
+|---|---|---|---|
+| `GET` | `/scopes` | admin | Árbol materia → comisiones con episodios. |
+| `GET` | `?comision_id=` o `?materia_id=` | admin | Bundle pedagógico del scope. |
 
-**Depende de (otros servicios):**
-- [ctr-service](./ctr-service.md) y [classifier-service](./classifier-service.md) — no via HTTP, sino **compartiendo las bases lógicas** read-only. La dependencia es de datos, no de API.
-- `classifier_service.services.pipeline` — importado **in-process** en el A/B endpoint (no HTTP). El `sys.path.insert` en `routes/analytics.py:423` agrega `apps/classifier-service/src` al path. Acoplamiento intra-monorepo.
-- `packages/platform-ops` — `compute_cohen_kappa`, `compare_profiles`, `build_trajectories`, `summarize_cohort`, `ExportJobStore`, `ExportWorker`, `RealCohortDataSource`, `RealLongitudinalDataSource`, `set_tenant_rls`. Casi toda la lógica analítica vive en ese package.
+### `/api/v1/export` (`routes/export_standards.py`)
 
-**Dependen de él:**
-- [web-teacher](./web-teacher.md) — consumidor principal. Vista "Progresión" (progression), "Inter-rater" (kappa), "Exportar" (export).
-- CLI / scripts del piloto — `make kappa`, `make progression`, `make export-academic`, `make ab-test-profiles` pegan via curl a este servicio.
+`GET /caliper/{episode_id}` y `GET /xapi/{episode_id}`: un episodio en formato inspirado en Caliper y en xAPI. Headers obligatorios.
 
-## 7. Modelo de datos
+### Health
 
-**No tiene DB propia**. Lee read-only de:
-- `ctr_store.episodes` + `ctr_store.events` (propiedad de [ctr-service](./ctr-service.md)).
-- `classifier_db.classifications` (propiedad de [classifier-service](./classifier-service.md)).
-- `academic_main.comisiones` + `academic_main.inscripciones` (propiedad de [academic-service](./academic-service.md)).
+`GET /health`, `/health/ready` (`ctr_store_db` y `classifier_db`, ambos críticos) y `/health/live`.
 
-Estado en memoria del proceso:
-- `ExportJobStore` — singleton via `@lru_cache(maxsize=1)`. Jobs en memoria del process. Si el pod reinicia, los jobs en curso se pierden.
-- `ExportWorker` — task de asyncio corriendo en el `lifespan`. Start en startup, stop en shutdown.
+## 4. Uso desde la API (investigación)
 
-## 8. Archivos clave para entender el servicio
+Ejemplos verificados contra los esquemas Pydantic de `routes/analytics.py`. Llamando al servicio directo (`:8005`) hay que mandar los headers de identidad; por el api-gateway (`:8000`) los pone el gateway. `$TENANT` y `$USER` son UUIDs; para los endpoints con control de comisión, `$USER` tiene que ser docente de esa comisión en `usuarios_comision`.
 
-- `apps/analytics-service/src/analytics_service/routes/analytics.py` — los 12 endpoints HTTP (los 6 originales F7 + los 6 nuevos del MVP G7 / ADR-022). La densidad es deliberada: cada endpoint hace su propio setup del data source según feature flag.
-- `apps/analytics-service/src/analytics_service/services/export.py` — singleton del `ExportJobStore` + `get_worker_salt()` + `_real_data_source_enabled()` + `start_worker()`/`stop_worker()` integrados al lifespan.
-- `apps/analytics-service/src/analytics_service/main.py` — lifespan que arranca el export worker (RN-109).
-- `apps/analytics-service/src/analytics_service/config.py` — declaración de `ctr_store_url` + `classifier_db_url` en el model `Settings` (**crítico**: sin esto, aunque el `.env` las tenga, `pydantic_settings` las ignora y el servicio cae a `_StubDataSource` — ver Gotchas).
-- `packages/platform-ops/src/platform_ops/kappa.py` — `compute_cohen_kappa()` + `KappaRating` + validación de categorías (RN-096).
-- `packages/platform-ops/src/platform_ops/longitudinal.py` — `build_trajectories()`, `summarize_cohort()`, `StudentTrajectory` con `max_appropriation_reached()`, `progression_label()`, `tercile_means()`.
-- `packages/platform-ops/src/platform_ops/ab_testing.py` — `compare_profiles()`, `EpisodeForComparison`.
-- `packages/platform-ops/src/platform_ops/real_datasources.py` — `RealCohortDataSource`, `RealLongitudinalDataSource` con sesiones separadas + RLS.
-- `packages/platform-ops/src/platform_ops/export_worker.py` — `ExportWorker`, `ExportJob`, `JobStatus`.
-- `apps/analytics-service/tests/unit/test_analytics_endpoints.py` + `test_f7_endpoints.py` + `test_export_endpoints.py` — cubren los endpoints con data source stub. Las suites de los nuevos endpoints del MVP G7 (alertas, cuartiles, longitudinal, drill-downs) están bajo el mismo árbol; ver `apps/analytics-service/tests/`.
+### A/B testing de profiles (`POST /api/v1/analytics/ab-test-profiles`)
 
-## 9. Configuración y gotchas
+API-only por diseño (OBJ-12, RN-111, HU-118): no hay UI. Clasifica cada episodio con cada profile y calcula κ contra la etiqueta humana.
 
-**Env vars críticas** (`apps/analytics-service/src/analytics_service/config.py`):
+```bash
+curl -s -X POST http://127.0.0.1:8005/api/v1/analytics/ab-test-profiles \
+  -H "X-Tenant-Id: $TENANT" -H "X-User-Id: $USER" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "episodes": [
+      {"episode_id": "ep_1", "human_label": "delegacion_pasiva",
+       "events": [
+         {"seq": 0, "event_type": "episodio_abierto", "ts": "2026-09-01T10:00:00Z", "payload": {}},
+         {"seq": 1, "event_type": "prompt_enviado", "ts": "2026-09-01T10:02:00Z",
+          "payload": {"content": "dame la solución", "prompt_kind": "solicitud_directa"}},
+         {"seq": 2, "event_type": "tutor_respondio", "ts": "2026-09-01T10:02:30Z", "payload": {"content": "..."}}
+       ]},
+      {"episode_id": "ep_2", "human_label": "apropiacion_reflexiva", "events": ["..."]}
+    ],
+    "profiles": [
+      {"name": "default", "version": "v1.0.0",
+       "thresholds": {"ct_low": 0.35, "ct_high": 0.65, "ccd_orphan_high": 0.5,
+                      "ccd_mean_low": 0.35, "cii_stability_low": 0.2, "cii_evolution_low": 0.3}},
+      {"name": "candidato", "version": "v1.1.0", "thresholds": {"ct_low": 0.30, "ct_high": 0.70,
+                      "ccd_orphan_high": 0.5, "ccd_mean_low": 0.35, "cii_stability_low": 0.2, "cii_evolution_low": 0.3}}
+    ]
+  }'
+```
 
-- `CTR_STORE_URL` — **debe estar declarada en el Settings** (no sólo en `.env`). Default `""`.
-- `CLASSIFIER_DB_URL` — idem. Default `""`.
-- `KEYCLOAK_URL`, `KEYCLOAK_REALM` — convencionales.
+- `episodes`: lista de `{episode_id, events, human_label}`, mínimo 2 (si no, 400). Cada evento es un dict con `seq`, `event_type`, `ts`, `payload`, como los del CTR. El valor `"..."` de `ep_2` es solo para abreviar: hay que mandar eventos reales.
+- `profiles`: mínimo 1. Mismo formato que `DEFAULT_REFERENCE_PROFILE` ([`classifier_service/services/tree.py`](../../apps/classifier-service/src/classifier_service/services/tree.py)).
+- Respuesta:
 
-**Puerto de desarrollo**: `8005`.
+```json
+{
+  "n_episodes": 2,
+  "winner_by_kappa": "default",
+  "results": [
+    {"profile_name": "default", "profile_version": "v1.0.0",
+     "profile_hash": "<sha256 de {tree_version, profile}>",
+     "kappa": 1.0, "interpretation": "...",
+     "predictions": {"ep_1": "delegacion_pasiva", "ep_2": "apropiacion_reflexiva"}}
+  ]
+}
+```
 
-**Gotchas específicos**:
+- Las predicciones salen del mismo árbol que en producción, así que valen los cinco valores de `appropriation`. No persiste nada: deja el log structlog `ab_test_profiles_completed` (HU-088).
+- **Ojo**: desde `tree_version` v3.0.0 la etiqueta se deriva del subgrupo (`pipeline.py::classify_episode_from_events`), y los `thresholds` del profile ya no la deciden. Dos profiles que solo difieren en umbrales dan hoy las mismas predicciones y el mismo κ; lo único que cambia es `profile_hash`.
 
-- **Trap del `.env` + `pydantic_settings`**: este servicio sufrió exactamente el caso documentado en CLAUDE.md. Leía `CTR_STORE_URL`/`CLASSIFIER_DB_URL` por `os.environ.get()` sin declararlas en el modelo `Settings`. Resultado: caían a stub silenciosamente y `/cohort/{id}/progression` devolvía `n_students=0`. Fix: declarar las vars en el modelo. Si agregás una env var nueva, asegurate que esté en `config.py:Settings` — no alcanza con `os.environ`. Caso resuelto en sesión 2026-04-23.
-- **Export worker sin persistencia**: `ExportJobStore` vive en memoria del process. El rolling update de K8s descarta jobs en vuelo. En F8+ está previsto Redis o tabla; hoy para el piloto con pocos jobs manuales es tolerable.
-- **`_real_data_source_enabled()` es todo-o-nada**: si sólo está `CTR_STORE_URL` pero no `CLASSIFIER_DB_URL`, el servicio cae a stub. No hay modo parcial.
-- **Connection pool chico** (`pool_size=2` en `routes/analytics.py:312`): la idea es crear los engines por request y disponerlos en el `finally`. Costo: latencia extra (handshake SSL). Si el volumen del piloto crece, migrar a engines globales es una optimización.
-- **A/B endpoint acopla a classifier-service por import**: `sys.path.insert` + `from classifier_service.services.pipeline import ...`. Si classifier-service cambia nombres de funciones, analytics-service rompe en runtime. El 503 que devuelve en el `ImportError` es el fallback.
-- **κ mínimo de 2 episodios**: `ab_test_profiles` valida `len(req.episodes) < 2 → 400`. Con <2 episodios Cohen's κ no está definido.
-- **`include_prompts=False` por default**: el export académico no incluye los prompts del estudiante por default. Habilitarlo requiere flag explícito — protege contra leaks accidentales de contenido escrito por estudiantes en papers/datasets públicos (RN de privacidad).
-- **`salt_hash` en lugar de `salt`**: el `ExportJob` guarda sólo `sha256(salt)[:16]` para trazabilidad. El salt real viaja una sola vez y no se persiste. Si el investigador pierde el salt, no puede re-derivar los aliases.
-- **Endpoints no son idempotentes**: cada `POST /kappa` recomputa desde cero. Cada `POST /ab-test-profiles` también. No hay cache — κ es barato, el A/B con 50+ episodios puede tardar varios segundos.
+### Kappa (`POST /api/v1/analytics/kappa`)
 
-## 10. Relación con la tesis doctoral
+```bash
+curl -s -X POST http://127.0.0.1:8005/api/v1/analytics/kappa \
+  -H "X-Tenant-Id: $TENANT" -H "X-User-Id: $USER" -H 'Content-Type: application/json' \
+  -d '{"ratings": [
+        {"episode_id": "<uuid>", "rater_a": "delegacion_pasiva", "rater_b": "delegacion_pasiva"},
+        {"episode_id": "<uuid>", "rater_a": "apropiacion_superficial", "rater_b": "apropiacion_reflexiva"}
+      ]}'
+```
 
-El analytics-service produce los **indicadores empíricos que sostienen los resultados publicables** de la tesis. Tres afirmaciones que materializa:
+`ratings`: 1 a 10 000 pares; las etiquetas tienen que estar en `VALID_APPROPRIATION_LABELS` (si no, 422). `cohort_id` opcional alimenta la métrica `classifier_kappa_rolling`. `?language=` filtra por lenguaje del episodio. Respuesta: `kappa`, `n_episodes`, `observed_agreement`, `expected_agreement`, `interpretation`, `per_class_agreement`, `confusion_matrix`, `ac1`, `ac1_interpretation`, `kappa_se`, `kappa_ci_95`, `languages_present` (siempre) e `insufficient_data`. Deja el log `kappa_computed`.
 
-1. **Cohen's κ como gate de calidad del clasificador** (Capítulo 8 de la tesis, RN-095/RN-096): la meta de la tesis es κ ≥ 0.70 (ADR-046, alineación con paper) contra etiquetado intercoder de dos docentes sobre 50 episodios. El endpoint `/kappa` y el workflow en `docs/pilot/kappa-workflow.md` son la implementación directa. Si κ < 0.70, la calibración del árbol es insuficiente y el A/B de profiles (`/ab-test-profiles`) es el siguiente paso para refinar umbrales.
+### Progresión (`GET /api/v1/analytics/cohort/{comision_id}/progression`)
 
-2. **Progresión longitudinal como evidencia pedagógica** (Capítulo 9): el indicador `net_progression_ratio` por cohorte — fracción de estudiantes que mejoran menos los que empeoran sobre el total con datos suficientes — es una métrica agregada directamente referenciable en discusión de resultados. El cálculo por terciles (primer tercio vs último tercio de episodios del estudiante) permite detectar mejora temporal sin confundirla con ruido de episodios aislados.
+```bash
+curl -s http://127.0.0.1:8005/api/v1/analytics/cohort/$COMISION/progression \
+  -H "X-Tenant-Id: $TENANT" -H "X-User-Id: $USER"
+```
 
-3. **Export anonimizado como condición del convenio UTN**: el protocolo del comité de ética UTN exige que el dataset publicable no permita re-identificación de estudiantes. `salt ≥ 16 chars`, `student_pseudonym` ya opaco en origen, `include_prompts=False` por default son las tres defensas. [`docs/pilot/protocolo-piloto-utn.docx`](../pilot/protocolo-piloto-utn.docx) documenta el procedimiento formal.
+Respuesta: `comision_id`, `n_students`, `n_students_with_enough_data`, `mejorando`, `estable`, `empeorando`, `insuficiente`, `net_progression_ratio`, `trajectories` (por alumno: `student_pseudonym`, `progression_label`, `tercile_means`, `points` con `appropriation`, `subgrupo_key`, `pasiva_por_sobreuso`) y `languages_present`.
 
-El A/B testing de profiles (HU-118) es la operacionalización de la **calibración del árbol N4** descrita en la tesis: en vez de elegir umbrales a priori, se parte de un gold standard humano y se optimiza sobre κ contra ese gold. El `classifier_config_hash` de cada profile lo hace reproducible — el investigador puede correr el mismo A/B meses después y obtener la misma respuesta.
+### Export académico (`POST /api/v1/analytics/cohort/export`)
 
-## 11. Estado de madurez
+```bash
+curl -s -X POST http://127.0.0.1:8005/api/v1/analytics/cohort/export \
+  -H "X-Tenant-Id: $TENANT" -H "X-User-Id: $USER" -H 'Content-Type: application/json' \
+  -d '{"comision_id": "'$COMISION'", "salt": "un-salt-de-16-o-mas", "period_days": 90}'
+# → 202 {"job_id": "...", "status": "pending", "message": "..."}
+curl -s http://127.0.0.1:8005/api/v1/analytics/cohort/export/$JOB/status -H "X-Tenant-Id: $TENANT" -H "X-User-Id: $USER"
+curl -s http://127.0.0.1:8005/api/v1/analytics/cohort/export/$JOB/download -H "X-Tenant-Id: $TENANT" -H "X-User-Id: $USER"
+```
 
-**Tests** (3 archivos unit):
-- `tests/unit/test_analytics_endpoints.py` — κ con casos borderline.
-- `tests/unit/test_f7_endpoints.py` — progresión + A/B profiles + validación de gold standard.
-- `tests/unit/test_export_endpoints.py` — enqueue + status + download del export worker.
+Body: `comision_id`, `salt` (mínimo 16 caracteres, 422 si no), `period_days` (1–365, default 90), `include_prompts` (default `false`), `cohort_alias` (default `COHORT`). El dataset identifica a cada alumno con `student_alias` (hash con el salt) y guarda solo `salt_hash`.
 
-Más tests en `packages/platform-ops/tests/` cubren la lógica analítica pura (Kappa, trayectorias, datasources mockeados).
+### Targets del `Makefile`
 
-**Known gaps**:
-- ExportJobStore sin persistencia — jobs se pierden en rolling update.
-- Audit log (κ, AB) en structlog a Loki, no en tabla queryable (documentado en CLAUDE.md).
-- Connection pool `pool_size=2` ad-hoc por request — oportunidad de optimización.
-- Acople por `sys.path.insert` con classifier-service — fragile bajo refactors.
-- A/B endpoint sólo via API (UI deferida F8+).
-- ML predictivo verdadero (>1σ del propio trayecto del estudiante, no de cohorte) DEFERIDO a piloto-2 ([ADR-032](../adr/032-ml-predictive-deferred.md)) — el MVP estadístico (z-score vs cohorte + cuartiles + drill-down) cubre defensa pre-defensa.
-- CII longitudinal por `unidad_id` (epic `unidades-trazabilidad`) implementado en `packages/platform-ops/cii_longitudinal.py::compute_evolution_per_unidad`; endpoint análogo a `/cii-evolution-longitudinal` por unidad pendiente de wireup formal (verificar).
+`make kappa FILE=...`, `make progression COMISION=...` y `make export-academic COMISION=... SALT=...` pegan por `curl` a `ANALYTICS_URL` (default `http://127.0.0.1:8005`) con `X-Tenant-Id: $(TENANT)` y `X-User-Id: $(USER_ID)`. Los defaults son el tenant y el docente de `scripts/seed-3-comisiones.py`; con otros datos se pasan en la línea (`make progression COMISION=<uuid> TENANT=<uuid> USER_ID=<uuid>`). Para `progression` y `export-academic`, `USER_ID` tiene que ser docente de la comisión. Si `INTERNAL_SERVICE_TOKEN` está exportada en el shell, mandan además `X-Internal-Service-Token` (el camino que acepta el servicio con `REQUIRE_GATEWAY_SIGNATURE=true`).
 
-**Fase de consolidación**:
-- F6 — κ + export básico (`docs/F6-STATE.md`).
-- F7 — `/progression`, `/ab-test-profiles`, export worker con `ExportJobStore`.
-- F8 — `RealCohortDataSource` + `RealLongitudinalDataSource` con RLS real por tenant.
-- F9 — declaración correcta de env vars en `Settings` (fix del trap `pydantic_settings`).
-- 2026-04-27 (MVP G7 / [ADR-022](../adr/022-tanstack-router-migration.md)) — 6 endpoints nuevos: `/episode/{id}/n-level-distribution`, `/student/{id}/cii-evolution-longitudinal`, `/student/{id}/episodes`, `/cohort/{id}/cii-quartiles`, `/student/{id}/alerts`, `/cohort/{id}/adversarial-events`. Privacy gate N≥5 para cuartiles.
-- 2026-05-04 (epic `ai-native-completion-and-byok`) — `/governance/events` cross-cohort ([ADR-037](../adr/037-governance-ui.md)) con CSV export cp1252-safe.
-- 2026-05-04 (epic `real-health-checks`) — `/health/ready` real con check de cross-base.
-- 2026-05-07 (epic `unidades-trazabilidad`) — `compute_evolution_per_unidad()` análogo al longitudinal por template, pero agrupando por `unidad_id`.
+## 5. Modelos y tablas
+
+No tiene tablas propias ni migraciones. Lee `episodes`/`events` de `ctr_store`, `classifications`/`interrater_ratings` de `classifier_db` y `usuarios_comision`/`comisiones` de `academic_main`. Los jobs de export viven en memoria del proceso (`services/export.py`, worker arrancado en el `lifespan`): un reinicio los pierde.
+
+## 6. Configuración
+
+Variables de [`config.py`](../../apps/analytics-service/src/analytics_service/config.py).
+
+| Variable | Default | Para qué |
+|---|---|---|
+| `SERVICE_PORT` | `8005` | Puerto. |
+| `CORS_ORIGINS`, `OTEL_ENDPOINT`, `SENTRY_DSN` | vacío, `http://127.0.0.1:4317`, vacío | Varios. |
+| `KEYCLOAK_URL`, `KEYCLOAK_REALM` | `http://127.0.0.1:8180`, `demo_uni` | Declaradas; la identidad llega por headers. |
+| `CTR_STORE_URL` | vacío | Lectura del CTR. Vacío = modo stub. |
+| `CLASSIFIER_DB_URL` | vacío | Lectura de clasificaciones. Vacío = modo stub. |
+| `ACADEMIC_DB_URL` | vacío | Membresía por comisión. Vacío = el control de comisión no corre. |
+| `ENFORCE_COMISION_ACCESS` | `true` | Control de membresía por comisión (los tests unit lo apagan). |
+| `REQUIRE_GATEWAY_SIGNATURE`, `GATEWAY_SHARED_SECRET` | `false`, vacío | Exigir la firma HMAC del api-gateway. |
+| `INTERNAL_SERVICE_TOKEN` | vacío | Camino alternativo (`X-Internal-Service-Token`) con la firma exigida. |
+
+## 7. Invariantes y gotchas
+
+- **Identidad por headers del gateway**: todos los endpoints de investigación leen `X-Tenant-Id`/`X-User-Id` vía `Depends`; sin ellos 401.
+- **Con Clerk toda cuenta trae `docente`**: por eso el aislamiento por comisión es por membresía (`usuarios_comision`), no por rol.
+- **Las 3 coherencias se mantienen separadas** en 5 métricas; ningún endpoint las colapsa en un score.
+- **Privacidad de cuartiles**: con menos de `MIN_STUDENTS_FOR_QUARTILES = 5` alumnos, `insufficient_data: true` sin cuartiles ni estadísticos ([`cii_alerts.py`](../../packages/platform-ops/src/platform_ops/cii_alerts.py)).
+- **Alertas**: estadística clásica (z-score vs cohorte), no ML. Son pedagógicas, no clínicas.
+- **CII longitudinal**: por `template_id`, mínimo 3 episodios; TPs sin plantilla no entran.
+- **`sin_clasificar`, `autonomo` y la pasiva por sobreuso no entran a la escala ordinal**: los consumidores usan `ordinal_progreso` con el booleano `pasiva_por_sobreuso` ya calculado.
+- **Export académico**: `salt` ≥ 16 caracteres e `include_prompts=false` por default. No aflojar.
+- **`student_pseudonym` vs `student_alias`**: los endpoints de UI devuelven `student_pseudonym` (UUID); solo el export usa `student_alias`.
+- **`.env` y variables no declaradas**: las URLs de base están en `Settings`; si se agrega otra lectura por `os.environ`, tenerla en `.env` no alcanza.
+
+## 8. Correr y testear
+
+```bash
+# Desde la raíz del repo. Sin las URLs de base corre en modo stub.
+CTR_STORE_URL=... CLASSIFIER_DB_URL=... ACADEMIC_DB_URL=... \
+  uv run uvicorn analytics_service.main:app --host 127.0.0.1 --port 8005 --reload
+
+uv run pytest apps/analytics-service/tests -v
+```
+
+Tests en [`tests/unit/`](../../apps/analytics-service/tests/unit/): endpoints F7 (progresión y A/B), κ, cuartiles y alertas, acceso por comisión y propio, contratos HU-068/HU-072, eventos de integridad HU-090, exports.
+
+## 9. Archivos clave
+
+- [`apps/analytics-service/src/analytics_service/routes/analytics.py`](../../apps/analytics-service/src/analytics_service/routes/analytics.py): casi todos los endpoints y los guards de acceso.
+- [`apps/analytics-service/src/analytics_service/routes/pedagogia.py`](../../apps/analytics-service/src/analytics_service/routes/pedagogia.py): panel admin.
+- [`apps/analytics-service/src/analytics_service/routes/export_standards.py`](../../apps/analytics-service/src/analytics_service/routes/export_standards.py) y [`services/caliper_xapi_exporter.py`](../../apps/analytics-service/src/analytics_service/services/caliper_xapi_exporter.py): Caliper/xAPI.
+- [`apps/analytics-service/src/analytics_service/services/export.py`](../../apps/analytics-service/src/analytics_service/services/export.py): worker y store de exports.
+- [`apps/analytics-service/src/analytics_service/auth.py`](../../apps/analytics-service/src/analytics_service/auth.py): procedencia.
+- [`packages/platform-ops/src/platform_ops/ab_testing.py`](../../packages/platform-ops/src/platform_ops/ab_testing.py), [`longitudinal.py`](../../packages/platform-ops/src/platform_ops/longitudinal.py), [`cii_longitudinal.py`](../../packages/platform-ops/src/platform_ops/cii_longitudinal.py), [`academic_export.py`](../../packages/platform-ops/src/platform_ops/academic_export.py): cálculo.

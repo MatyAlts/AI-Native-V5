@@ -1,6 +1,6 @@
 """Clustering alternativo sobre las 5 coherencias (CS19).
 
-Origen: plan1Socra.md CS19 (P2). Recomendación C3.2 del informeSocra1.md.
+Origen: plan socratico CS19 (P2). Recomendación C3.2 del informe socratico 1.
 Objetivo: aplicar k-means (k=3) sobre las 5 coherencias y comparar los
 clusters emergentes con la categorización del árbol de decisión.
 
@@ -196,7 +196,7 @@ def main() -> int:
         return 0
 
     raise NotImplementedError(
-        "BLOQUEADO POR A1 (plan1Socra.md CS19). Ejecución requiere 106 "
+        "BLOQUEADO POR A1 (plan socratico CS19). Ejecución requiere 106 "
         "históricas re-clasificadas. Estructura lista. Modo --dry-run "
         "verifica con clusters sintéticos."
     )

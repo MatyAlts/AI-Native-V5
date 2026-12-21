@@ -105,7 +105,7 @@ class Settings(BaseSettings):
     # semantico mayor: contenido textual con precedencia sobre temporal).
     lexical_anotacion_override_enabled: bool = False
 
-    # R8 informeSoc.md / design-integracion-guardrails-classifier.md:
+    # R8 informe socratico:
     # cuando este flag esta ON, el pipeline aplica `apply_guardrail_modifier`
     # de `platform_ops.guardrail_signals` despues del arbol de decision.
     # OFF por default — preserva el comportamiento del piloto-1.

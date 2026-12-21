@@ -2,6 +2,7 @@
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from typing import Any
 
 import httpx
 import redis.asyncio as redis
@@ -88,19 +89,41 @@ if settings.jwt_issuer:
     else:
         _jwt_validator = JWTValidator(config=_validator_config)
 
-app.add_middleware(
-    JWTMiddleware,
-    validator=_jwt_validator,
-    dev_trust_headers=settings.dev_trust_headers,
-    demo_user_id=settings.demo_user_id,
-    demo_tenant_id=settings.demo_tenant_id,
-    demo_user_email=settings.demo_user_email,
-    demo_user_roles=settings.demo_user_roles,
-    demo_user_realm=settings.demo_user_realm,
-    gateway_shared_secret=settings.gateway_shared_secret,
-)
 
-# ── Rate limit (F4) ─────────────────────────────────────────────────
+def instalar_auth_y_rate_limit(
+    target: FastAPI,
+    *,
+    jwt_options: dict[str, Any],
+    rate_limit_redis: Any,
+    user_rate_limit_enabled: bool,
+) -> None:
+    """Registra el JWTMiddleware y los dos rate limiters en el orden correcto.
+
+    En Starlette el ÚLTIMO `add_middleware` queda MÁS AFUERA y corre primero.
+    Por eso los limitadores se registran ANTES que el JWT: así corren DESPUÉS
+    de él y leen el `X-User-Id` que el JWT ya reescribió con el token validado.
+    Así el cupo de cada usuario depende solo de su token: los headers X-* que
+    manda el cliente no entran en la cuenta.
+
+    Orden resultante, de afuera hacia adentro: JWT → por usuario → Redis.
+    Las requests sin autenticar se cortan con 401 antes de contar.
+    """
+    # ── Rate limit (F4) ─────────────────────────────────────────────
+    target.add_middleware(RateLimitMiddleware, redis_client=rate_limit_redis)
+
+    # ── Rate limit por usuario (slowapi, in-memory) ─────────────────
+    # Cap adicional contra runaway clients (ej. useEffect en loop). Por
+    # `X-User-Id` del token; 100/min default; solo `/api/v1/*`.
+    # Queda OFF cuando `rate_limit_enabled=False` (útil en tests).
+    if user_rate_limit_enabled:
+        target.state.limiter = user_rate_limiter
+        target.add_exception_handler(RateLimitExceeded, user_rate_limit_exceeded_handler)
+        target.add_middleware(UserRateLimitMiddleware)
+
+    # ── JWT (F5): registrado último => corre primero ────────────────
+    target.add_middleware(JWTMiddleware, **jwt_options)
+
+
 _rate_limit_redis = redis.from_url(
     settings.rate_limit_redis_url,
     decode_responses=True,
@@ -109,16 +132,22 @@ _rate_limit_redis = redis.from_url(
     retry_on_timeout=True,
     socket_keepalive=True,
 )
-app.add_middleware(RateLimitMiddleware, redis_client=_rate_limit_redis)
 
-# ── Rate limit por usuario (slowapi, in-memory) ─────────────────────
-# Cap adicional contra runaway clients (ej. useEffect en loop). Por
-# `X-User-Id` con fallback a IP; 100/min default; solo `/api/v1/*`.
-# El middleware queda OFF cuando `rate_limit_enabled=False` (útil en tests).
-if settings.rate_limit_enabled:
-    app.state.limiter = user_rate_limiter
-    app.add_exception_handler(RateLimitExceeded, user_rate_limit_exceeded_handler)
-    app.add_middleware(UserRateLimitMiddleware)
+instalar_auth_y_rate_limit(
+    app,
+    jwt_options={
+        "validator": _jwt_validator,
+        "dev_trust_headers": settings.dev_trust_headers,
+        "demo_user_id": settings.demo_user_id,
+        "demo_tenant_id": settings.demo_tenant_id,
+        "demo_user_email": settings.demo_user_email,
+        "demo_user_roles": settings.demo_user_roles,
+        "demo_user_realm": settings.demo_user_realm,
+        "gateway_shared_secret": settings.gateway_shared_secret,
+    },
+    rate_limit_redis=_rate_limit_redis,
+    user_rate_limit_enabled=settings.rate_limit_enabled,
+)
 
 app.include_router(health.router)
 app.include_router(health.api_router)

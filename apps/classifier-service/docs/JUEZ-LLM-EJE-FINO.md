@@ -1,47 +1,56 @@
 # Juez LLM del eje superficial↔reflexiva
 
-Componente de contenido que clasifica el eje **superficial ↔ reflexiva** leyendo
-la conversación del episodio con un LLM, en lugar del proxy conductual (`exp ≥ 0,4`,
-número de ejecuciones) de `subgrupo.py` que da **κ ≈ 0** (azar) en ese eje.
+Componente de contenido que decide el eje **superficial ↔ reflexiva** leyendo la
+conversación del episodio con un LLM, en lugar del proxy conductual del subgrupo
+(`experimentacion >= REFLEX_EXP` en `services/subgrupo.py`). Desde `tree_version`
+v4.0.0 el veredicto **gobierna** la etiqueta oficial `appropriation`
+([ADR-057](../../../docs/adr/057-juez-llm-clasificador-oficial-y-eje-autonomo.md));
+la regla trivaluada está en [ADR-062](../../../docs/adr/062-regla-trivaluada-kleene-y-bump-tree-version.md).
 
-Diseño de referencia: `Diseno-clasificador-cognitivo-LLM-v4`. Validación y datos:
-informes en `~/manuales-n4/` (validación del clasificador, desacuerdos, plan).
+## Qué episodios juzga
 
-## Principio: cirugía, no reemplazo
+- **Juez v1** (`EJE_FINO_JUEZ_VERSION=v1`, default, `services/regimen_llm.py`):
+  subgrupos `colaborador_reflexivo`, `colaborador_funcional` y `desenganchado`
+  (`SUBGRUPOS_JUZGADOS_POR_JUEZ`). La delegación pasiva la sigue decidiendo el
+  árbol de subgrupos; el eje autónomo (sin prompts) y `indeterminado` no pasan
+  por el juez.
+- **Juez v2/v3** (`services/juez_v2.py`, `services/juez_v3.py`): además juzga
+  `dependiente_delegador` y `dependiente_sobreuso`, lee la traza ciega del
+  estudio (`services/traza_ciega.py`), verifica que cada cita sea textual y
+  decide el régimen con `services/regla_mtac.py`.
 
-- **Etapa dura (sin cambios):** la delegación pasiva la decide el árbol con la
-  señal de `overuse` (98 % de acuerdo con el criterio docente). No se toca.
-- **Etapa cognitiva (este componente):** solo los episodios de **zona gris**
-  (`colaborador_reflexivo` / `colaborador_funcional`, donde está el 89 % de los
-  errores) pasan al juez LLM, que decide superficial vs reflexiva leyendo el
-  contenido.
-
-## Garantías de diseño implementadas
+## Garantías de diseño
 
 - **La regla la garantiza el código, no el LLM.** `regimen_segun_regla()` aplica
-  la regla del manual a las 4 dimensiones que el modelo cita. Si el LLM devuelve
-  un régimen que no respeta esa regla, se descarta (`estado="inconsistente"`) y
-  va a revisión humana.
-- **Ruteo a revisión humana** ante inconsistencia, baja confianza (< 0,70) o JSON
-  inválido. Nunca se infiere una etiqueta de una salida dudosa.
-- **Modo sombra:** el veredicto se persiste en `Classification.features['regimen_llm']`,
-  sin tocar `appropriation` ni el `classifier_config_hash`. Aditivo y reversible.
-- **Reproducibilidad por configuración fijada:** temperatura 0 + pinneo de modelo
-  y `PROMPT_VERSION`, registrados en el resultado para auditoría.
-- **Best-effort:** si el ai-gateway falla, se loguea y la clasificación oficial
-  sigue intacta — el LLM nunca rompe el flujo.
+  la regla a las 4 dimensiones (trivaluadas: `presente`, `ausente`,
+  `no_evaluable`, con Kleene fuerte). Si el régimen del modelo no coincide,
+  el estado es `inconsistente`.
+- **Estados**: `ok`, `inconsistente`, `baja_confianza` (confianza < 0,70),
+  `error_parseo`, `abstencion_traza_insuficiente`. Solo `ok` gobierna.
+- **Fallback**: sin `ok`, o si el ai-gateway falla, se conserva la etiqueta del
+  proxy conductual y el episodio queda `needs_review` (cola de revisión). Con
+  v2/v3, un ex-pasiva sin `ok` queda `sin_clasificar`. Cerrar un episodio nunca
+  falla por el LLM.
+- **Auditoría**: el veredicto crudo se persiste siempre en
+  `Classification.features['regimen_llm']`, con `prompt_version`
+  (`eje_fino_v1.2.0` en v1; `juez_version` en v2/v3). Ni el prompt ni el modelo
+  entran al `classifier_config_hash`.
+- **Determinismo**: `temperature=0.0` y modelo fijado por `EJE_FINO_MODEL`.
+  Los prompts v2/v3 están congelados por huella (`HUELLA_PROMPT_V2`,
+  `HUELLAS_PROMPT_V3`): cambiarlos exige versión nueva.
 
 ## Archivos
 
 | Archivo | Rol |
 |---|---|
-| `services/regimen_llm.py` | El juez: modelos, armado de contexto, prompt (system + few-shot + user), JSON schema, regla en código, `clasificar_regimen_llm`. |
-| `services/clients.py` | `AIGatewayClient.complete` (patrón de academic-service). |
-| `routes/classify_ep.py` | `_aplicar_juez_eje_fino_sombra` — enganche en modo sombra. |
-| `config.py` | `eje_fino_llm_enabled` (OFF), `ai_gateway_url`, `eje_fino_model`. |
-| `tests/unit/test_regimen_llm.py` | 14 tests (regla, consistencia, parseo, modo sombra). |
-| `scripts/validar-eje-fino-llm.py` | Harness: corre el juez sobre N episodios y calcula κ vs gold. |
-| `scripts/exportar-episodios-eje-fino.py` | Export BD → JSON para el harness. |
+| `services/regimen_llm.py` | Juez v1: modelos, contexto, prompt (system + 3 few-shot + user), JSON schema, regla en código, `clasificar_regimen_llm`. |
+| `services/juez_v2.py`, `services/juez_v3.py`, `services/regla_mtac.py` | Jueces MTAC y su regla. |
+| `services/clients.py` | `AIGatewayClient.complete`. |
+| `routes/classify_ep.py` | `_aplicar_juez_eje_fino` / `_aplicar_juez_mtac`: enganche en el POST de clasificación. |
+| `config.py` | `EJE_FINO_LLM_ENABLED` (ON), `EJE_FINO_MODEL`, `EJE_FINO_MAX_TOKENS`, `EJE_FINO_JUEZ_VERSION`, `EJE_FINO_JUEZ_V3_PROMPT`, `AI_GATEWAY_URL`. |
+| `tests/unit/test_regimen_llm.py`, `test_juez_v2.py`, `test_juez_v3.py`, `test_juez_v3_2.py` | Tests unitarios. |
+| `scripts/validar-eje-fino-llm.py` (raíz del repo) | Harness: corre el juez sobre N episodios y calcula κ vs gold. |
+| `scripts/exportar-episodios-eje-fino.py` (raíz del repo) | Export BD → JSON para el harness. |
 
 ## Cómo validar (antes de activar)
 
@@ -59,32 +68,26 @@ uv run python scripts/validar-eje-fino-llm.py \
 
 El harness reporta los estados (ok / inconsistente / baja_confianza / error) y el
 **κ + AC1 + IC** del juez con `platform_ops.kappa_analysis` (la misma maquinaria
-que produjo el κ 0,449 del clasificador actual). La mejora se lee como el delta
-sobre el sub-eje (**κ ≈ −0,06** conductual).
+que calcula el κ del piloto).
 
-**Sin fuga de datos (§6 del diseño):** los episodios usados como few-shot
+**Sin fuga de datos:** los episodios usados como few-shot
 (`01ab7004`, `23ad4ade`) NO deben estar en el conjunto de evaluación — el harness
 avisa si los detecta. Para la validación final, correr en k-fold rotando los
 few-shot por fold (un input por fold).
 
-## Cómo activar
+## Cómo apagarlo o cambiar de juez
 
-1. Validar (arriba) → confirmar que el κ del juez sube de ≈ 0.
-2. Prender `EJE_FINO_LLM_ENABLED=true` (env) y deployar el classifier-service.
-   A partir de ahí, cada clasificación de zona gris guarda el veredicto del juez
-   en `features['regimen_llm']` (sombra, sin gobernar la etiqueta oficial).
-3. **Promoción a oficial** (más adelante): hacer que `appropriation` de la zona
-   gris se derive del juez → bump de `LABELER_VERSION` + reclasificación del
-   histórico.
+- `EJE_FINO_LLM_ENABLED=false`: la etiqueta queda la del subgrupo.
+- `EJE_FINO_JUEZ_VERSION=v2|v3` y, para v3, `EJE_FINO_JUEZ_V3_PROMPT`.
+
+Ninguno de los dos invalida clasificaciones existentes: cada veredicto dice con
+qué prompt se emitió.
 
 ## Pendientes
 
-- **3er ejemplo few-shot** (`_FEWSHOT` en `regimen_llm.py`): falta un caso real
-  "verbaliza PERO autonomía=oráculo → SUPERFICIAL" para enseñar la condición (c).
-  Debe extraerse de un episodio real del corpus, no fabricarse.
 - **k-fold + ablation** en el harness: el k-fold con rotación de few-shot requiere
-  ejemplos con las 4 dimensiones anotadas por docentes (hoy el corpus solo tiene
-  la etiqueta final). El ablation (definiciones / +rúbrica / +few-shot) requiere
-  variantes del system prompt. Ambos quedan como evolución del harness.
-- **Enunciado del TP** en el modo sombra: hoy se pasa vacío; enriquecer desde
-  `academic_main` mejoraría el contexto del juez.
+  ejemplos con las 4 dimensiones anotadas por docentes. El ablation requiere
+  variantes del system prompt.
+- **Enunciado del TP**: el handler pasa `episode.get("enunciado")`, pero el
+  ctr-service no devuelve ese campo, así que el juez lo recibe vacío;
+  enriquecerlo desde `academic_main` mejoraría el contexto.

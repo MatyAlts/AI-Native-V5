@@ -194,7 +194,7 @@ A decidir con dirección del programa de doctorado. Opciones típicas:
 > ¿Aceptás participar? Si querés discutir detalles antes de confirmar, podemos agendar una llamada de 30 minutos.
 >
 > Saludos cordiales,
-> Alberto Cortez (cortezalberto@gmail.com)
+> Alberto Cortez
 > Ana Garis ([CONTACTO GARIS])
 
 ---

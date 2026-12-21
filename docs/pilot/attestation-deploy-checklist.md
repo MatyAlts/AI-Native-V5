@@ -1,207 +1,183 @@
-# Checklist de deploy — `integrity-attestation-service` en VPS institucional UTN
+# Despliegue del `integrity-attestation-service` en infraestructura institucional
 
-**Audiencia**: Director de informática UTN.
-**Doctorando**: Alberto Alejandro Cortez (cortezalberto@gmail.com).
-**Fecha del checklist**: 2026-04-27.
-**Referencias**: [ADR-021](../adr/021-external-integrity-attestation.md), [`reglas.md` RN-128](../../reglas.md), [`docs/pilot/auditabilidad-externa.md`](auditabilidad-externa.md).
+Para: el responsable de infraestructura de la institución.
 
----
+Referencias: ADR-021
+([`../adr/021-external-integrity-attestation.md`](../adr/021-external-integrity-attestation.md)),
+RN-128 ([`../specs/reglas.md`](../specs/reglas.md)),
+[`auditabilidad-externa.md`](auditabilidad-externa.md).
 
-## ⚠ Precondición crítica del rol
+Este servicio **no** forma parte del despliegue de la plataforma en
+EasyPanel: no tiene Dockerfile ni está en ningún compose. Se instala aparte,
+bajo control de la institución.
 
-**El doctorando NO debe tener acceso a la clave privada Ed25519 institucional**, en ningún momento. La separación de control es exactamente lo que defiende la propiedad académica de "registro externo independiente" del piloto. El doctorando solo recibe la **clave pública** después del Paso 1.
+## Condición del rol
 
-Si en algún momento la clave privada pasa por las manos del doctorando (por error o conveniencia), la propiedad se debilita y debe documentarse explícitamente como limitación en la tesis.
+El equipo de investigación **no debe tener acceso a la clave privada**, en
+ningún momento. Esa separación es la que sostiene la propiedad de «registro
+externo independiente». El equipo recibe solo la clave pública. Si la privada
+pasa alguna vez por sus manos, hay que regenerarla o declararlo como
+limitación.
 
----
+## Cómo se conecta con la plataforma
 
-## Pre-requisitos del VPS
+Hay que entender esto antes de elegir dónde instalarlo:
 
-- [ ] Linux Ubuntu 22.04+ (o equivalente).
-- [ ] Acceso SSH para administrador institucional.
-- [ ] Python 3.12+ instalado.
-- [ ] `uv` (Python package manager) instalado (`curl -LsSf https://astral.sh/uv/install.sh | sh`).
-- [ ] Git instalado.
-- [ ] Acceso de **lectura** al repositorio del piloto (clonar el código del `integrity-attestation-service`).
-- [ ] Redis disponible — puede ser:
-   - **Recomendado**: instancia Redis dedicada del VPS institucional (no compartir con el cluster del piloto).
-   - **Alternativa**: instancia Redis del piloto (requiere coordinación de network access).
-- [ ] IP pública del `ctr-service` del piloto identificada (para IP allowlist del Paso 5).
-- [ ] Hostname público para el servicio: sugerencia `attestation.utn.edu.ar` o subdominio institucional.
+- Los workers del `ctr-service` publican cada pedido de attestation con
+  `XADD` en el stream `attestation.requests` **del mismo Redis que usan para
+  el CTR** (su `REDIS_URL`). No hay una variable para mandarlos a otro Redis
+  ni una vía HTTP: el `ctr-service` no llama al `POST /api/v1/attestations`.
+- El consumidor del servicio de attestation lee ese stream con su propia
+  `REDIS_URL`. Por lo tanto, **tiene que poder conectarse al Redis de la
+  plataforma**, con su contraseña, por una red privada o un túnel. Exponer
+  ese Redis a internet no es una opción.
+- El stream se recorta en unas 100.000 entradas (`MAXLEN` aproximado). Si el
+  consumidor está detenido mucho tiempo con tráfico, las más viejas se pierden
+  sin firmar.
 
----
+Si la institución necesita un Redis propio, hace falta un cambio de código en
+el `ctr-service` (por ejemplo, un cliente Redis aparte para attestation). Hoy
+no existe.
 
-## Paso 1 — Generar el keypair Ed25519 institucional
+## Requisitos del host
 
-**EJECUTA EN EL VPS, NO EN LA MÁQUINA DEL DOCTORANDO.**
+- [ ] Linux con Python 3.12 o superior, `uv` y Git.
+- [ ] Copia del repositorio (solo lectura).
+- [ ] Conectividad privada al Redis de la plataforma (ver arriba).
+- [ ] Un nombre de host institucional para los GET públicos (opcional pero
+  recomendado para los auditores): `<dominio-attestation>`.
+
+## Paso 1. Generar el par de claves Ed25519
+
+En el host institucional, nunca en una máquina del equipo de investigación:
 
 ```bash
-# Crear directorio con permisos restrictivos
-sudo mkdir -p /etc/attestation
-sudo chmod 0700 /etc/attestation
+sudo mkdir -p /etc/attestation && sudo chmod 0700 /etc/attestation
 
-# Generar el keypair (corrida única)
 sudo python3 <<'PYEOF'
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+import hashlib
 from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 priv = Ed25519PrivateKey.generate()
 pub = priv.public_key()
-
-priv_pem = priv.private_bytes(
-    encoding=serialization.Encoding.PEM,
-    format=serialization.PrivateFormat.PKCS8,
-    encryption_algorithm=serialization.NoEncryption(),
-)
-pub_pem = pub.public_bytes(
-    encoding=serialization.Encoding.PEM,
-    format=serialization.PublicFormat.SubjectPublicKeyInfo,
-)
-
-with open("/etc/attestation/private.pem", "wb") as f:
-    f.write(priv_pem)
-with open("/etc/attestation/public.pem", "wb") as f:
-    f.write(pub_pem)
-
-# Computar el pubkey_id (hash de la pubkey raw)
-import hashlib
-raw_pub = pub.public_bytes(
-    encoding=serialization.Encoding.Raw,
-    format=serialization.PublicFormat.Raw,
-)
-pubkey_id = hashlib.sha256(raw_pub).hexdigest()[:12]
-print(f"Pubkey ID: {pubkey_id}")
+open("/etc/attestation/private.pem", "wb").write(priv.private_bytes(
+    serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
+    serialization.NoEncryption()))
+open("/etc/attestation/public.pem", "wb").write(pub.public_bytes(
+    serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo))
+raw = pub.public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+print("pubkey_id:", hashlib.sha256(raw).hexdigest()[:12])
 PYEOF
 
-# Permisos restrictivos
-sudo chmod 0600 /etc/attestation/private.pem
-sudo chmod 0644 /etc/attestation/public.pem
-# Crear usuario dedicado del servicio (si no existe)
 sudo useradd -r -s /bin/false attestation-svc 2>/dev/null || true
 sudo chown attestation-svc:attestation-svc /etc/attestation/private.pem
+sudo chmod 0600 /etc/attestation/private.pem
+sudo chmod 0644 /etc/attestation/public.pem
 ```
 
-- [ ] Keypair generado en `/etc/attestation/`.
-- [ ] Permisos `0600` en la privada (solo el usuario del servicio puede leerla).
-- [ ] **Pubkey ID anotado** (12 hex chars, ej. `a1b2c3d4e5f6`). Lo necesitás para verificar el failsafe.
+El `pubkey_id` se calcula igual que en el servicio (`compute_signer_pubkey_id`:
+los primeros 12 caracteres del SHA-256 de la clave pública en bytes crudos).
 
----
+- [ ] Claves generadas, privada con permisos `0600` y dueño `attestation-svc`.
+- [ ] `pubkey_id` anotado.
 
-## Paso 2 — Distribuir la pubkey al doctorando
+## Paso 2. Entregar la clave pública
 
-- [ ] Copiar `public.pem` y enviar al doctorando por canal institucional (email, sftp, etc.):
-  ```bash
-  cat /etc/attestation/public.pem
-  ```
-- [ ] El doctorando hace commit en `docs/pilot/attestation-pubkey.pem` del repositorio del piloto.
-- [ ] **NO enviar la clave privada bajo ningún concepto.** Si por error se transmitió, regenerar el keypair desde cero (vuelve al Paso 1).
+- [ ] Enviar `public.pem` al equipo de investigación por un canal institucional.
+- [ ] El equipo la publica en el repositorio como
+  `docs/pilot/attestation-pubkey.pem` (hoy hay solo
+  `attestation-pubkey.pem.PLACEHOLDER`).
+- [ ] Nunca enviar la privada. Si se envió por error, volver al paso 1.
 
----
-
-## Paso 3 — Clonar el código del servicio en el VPS
+## Paso 3. Instalar el código
 
 ```bash
-sudo mkdir -p /opt/attestation
-sudo chown attestation-svc:attestation-svc /opt/attestation
-cd /opt/attestation
-
-# Clonar el repositorio del piloto (read-only)
-sudo -u attestation-svc git clone --depth 1 \
-    https://github.com/<org>/<repo-piloto>.git src
-
-cd src/apps/integrity-attestation-service
-sudo -u attestation-svc uv sync --all-packages
+sudo mkdir -p /opt/attestation && sudo chown attestation-svc:attestation-svc /opt/attestation
+sudo -u attestation-svc git clone --depth 1 <url-del-repositorio> /opt/attestation/src
+cd /opt/attestation/src
+sudo -u attestation-svc uv sync --all-packages --no-dev
 ```
 
----
+## Paso 4. Variables de entorno
 
-## Paso 4 — Configurar env vars de producción
-
-Crear `/etc/attestation/env`:
+`/etc/attestation/env` (`0600`, dueño `attestation-svc`):
 
 ```bash
-# Modo producción — el failsafe rechaza arrancar si detecta dev key
 ENVIRONMENT=production
-
-# Paths a las claves generadas en Paso 1
 ATTESTATION_PRIVATE_KEY_PATH=/etc/attestation/private.pem
 ATTESTATION_PUBLIC_KEY_PATH=/etc/attestation/public.pem
-
-# Directorio del journal JSONL (rotación diaria automática)
 ATTESTATION_LOG_DIR=/var/lib/attestation/logs
-
-# Redis del VPS institucional (puerto 6379, DB 0)
-REDIS_URL=redis://127.0.0.1:6379/0
-
-# Observabilidad (opcional pero recomendado)
-OTEL_ENDPOINT=http://<grafana-otel-collector>:4317
-
-# Puerto del servicio
-SERVICE_PORT=8012
+REDIS_URL=redis://:<password>@<host-redis-de-la-plataforma>:6379/0
+LOG_LEVEL=info
+LOG_FORMAT=json
+# Opcionales
+SENTRY_DSN=
+OTEL_ENDPOINT=
+REQUIRE_GATEWAY_SIGNATURE=false
+GATEWAY_SHARED_SECRET=
+INTERNAL_SERVICE_TOKEN=
 ```
 
-Crear directorio del journal:
+Dos cuidados:
+
+- `ATTESTATION_PRIVATE_KEY_PATH` y `ATTESTATION_PUBLIC_KEY_PATH` tienen como
+  default las claves de desarrollo que vienen en el repo
+  (`apps/integrity-attestation-service/dev-keys/`). Cargarlas siempre.
+- La protección que impide arrancar con la clave de desarrollo
+  (`DevKeyInProductionError`) se activa solo con `ENVIRONMENT=production`
+  escrito así. Con `prod` u otro valor, el servicio arranca con la clave de
+  juguete sin quejarse.
+
 ```bash
 sudo mkdir -p /var/lib/attestation/logs
 sudo chown -R attestation-svc:attestation-svc /var/lib/attestation
-sudo chmod 0755 /var/lib/attestation/logs
 ```
 
-- [ ] `/etc/attestation/env` creado.
-- [ ] `/var/lib/attestation/logs` creado con permisos correctos.
+## Paso 5. Servicios systemd
 
----
+Dos procesos: la API HTTP (lectura de clave pública y journal) y el
+consumidor que firma. El consumidor carga la clave privada por su cuenta, con
+la misma protección de arranque.
 
-## Paso 5 — Levantar el servicio (systemd)
+**Un solo consumidor.** El journal no tiene lock: dos consumidores en paralelo
+generan duplicados. Nada de réplicas ni de `--workers` mayor que 1.
 
-**Importante**: el consumer del JSONL asume **single-consumer**. NO levantes múltiples workers ni configures réplicas. Sin file lock explícito, dos consumers concurrentes generan duplicados en el journal.
-
-`/etc/systemd/system/attestation.service`:
+`/etc/systemd/system/attestation-api.service`:
 
 ```ini
 [Unit]
-Description=Integrity Attestation Service (ADR-021)
-After=network.target redis.service
-Requires=redis.service
+Description=Integrity Attestation Service - API (ADR-021)
+After=network-online.target
 
 [Service]
 Type=simple
 User=attestation-svc
 Group=attestation-svc
-WorkingDirectory=/opt/attestation/src/apps/integrity-attestation-service
+WorkingDirectory=/opt/attestation/src
 EnvironmentFile=/etc/attestation/env
-
-# IMPORTANTE: --workers 1 (CRITICO — ver ADR-021)
-ExecStart=/opt/attestation/src/.venv/bin/uvicorn integrity_attestation_service.main:app --host 0.0.0.0 --port 8012 --workers 1
-
-# Worker del consumer del stream Redis (proceso aparte, single-consumer)
-# (Opcional: correr como segundo systemd unit si se prefiere separación)
-
+ExecStart=/opt/attestation/src/.venv/bin/uvicorn integrity_attestation_service.main:app --host 127.0.0.1 --port 8012 --workers 1
 Restart=on-failure
 RestartSec=5
 
 [Install]
 WantedBy=multi-user.target
 ```
-
-**Worker del consumer** (segundo unit recomendado para separación):
 
 `/etc/systemd/system/attestation-consumer.service`:
 
 ```ini
 [Unit]
-Description=Attestation Consumer Worker (ADR-021)
-After=attestation.service redis.service
-Requires=redis.service
+Description=Integrity Attestation Service - consumidor (ADR-021)
+After=network-online.target
 
 [Service]
 Type=simple
 User=attestation-svc
 Group=attestation-svc
-WorkingDirectory=/opt/attestation/src/apps/integrity-attestation-service
+WorkingDirectory=/opt/attestation/src
 EnvironmentFile=/etc/attestation/env
 ExecStart=/opt/attestation/src/.venv/bin/python -m integrity_attestation_service.workers.attestation_consumer
-
 Restart=on-failure
 RestartSec=5
 
@@ -209,166 +185,90 @@ RestartSec=5
 WantedBy=multi-user.target
 ```
 
-Activar:
 ```bash
 sudo systemctl daemon-reload
-sudo systemctl enable attestation.service attestation-consumer.service
-sudo systemctl start attestation.service attestation-consumer.service
-sudo systemctl status attestation.service
+sudo systemctl enable --now attestation-api.service attestation-consumer.service
 ```
 
-- [ ] Servicio HTTP corriendo en :8012.
-- [ ] Worker consumer corriendo (proceso separado, un único consumer).
-- [ ] Logs muestran `attestation_keys_loaded environment=production pubkey_id=<el del Paso 1>`.
-- [ ] **Failsafe activo**: si por error se setea la dev key del repo en `ATTESTATION_PRIVATE_KEY_PATH`, el servicio rechaza arrancar con `DevKeyInProductionError`.
+- [ ] Los dos activos.
+- [ ] El log muestra `attestation_keys_loaded environment=production
+  pubkey_id=<el del paso 1>`.
 
----
+## Paso 6. Exposición
 
-## Paso 6 — Reverse proxy + IP allowlist
+Para los auditores alcanza con publicar los GET:
 
-El **POST a `/api/v1/attestations`** debe estar restringido al `ctr-service` del piloto. Los **GETs** son públicos para auditores.
+- `GET /api/v1/attestations/pubkey` (PEM, header `X-Signer-Pubkey-Id`)
+- `GET /api/v1/attestations/AAAA-MM-DD` (JSONL del día)
+- `GET /health`, `/health/ready`, `/health/live`
 
-`nginx` config sugerida (`/etc/nginx/sites-available/attestation`):
+`POST /api/v1/attestations` firma lo que recibe y escribe en el journal. La
+plataforma no lo usa (publica por Redis); existe para pruebas. No exponerlo
+fuera del host, o exigir `REQUIRE_GATEWAY_SIGNATURE=true` con
+`INTERNAL_SERVICE_TOKEN`. Ejemplo de proxy (nginx) que publica solo los GET:
 
 ```nginx
 server {
-    listen 80;
     listen 443 ssl;
-    server_name attestation.utn.edu.ar;
+    server_name <dominio-attestation>;
+    # certificados institucionales
 
-    # SSL — Let's Encrypt o cert institucional
-    ssl_certificate /etc/letsencrypt/live/attestation.utn.edu.ar/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/attestation.utn.edu.ar/privkey.pem;
-
-    # GETs públicos (auditores descargan JSONL + pubkey)
-    location /api/v1/attestations/pubkey {
-        proxy_pass http://127.0.0.1:8012;
-        allow all;
-    }
-    location ~ ^/api/v1/attestations/[0-9]{4}-[0-9]{2}-[0-9]{2}$ {
-        proxy_pass http://127.0.0.1:8012;
-        allow all;
-    }
-    location /health {
-        proxy_pass http://127.0.0.1:8012;
-        allow all;
-    }
-
-    # POST restricto al ctr-service del piloto
-    location /api/v1/attestations {
-        # Reemplazar <CTR_SERVICE_IP> con la IP pública del cluster del piloto
-        allow <CTR_SERVICE_IP>;
-        deny all;
-        proxy_pass http://127.0.0.1:8012;
-    }
+    location = /api/v1/attestations/pubkey { limit_except GET { deny all; } proxy_pass http://127.0.0.1:8012; }
+    location ~ ^/api/v1/attestations/[0-9]{4}-[0-9]{2}-[0-9]{2}$ { limit_except GET { deny all; } proxy_pass http://127.0.0.1:8012; }
+    location /health { proxy_pass http://127.0.0.1:8012; }
+    location / { return 404; }
 }
 ```
 
-- [ ] Reverse proxy configurado con allowlist.
-- [ ] SSL configurado (Let's Encrypt o cert institucional).
-- [ ] IP del `ctr-service` del piloto agregada al allowlist.
+- [ ] Solo los GET accesibles desde afuera.
 
----
-
-## Paso 7 — Smoke test
-
-Desde el VPS (interno):
-```bash
-curl http://127.0.0.1:8012/health
-# → {"service":"integrity-attestation-service","status":"ready",...}
-
-curl http://127.0.0.1:8012/api/v1/attestations/pubkey
-# → -----BEGIN PUBLIC KEY-----... + header X-Signer-Pubkey-Id: <pubkey_id>
-```
-
-Desde Internet (público):
-```bash
-curl https://attestation.utn.edu.ar/api/v1/attestations/pubkey
-# → mismo PEM, mismo pubkey_id
-```
-
-Test de IP allowlist:
-```bash
-# Desde una IP NO autorizada — debe devolver 403
-curl -X POST https://attestation.utn.edu.ar/api/v1/attestations -H "Content-Type: application/json" -d '{}'
-# → 403 Forbidden (nginx)
-```
-
-- [ ] `/health` responde 200.
-- [ ] `/api/v1/attestations/pubkey` devuelve la pubkey con `X-Signer-Pubkey-Id` matcheando el del Paso 1.
-- [ ] `POST` desde IP no autorizada devuelve 403.
-- [ ] Logs del servicio muestran requests entrantes.
-
----
-
-## Paso 8 — Configurar el `ctr-service` del piloto
-
-Desde el cluster del piloto, setear la env var del `ctr-service`:
+## Paso 7. Pruebas
 
 ```bash
-# Apuntar al Redis del VPS institucional (no al Redis del piloto)
-ATTESTATION_REDIS_URL=redis://attestation.utn.edu.ar:6379/0
+curl -s http://127.0.0.1:8012/health
+curl -si http://127.0.0.1:8012/api/v1/attestations/pubkey   # PEM + X-Signer-Pubkey-Id
+bash /opt/attestation/src/scripts/smoke-test-attestation.sh  # recorrido completo contra :8012
 ```
 
-(O configurar conectividad de red entre el ctr-service del piloto y el Redis institucional vía VPN/private network.)
+La prueba de humo hace un POST real: escribe una attestation de prueba en el
+journal del día. Correrla antes de conectar el consumidor al Redis de la
+plataforma, o anotar el `episode_id` de prueba para el auditor.
 
-Si se prefiere que el ctr-service emita por HTTP en lugar de Redis (alternativa de implementación), eso requiere ajuste de código — actualmente emite XADD al stream Redis. Coordinar con el doctorando.
+Prueba de punta a punta: cerrar un episodio en la plataforma y verificar que
+aparece una línea nueva en `/var/lib/attestation/logs/attestations-AAAA-MM-DD.jsonl`
+en pocos segundos.
 
-- [ ] `ctr-service` configurado para usar el Redis del VPS institucional.
-- [ ] Smoke test end-to-end: cerrar un episodio en el piloto, esperar ~10 segundos, verificar que aparece una línea nueva en `/var/lib/attestation/logs/attestations-YYYY-MM-DD.jsonl` del VPS.
+- [ ] Las tres pruebas pasan.
 
----
+## Paso 8. Monitoreo y copia del journal
 
-## Paso 9 — Monitoreo + backup
+- [ ] **Copia diaria** de `/var/lib/attestation/logs/` a otro almacenamiento
+  institucional. Si se pierde el journal, se pierde la evidencia externa.
+- [ ] **Atraso del consumidor**: el servicio no expone una métrica de
+  pendientes. Controlarlo con
+  `redis-cli -a <password> XINFO GROUPS attestation.requests` (`pending` y
+  `lag` deberían volver a 0). SLO de ADR-021: 24 horas.
+- [ ] Logs del consumidor a un sistema que la institución conserve.
 
-- [ ] **Backup nightly** del directorio `/var/lib/attestation/logs/` a otro VPS o storage. Si UTN pierde el JSONL, se pierde toda la evidencia externa del período. Sugerencia: rsync nightly a `backup-attestation.utn.edu.ar` o storage S3.
-- [ ] **Métrica Grafana**: `attestation_pending_count` (eventos en stream Redis sin consumir). Alerta si supera 0 por más de 24 horas (SLO confirmado en ADR-021).
-  - Esta métrica todavía NO está implementada en el servicio (declarada como agenda futura). Si no está disponible, monitorear vía:
-    ```bash
-    redis-cli XLEN attestation.requests  # debería ser ~0 en estado normal
-    ```
-- [ ] **Logs estructurados** propagándose a Loki/Grafana institucional para audit trail.
+## Paso 9. Verificación conjunta
 
----
+Con el equipo de investigación, sobre el primer día con attestations:
 
-## Paso 10 — Verificación criptográfica end-to-end (con el doctorando)
+```bash
+curl -o attestations-AAAA-MM-DD.jsonl https://<dominio-attestation>/api/v1/attestations/AAAA-MM-DD
+uv run python scripts/verify-attestations.py \
+    --jsonl-dir ./ --pubkey-pem docs/pilot/attestation-pubkey.pem --verbose
+```
 
-Cuando todo esté arriba:
+- [ ] Código de salida 0 y el `pubkey_id` del reporte coincide con el del paso 1.
+- [ ] La clave del repositorio es idéntica a la del endpoint.
 
-1. El **doctorando** descarga el JSONL del primer día con attestations:
-   ```bash
-   curl https://attestation.utn.edu.ar/api/v1/attestations/2026-XX-XX > attestations-2026-XX-XX.jsonl
-   ```
+## Problemas frecuentes
 
-2. Corre la verificación con la pubkey commiteada en el repo:
-   ```bash
-   uv run python scripts/verify-attestations.py \
-       --jsonl-dir ./ \
-       --pubkey-pem docs/pilot/attestation-pubkey.pem \
-       --verbose
-   ```
-
-3. Resultado esperado: **exit 0**, todas las firmas válidas, `pubkey_id` matchea el del Paso 1.
-
-- [ ] Verificación criptográfica exitosa.
-- [ ] La pubkey del repo (`docs/pilot/attestation-pubkey.pem`) coincide bit-a-bit con la del endpoint público.
-
----
-
-## Si algo falla — runbook rápido
-
-| Síntoma | Causa probable | Fix |
+| Síntoma | Causa probable | Qué hacer |
 |---|---|---|
-| Servicio no arranca, log dice `DevKeyInProductionError` | `ATTESTATION_PRIVATE_KEY_PATH` apunta a la dev key del repo | Setear el path correcto en `/etc/attestation/env` (Paso 4). |
-| `/api/v1/attestations/pubkey` devuelve 503 | Las keys no se cargaron al startup | Verificar permisos de `/etc/attestation/private.pem` (debe leerlo `attestation-svc`). |
-| POST devuelve 403 desde el ctr-service | IP del ctr-service no está en el nginx allowlist | Agregar IP en `/etc/nginx/sites-available/attestation` y `nginx -s reload`. |
-| Episodios cerrándose pero no aparecen attestations en el JSONL | Worker consumer caído, o no llega el XADD al Redis | Verificar `systemctl status attestation-consumer.service` + `redis-cli XLEN attestation.requests`. |
-| Verificación del doctorando falla con "FIRMA INVALIDA" | La pubkey del repo no coincide con la activa | Re-distribuir la pubkey del Paso 2; re-committear; o verificar si hubo rotación de claves no documentada. |
-
----
-
-## Contacto
-
-- **Doctorando**: Alberto Cortez — cortezalberto@gmail.com
-- **Repositorio**: `<URL>`
-- **ADR de referencia**: [ADR-021](../adr/021-external-integrity-attestation.md)
+| No arranca, `DevKeyInProductionError` | Las rutas de las claves apuntan a las de desarrollo | Corregir `ATTESTATION_*_KEY_PATH` (paso 4). |
+| `/api/v1/attestations/pubkey` responde 503 | La API no cargó las claves | Permisos de `/etc/attestation/private.pem` para `attestation-svc`. |
+| Se cierran episodios y no aparecen líneas | Consumidor detenido, o conectado a otro Redis | `systemctl status attestation-consumer`; comprobar que su `REDIS_URL` es el Redis del CTR; `XINFO GROUPS attestation.requests`. |
+| El auditor obtiene firmas inválidas | La clave pública del repositorio no es la activa | Volver a entregar la pública (paso 2) o documentar la rotación. |
+| Líneas duplicadas | Más de un consumidor, o reentrega tras un corte | Dejar uno solo. Los duplicados con firma válida no invalidan la auditoría. |

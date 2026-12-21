@@ -8,7 +8,7 @@ Cubre el caso en que el `beforeunload` del navegador no se dispara o no
 llega al backend (mobile, crash, conexion caida). El frontend tambien
 emite con `reason="beforeunload"` — la idempotencia del
 `record_episodio_abandonado` garantiza que NO haya doble emision para el
-mismo episodio (audi2.md G10 "Riesgo A: emision doble" → mitigado por
+mismo episodio (auditoria 2 G10 "Riesgo A: emision doble" → mitigado por
 estado de sesion).
 
 Diseno:

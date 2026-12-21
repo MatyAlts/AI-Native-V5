@@ -1,47 +1,27 @@
 # ai-gateway
 
-Centraliza invocaciones a LLMs con budget + routing + circuit breakers
+Proxy único hacia los proveedores de LLM: resolver BYOK jerárquico, budget mensual por tenant y feature, caché de respuestas deterministas y reintentos ante errores transitorios. Ningún otro servicio llama a un proveedor directo.
 
-**Puerto**: 8011
-**Features**: ai
+**Puerto**: 8011 · **Redis**: DB 1 · **Base**: `academic_main` (solo tablas BYOK)
 
-## Desarrollo local
+## Correr en local
+
+Desde la raíz del repo:
 
 ```bash
-# Desde la raíz del monorepo
-cd apps/ai-gateway
-uv run uvicorn ai_gateway.main:app --reload --port 8011
-
-# Chequear que responde
-curl http://localhost:8011/health
+# LLM_PROVIDER=mock (default) no necesita API keys
+uv run uvicorn ai_gateway.main:app --host 127.0.0.1 --port 8011 --reload
+curl http://127.0.0.1:8011/health/live
 ```
+
+El proxy LLM (`/api/v1/complete`, `/api/v1/stream`, `/api/v1/budget`) es interno y pide los headers `X-Tenant-Id` y `X-Caller`. Solo `/api/v1/byok/*` se expone por el api-gateway.
 
 ## Tests
 
 ```bash
-uv run pytest
+uv run pytest apps/ai-gateway/tests -v
 ```
 
-## Estructura
+## Documentación
 
-```
-ai-gateway/
-├── src/ai_gateway/
-│   ├── __init__.py
-│   ├── main.py           # FastAPI app + lifespan
-│   ├── config.py         # Settings Pydantic
-│   ├── observability.py  # OpenTelemetry + structlog
-│   └── routes/
-│       ├── __init__.py
-│       └── health.py     # /health endpoints
-├── tests/
-│   └── test_health.py
-├── pyproject.toml
-├── Dockerfile
-└── README.md
-```
-
-## Próximas fases
-
-Esta es la versión F0 (esqueleto). La lógica se desarrolla en fases siguientes
-según [docs/plan-detallado-fases.md](../../docs/plan-detallado-fases.md).
+Ver [docs/servicios/ai-gateway.md](../../docs/servicios/ai-gateway.md).

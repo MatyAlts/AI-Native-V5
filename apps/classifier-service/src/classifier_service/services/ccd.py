@@ -47,7 +47,7 @@ Originalmente, la única fuente activa de verbalización reflexiva era
 bug de sincronización. Las 106 classifications históricas pre-v2.0.0
 están contaminadas por este bug y deben re-correrse (A1 plan-accion).
 
-DISTINCION FORMAL (CS03 informeSocra1.md / plan1Socra.md, 2026-05-16)
+DISTINCION FORMAL (CS03 informe socratico 1 / plan socratico, 2026-05-16)
 ---------------------------------------------------------------------
 Para la prosa del paper Cortez & Garis, distinguir explicitamente:
 
@@ -67,7 +67,7 @@ Implicacion epistemologica (Cronbach & Meehl 1955; Messick 1989): el
 acuerdo intercodificador alto valida la confiabilidad del instrumento
 sobre CCD-piloto-1, NO la validez de constructo de CCD-conceptual.
 
-Plan de activacion (plan1Socra.md CS21, Eje B post-defensa):
+Plan de activacion (plan socratico CS21, Eje B post-defensa):
   1. Implementar clasificacion semantica de prompts en ai-gateway.
   2. Bumpear LABELER_VERSION coordinado.
   3. Re-clasificar las 106 classifications historicas.

@@ -64,7 +64,7 @@ def _check_llm_provider() -> CheckResult:  # noqa: PLR0911
             )
         return CheckResult(ok=True, latency_ms=0)
     if provider == "openai":
-        # Soporta proxies (copilot-api, LM Studio, Ollama) — no exigimos env key.
+        # Soporta proxies (LM Studio, Ollama) — no exigimos env key.
         return CheckResult(ok=True, latency_ms=0)
     return CheckResult(
         ok=False,

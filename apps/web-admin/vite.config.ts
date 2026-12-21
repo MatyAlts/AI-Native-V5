@@ -2,6 +2,10 @@ import path from "node:path"
 import tailwindcss from "@tailwindcss/vite"
 import react from "@vitejs/plugin-react"
 import { defineConfig } from "vite"
+import { sentryBuild } from "../../packages/ui/sentry.vite"
+
+// Sourcemaps solo cuando se pueden subir a Sentry (y borrar de dist/).
+const sentry = sentryBuild()
 
 // NOTE: @tanstack/router-plugin (TanStackRouterVite) intentionally NOT wired —
 // routing en este frontend es useState-based (App.tsx + Sidebar.tsx); el
@@ -25,7 +29,7 @@ const vitestConfig = {
 
 export default defineConfig({
   base: "/admin/",
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), ...sentry.plugins],
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),
@@ -67,7 +71,7 @@ export default defineConfig({
   },
   build: {
     outDir: "dist",
-    sourcemap: true,
+    sourcemap: sentry.sourcemap,
   },
   ...vitestConfig,
 })

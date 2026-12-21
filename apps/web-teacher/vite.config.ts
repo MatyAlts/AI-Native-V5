@@ -3,6 +3,10 @@ import tailwindcss from "@tailwindcss/vite"
 import { TanStackRouterVite } from "@tanstack/router-plugin/vite"
 import react from "@vitejs/plugin-react"
 import { defineConfig } from "vite"
+import { sentryBuild } from "../../packages/ui/sentry.vite"
+
+// Sourcemaps solo cuando se pueden subir a Sentry (y borrar de dist/).
+const sentry = sentryBuild()
 
 // ADR-022: file-based routing del web-teacher con TanStack Router.
 // El plugin escanea `src/routes/` y genera `src/routeTree.gen.ts` automáticamente.
@@ -26,6 +30,7 @@ export default defineConfig({
     TanStackRouterVite({ target: "react", autoCodeSplitting: true }),
     react(),
     tailwindcss(),
+    ...sentry.plugins,
   ],
   resolve: {
     alias: {
@@ -65,7 +70,7 @@ export default defineConfig({
   },
   build: {
     outDir: "dist",
-    sourcemap: true,
+    sourcemap: sentry.sourcemap,
   },
   ...vitestConfig,
 })

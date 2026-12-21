@@ -3,6 +3,10 @@ import tailwindcss from "@tailwindcss/vite"
 import { TanStackRouterVite } from "@tanstack/router-plugin/vite"
 import react from "@vitejs/plugin-react"
 import { defineConfig } from "vite"
+import { sentryBuild } from "../../packages/ui/sentry.vite"
+
+// Sourcemaps solo cuando se pueden subir a Sentry (y borrar de dist/).
+const sentry = sentryBuild()
 
 // File-based routing con TanStack Router (mismo pattern que web-teacher).
 // El plugin escanea `src/routes/` y genera `src/routeTree.gen.ts`
@@ -17,6 +21,9 @@ const vitestConfig = {
     environment: "jsdom",
     globals: true,
     setupFiles: ["./tests/setup.ts"],
+    // Los tests que montan la app entera rozan los 5s por defecto y la carga
+    // de `@sentry/react` los pasa del limite (HU-041 N18).
+    testTimeout: 15_000,
     // `monaco-editor` no resuelve como entry de paquete bajo Vitest (su
     // package.json no declara main/module/exports utilizables en SSR) y de
     // todos modos no arranca en jsdom. Lo aliasamos a un doble que expone la
@@ -34,6 +41,7 @@ export default defineConfig({
     TanStackRouterVite({ target: "react", autoCodeSplitting: true }),
     react(),
     tailwindcss(),
+    ...sentry.plugins,
   ],
   resolve: {
     alias: {
@@ -73,7 +81,7 @@ export default defineConfig({
   },
   build: {
     outDir: "dist",
-    sourcemap: true,
+    sourcemap: sentry.sourcemap,
   },
   ...vitestConfig,
 })

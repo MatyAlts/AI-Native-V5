@@ -1,4 +1,4 @@
-"""Coherencia Estructural del Codigo (CEC) — sexta coherencia (R7 informeSoc.md).
+"""Coherencia Estructural del Codigo (CEC) — sexta coherencia (R7 informe socratico).
 
 Tres funciones puras sobre snapshots de codigo Python:
   - `depth_variance(snapshots)` — varianza de profundidad de anidamiento AST.

@@ -2,7 +2,7 @@
  * Pagina de instrumentos del diseño cuasi-experimental.
  *
  * Cierran P2-1 (pretest), P2-2 (cuestionario IA), P2-3 (transferencia)
- * del PlanMejora.md como ESQUELETO TECNICO. El contenido academico esta
+ * del plan de mejora como ESQUELETO TECNICO. El contenido academico esta
  * pendiente de validacion coautoral con Ana Garis + comite etico UTN.
  *
  * Estructura:

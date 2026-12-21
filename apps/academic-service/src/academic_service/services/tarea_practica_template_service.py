@@ -27,6 +27,7 @@ from academic_service.schemas.tarea_practica_template import (
     TareaPracticaTemplateCreate,
     TareaPracticaTemplateUpdate,
 )
+from academic_service.services.comision_service import assert_staff_de_materia
 
 logger = logging.getLogger(__name__)
 
@@ -51,6 +52,17 @@ class TareaPracticaTemplateService:
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="TareaPracticaTemplate no encontrada",
             )
+        return obj
+
+    async def _get_para_escribir(self, template_id: UUID, user: User) -> TareaPracticaTemplate:
+        """El template, si existe y `user` es staff de su materia.
+
+        Lo usan todos los mutadores. Casbin solo mira el rol, y con Clerk el
+        rol `docente` lo trae toda cuenta: sin esto cualquiera editaba,
+        publicaba o borraba templates (ANV5-AUTHZ-001).
+        """
+        obj = await self._get_template_or_404(template_id, user.tenant_id)
+        await assert_staff_de_materia(self.session, user, obj.materia_id)
         return obj
 
     def _add_audit(
@@ -82,6 +94,7 @@ class TareaPracticaTemplateService:
         los TPs se crean on-demand por el docente, opcionalmente referenciando
         este template via `template_id`.
         """
+        await assert_staff_de_materia(self.session, user, data.materia_id)
         template = await self.repo.create(
             self.session,
             user.tenant_id,
@@ -127,7 +140,7 @@ class TareaPracticaTemplateService:
 
         NO toca instancias — el docente decide cómo propagar via `new_version`.
         """
-        obj = await self._get_template_or_404(template_id, user.tenant_id)
+        obj = await self._get_para_escribir(template_id, user)
         if obj.estado != "draft":
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
@@ -151,7 +164,7 @@ class TareaPracticaTemplateService:
 
     async def publish(self, template_id: UUID, user: User) -> TareaPracticaTemplate:
         """Marca template como published. NO publica instancias."""
-        obj = await self._get_template_or_404(template_id, user.tenant_id)
+        obj = await self._get_para_escribir(template_id, user)
         if obj.estado == "published":
             return obj
         if obj.estado != "draft":
@@ -177,7 +190,7 @@ class TareaPracticaTemplateService:
 
     async def archive(self, template_id: UUID, user: User) -> TareaPracticaTemplate:
         """Marca template como archived. No archiva instancias."""
-        obj = await self._get_template_or_404(template_id, user.tenant_id)
+        obj = await self._get_para_escribir(template_id, user)
         if obj.estado == "archived":
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
@@ -206,7 +219,7 @@ class TareaPracticaTemplateService:
         """Crea v+1 del template (siempre en draft). Hereda campos del padre
         salvo los que el patch sobreescriba.
         """
-        parent = await self._get_template_or_404(template_id, user.tenant_id)
+        parent = await self._get_para_escribir(template_id, user)
         overrides = patch.model_dump(exclude_unset=True, exclude_none=True)
 
         new_template = await self.repo.create(
@@ -296,7 +309,7 @@ class TareaPracticaTemplateService:
 
     async def soft_delete(self, template_id: UUID, user: User) -> TareaPracticaTemplate:
         """Soft-delete del template. NO borra instancias (evidencia CTR)."""
-        obj = await self._get_template_or_404(template_id, user.tenant_id)
+        obj = await self._get_para_escribir(template_id, user)
 
         # Contar instancias vigentes ANTES de soft-delete — para audit log.
         instances = await self.repo.list_instances(self.session, user.tenant_id, template_id)

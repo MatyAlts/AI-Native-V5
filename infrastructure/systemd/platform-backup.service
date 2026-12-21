@@ -1,6 +1,6 @@
 [Unit]
 Description=AI-Native N4 — backup diario de las 4 bases logicas + attestations Ed25519
-Documentation=file:///opt/platform/ai-native-n4/AI-NativeV3-main/docs/VPS-DEPLOY.md
+Documentation=file:///opt/platform/ai-native-n4/docs/EASYPANEL-DEPLOY.md
 Wants=network-online.target
 After=network-online.target
 
@@ -8,7 +8,8 @@ After=network-online.target
 Type=oneshot
 User=ops
 Group=ops
-WorkingDirectory=/opt/platform/ai-native-n4/AI-NativeV3-main
+# Raiz del checkout del repo en el host (ajustar si se clono en otro lado).
+WorkingDirectory=/opt/platform/ai-native-n4
 
 # Variables — ajustar segun el .env.prod del despliegue
 Environment=PG_HOST=127.0.0.1
@@ -18,7 +19,7 @@ Environment=ATTESTATIONS_DIR=/var/lib/platform/attestations
 EnvironmentFile=/etc/platform/backup.env
 
 # El script crea /var/backups/platform/YYYY-MM-DD/ y guarda ahi.
-ExecStart=/bin/bash /opt/platform/ai-native-n4/AI-NativeV3-main/scripts/backup.sh
+ExecStart=/bin/bash /opt/platform/ai-native-n4/scripts/backup.sh
 
 # Retencion: mantener 30 dias de backups, borrar mas viejos
 ExecStartPost=/usr/bin/find /var/backups/platform -mindepth 1 -maxdepth 1 -type d -mtime +30 -exec rm -rf {} +
