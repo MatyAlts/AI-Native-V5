@@ -183,6 +183,15 @@ class Calificacion(Base, TenantMixin, TimestampMixin):
     # el docente corrige una nota ya puesta. `graded_at` preserva el momento de
     # la primera calificacion; `updated_at` marca la correccion mas reciente.
     updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # version: token de concurrencia optimista (change concurrencia-correcciones-
+    # docentes). 1 al crear; cada re-calificacion la sube en el mismo UPDATE que
+    # compara `expected_version`, asi dos docentes no se pisan a ciegas.
+    version: Mapped[int] = mapped_column(
+        sa.Integer, nullable=False, default=1, server_default=sa.text("1")
+    )
+    # graded_by_email: email de quien escribio la nota vigente, para nombrarlo en
+    # el aviso de choque. NULL en las calificaciones anteriores a este cambio.
+    graded_by_email: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     entrega: Mapped[Entrega] = relationship(back_populates="calificacion")
 

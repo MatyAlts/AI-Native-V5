@@ -2005,6 +2005,16 @@ export interface Calificacion {
   detalle_criterios: CalificacionCriterio[]
   graded_at: string
   graded_by: string
+  updated_at?: string | null
+  /** Token de concurrencia: 1 al crear, +1 por re-calificacion. Ausente con un back viejo. */
+  version?: number
+  /** Quien escribio la nota vigente. null en las anteriores al 14/12/2026. */
+  graded_by_email?: string | null
+}
+
+/** Body del PATCH /calificacion. `expected_version`: la version que vio el docente. */
+export interface CalificacionUpdate extends Partial<CalificacionCreate> {
+  expected_version?: number
 }
 
 export async function listEntregas(
@@ -2129,6 +2139,60 @@ export async function devolverEntrega(
   return r.json()
 }
 
+/**
+ * Re-califica in-place (NB-4). Con `expected_version`, si otro docente la cambio
+ * en el medio, el back responde 409 `calificacion_modificada` con la vigente
+ * (`throwIfNotOk` la deja en `.detail`; leerla con `utils/choqueCalificacion`).
+ */
+export async function recalificarEntrega(
+  entregaId: string,
+  body: CalificacionUpdate,
+  getToken?: TokenGetter,
+): Promise<Calificacion> {
+  const r = await fetch(`/api/v1/entregas/${entregaId}/calificacion`, {
+    method: "PATCH",
+    headers: await authHeaders(getToken),
+    body: JSON.stringify(body),
+  })
+  await throwIfNotOk(r)
+  return r.json()
+}
+
+/**
+ * Cartel "X la esta corrigiendo" (spec correccion-presencia): anuncia que el
+ * docente tiene la entrega abierta y devuelve a los otros presentes.
+ */
+export interface PresenciaOtro {
+  email: string
+  desde: string
+}
+
+export async function anunciarPresencia(
+  entregaId: string,
+  getToken?: TokenGetter,
+): Promise<PresenciaOtro[]> {
+  const r = await fetch(`/api/v1/entregas/${entregaId}/presencia`, {
+    method: "PUT",
+    headers: await authHeaders(getToken),
+  })
+  await throwIfNotOk(r)
+  const body = (await r.json()) as { otros?: PresenciaOtro[] }
+  return body.otros ?? []
+}
+
+/** Saca el aviso propio. `keepalive` para que llegue aunque se este cerrando la pestaña. */
+export async function retirarPresencia(
+  entregaId: string,
+  getToken?: TokenGetter,
+  opciones: { keepalive?: boolean } = {},
+): Promise<void> {
+  await fetch(`/api/v1/entregas/${entregaId}/presencia`, {
+    method: "DELETE",
+    headers: await authHeaders(getToken),
+    ...(opciones.keepalive ? { keepalive: true } : {}),
+  })
+}
+
 export async function getCalificacion(
   entregaId: string,
   getToken?: TokenGetter,
@@ -2166,6 +2230,7 @@ export const entregasDocenteApi = {
   conteos: contarEntregas,
   get: getEntrega,
   calificar: calificarEntrega,
+  recalificar: recalificarEntrega,
   devolver: devolverEntrega,
   getCalificacion,
   getArtefacto: getEntregaArtefacto,

@@ -181,9 +181,16 @@ describe("HU-013 · completar criterios aunque falten correcciones", () => {
     fireEvent.change(input, { target: { value: "5" } })
     expect(input).toHaveValue(5)
     // HU-088: pedir la propuesta de devolución es un POST que no guarda nada.
-    expect(urls.some((u) => u.method !== "GET" && !u.url.includes("/devolucion-propuesta"))).toBe(
-      false,
-    )
+    // concurrencia-correcciones-docentes: el aviso de presencia (PUT/DELETE
+    // /presencia) tampoco toca la nota ni la entrega.
+    expect(
+      urls.some(
+        (u) =>
+          u.method !== "GET" &&
+          !u.url.includes("/devolucion-propuesta") &&
+          !u.url.includes("/presencia"),
+      ),
+    ).toBe(false)
   })
 
   it("sin ninguna correccion terminada no aparece el boton", async () => {

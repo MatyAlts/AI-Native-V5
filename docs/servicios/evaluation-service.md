@@ -43,10 +43,12 @@ Autorización: este servicio **no tiene enforcer Casbin**. `require_permission` 
 | `POST` | `/{id}/submit` | `entrega:create` | `draft`/`returned` → `submitted`. |
 | `GET` | `/{id}/artefacto` | `entrega:read` | Código entregado. |
 | `PATCH` | `/{id}/ejercicio/{orden}` | `entrega:create` | Marca un ejercicio completado (con `episode_id`, y `pruebas_pasadas`/`pruebas_total` del último Probar). 409 si la entrega ya no está en `draft`/`returned`. |
-| `POST` | `/{id}/calificar` | `calificacion:create` + staff de la comisión | `submitted` → `graded`. El alumno dueño no pasa (403). |
-| `PATCH` | `/{id}/calificacion` | `calificacion:update` + staff de la comisión | Recalifica en el lugar. El alumno dueño no pasa (403). |
+| `POST` | `/{id}/calificar` | `calificacion:create` + staff de la comisión | `submitted` → `graded`. Crea la calificación con `version=1` y `graded_by_email`. Si ya hay una: **409 `calificacion_existente`** con la vigente (se chequea antes que el estado). El alumno dueño no pasa (403). |
+| `PATCH` | `/{id}/calificacion` | `calificacion:update` + staff de la comisión | Recalifica en el lugar y sube `version`. Con `expected_version` distinta de la vigente: **409 `calificacion_modificada`** sin tocar la nota; sin `expected_version`, gana el último. El alumno dueño no pasa (403). |
 | `GET` | `/{id}/calificacion` | `calificacion:read` | Docente de la comisión o el alumno dueño. |
 | `POST` | `/{id}/return` | `calificacion:create` + staff de la comisión | `graded` → `returned` y reabre ejercicios. El alumno dueño no pasa (403). |
+| `PUT` | `/{id}/presencia` | `calificacion:create` + comisión | Aviso «lo estoy corrigiendo» (cada 30 s desde el front). Devuelve `{otros: [{email, desde}]}`: los otros docentes con aviso de **90 s** o menos. No bloquea nada. El dueño de la entrega recibe 404. |
+| `DELETE` | `/{id}/presencia` | `calificacion:create` | Saca el aviso propio. 204 siempre. |
 
 ### Corrección asistida (`routes/correccion_ia.py`, mismo prefijo)
 
@@ -87,7 +89,8 @@ Modelos en [`models/`](../../apps/evaluation-service/src/evaluation_service/mode
 |---|---|
 | `entregas` | Una por alumno y TP. Estado `draft` → `submitted` → `graded` → `returned` (CHECK `ck_entregas_estado`). `ejercicio_estados` JSONB. |
 | `entrega_artefactos` | Código entregado por ejercicio. |
-| `calificaciones` | Nota y detalle; `nota_final` es `Numeric(5,2)` y se serializa como `float`. |
+| `calificaciones` | Nota y detalle; `nota_final` es `Numeric(5,2)` y se serializa como `float`. `version` (1 al crear, +1 por recalificación) y `graded_by_email` (NULL en las anteriores al 14/12/2026) sostienen la concurrencia optimista entre docentes: los dos 409 traen `detail = {code, message, calificacion}`. |
+| `presencias_correccion` | Quién tiene abierta una entrega para corregir. UNIQUE `(entrega_id, user_id)`, RLS por tenant. Vence sola por `ultimo_aviso` (90 s); cada `PUT` borra las filas de esa entrega con más de 10 min. Aviso, no bloqueo. |
 | `correcciones_ia` | Cada corrección asistida, con motor y datos de reproducibilidad. |
 | `activeia_credenciales`, `activeia_rubrica_ejercicio` | Cuenta de Active-IA del docente y sincronización de rúbricas. |
 | `pedidos_ayuda` | Reportes del alumno al docente, con RLS. |
@@ -149,6 +152,7 @@ Tests: [`tests/unit/`](../../apps/evaluation-service/tests/unit/) (máquina de e
 ## 8. Archivos clave
 
 - [`apps/evaluation-service/src/evaluation_service/routes/entregas.py`](../../apps/evaluation-service/src/evaluation_service/routes/entregas.py): ciclo de la entrega.
+- [`apps/evaluation-service/src/evaluation_service/routes/presencias.py`](../../apps/evaluation-service/src/evaluation_service/routes/presencias.py): aviso de presencia entre docentes.
 - [`apps/evaluation-service/src/evaluation_service/routes/correccion_ia.py`](../../apps/evaluation-service/src/evaluation_service/routes/correccion_ia.py): corrección asistida.
 - [`apps/evaluation-service/src/evaluation_service/services/correccion_nativa.py`](../../apps/evaluation-service/src/evaluation_service/services/correccion_nativa.py): motor propio.
 - [`apps/evaluation-service/src/evaluation_service/services/correccion_ejecutor.py`](../../apps/evaluation-service/src/evaluation_service/services/correccion_ejecutor.py) y [`correccion_cuota.py`](../../apps/evaluation-service/src/evaluation_service/services/correccion_cuota.py): ejecución y cupo.

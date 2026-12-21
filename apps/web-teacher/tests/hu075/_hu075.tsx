@@ -23,6 +23,9 @@ export const ENDPOINTS_EXISTENTES: readonly string[] = [
   "/api/v1/unidades/{}/declaraciones",
   // HU-088 (03/12/2026): endpoint nuevo autorizado, propone la devolución sin persistir.
   "/api/v1/entregas/{}/devolucion-propuesta",
+  // concurrencia-correcciones-docentes (14/12/2026): endpoint nuevo autorizado, el
+  // cartel "X la esta corrigiendo" (PUT/DELETE, no le escribe nada al alumno).
+  "/api/v1/entregas/{}/presencia",
   "/api/v1/activeia/credenciales",
   "/api/v1/activeia/tp/{}/sincronizacion",
   "/api/v1/activeia/tp/{}/sincronizar",

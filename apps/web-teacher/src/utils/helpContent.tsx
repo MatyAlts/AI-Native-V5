@@ -804,6 +804,13 @@ export const helpContent: HelpContentMap = {
           cambiar de comision vuelve a "Todos los TPs".
         </li>
         <li>
+          <strong>Dos docentes en la misma entrega:</strong> si otro docente tiene abierta la
+          entrega que estas corrigiendo, arriba aparece "... tambien esta corrigiendo esta entrega"
+          con su email. Es solo un aviso: podes seguir. Si publica antes que vos, al publicar te
+          mostramos su nota al lado de la tuya y elegis si la reemplazas o dejas la suya. Ninguna
+          nota se pisa sin que lo decidas.
+        </li>
+        <li>
           <strong>Busqueda por alumno:</strong> recorre las secciones abiertas, hasta 200 trabajos
           por seccion.
         </li>

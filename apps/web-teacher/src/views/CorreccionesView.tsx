@@ -26,6 +26,7 @@ import {
   Sparkles,
 } from "lucide-react"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { AvisoPresencia } from "../components/AvisoPresencia"
 import { ChipVeredicto } from "../components/ChipVeredicto"
 import { CorreccionIAPanel } from "../components/CorreccionIAPanel"
 import { CorregirTodoIA } from "../components/CorregirTodoIA"
@@ -37,6 +38,7 @@ import {
   sinTerminar,
   useColaCorreccionIA,
 } from "../hooks/useColaCorreccionIA"
+import { usePresenciaCorreccion } from "../hooks/usePresenciaCorreccion"
 import { useStudentProfiles } from "../hooks/useStudentProfiles"
 import {
   type ArtefactoEjercicio,
@@ -60,6 +62,13 @@ import {
   tpEjerciciosApi,
 } from "../lib/api"
 import { estaAprobada } from "../utils/aprobacion"
+import {
+  type CalificacionVigente,
+  choqueDe,
+  esNotaViejaDeReentrega,
+  haceCuanto,
+  quienCalifico,
+} from "../utils/choqueCalificacion"
 import {
   completarCriteriosDesdeCorrecciones,
   ejerciciosParaResumen,
@@ -546,39 +555,6 @@ function validateCriterios(
   return null
 }
 
-// Re-calificacion in-place (NB-4 / BUG-3). El backend ya expone
-// `PATCH /api/v1/entregas/{id}/calificacion` para actualizar la nota ya puesta
-// (el `POST /calificar` responde 409 si ya existe y el UNIQUE(entrega_id) bloquea
-// insertar una segunda). `lib/api.ts` todavia NO tiene un metodo para este PATCH
-// y en este cambio no podemos tocar api.ts; por eso el fetch va inline aca,
-// replicando el minimo de authHeaders/throwIfNotOk del API layer.
-// FOLLOW-UP: mover esto a `entregasDocenteApi.recalificar` en `lib/api.ts`.
-async function recalificarEntrega(
-  entregaId: string,
-  body: CalificacionBody,
-  getToken: () => Promise<string | null>,
-): Promise<void> {
-  const headers: Record<string, string> = { "Content-Type": "application/json" }
-  const token = await getToken()
-  if (token) headers.Authorization = `Bearer ${token}`
-  const r = await fetch(`/api/v1/entregas/${entregaId}/calificacion`, {
-    method: "PATCH",
-    headers,
-    body: JSON.stringify(body),
-  })
-  if (!r.ok) {
-    const raw = await r.text()
-    let detail = raw
-    try {
-      const parsed = JSON.parse(raw)
-      detail = parsed.detail ?? parsed.title ?? raw
-    } catch {
-      /* respuesta no-JSON: usamos el texto crudo */
-    }
-    throw new Error(`${r.status}: ${detail}`)
-  }
-}
-
 // ─── BatchGradingView (F5 · corrección en lote con auto-avance) ────────
 //
 // Recorre una cola (snapshot) de entregas pendientes reusando `GradingFormView`.
@@ -1001,7 +977,16 @@ function GradingFormView({
     nota_final: number
     feedback_general: string
     graded_at: string
+    version?: number
   } | null>(null)
+  // Choque con otro docente (change concurrencia-correcciones-docentes, D5): la
+  // nota vigente que trajo el 409 y lo que este docente quiso publicar. Mientras
+  // esta abierto no se guarda nada: decide el docente.
+  const [choque, setChoque] = useState<{
+    vigente: CalificacionVigente
+    body: CalificacionBody
+  } | null>(null)
+  const [resolviendoChoque, setResolviendoChoque] = useState(false)
   const [loadingCalificacion, setLoadingCalificacion] = useState(false)
   const [calificacionError, setCalificacionError] = useState<string | null>(null)
   const [episodeResolveError, setEpisodeResolveError] = useState<string | null>(null)
@@ -1313,6 +1298,9 @@ function GradingFormView({
   const toggleGrupo = (id: string, idx: number) =>
     setOpenGrupos((prev) => ({ ...prev, [id]: !(prev[id] ?? idx === 0) }))
   const editable = !(yaCalificada && !reediting)
+  // Cartel "X la está corrigiendo": se avisa solo mientras el formulario se puede
+  // editar; mirar una entrega ya calificada no es corregirla.
+  const otrosCorrigiendo = usePresenciaCorreccion(entrega.id, getToken, editable)
 
   // HU-075 (C04b): en qué paso está la corrección. Los ejercicios a revisar
   // son los que tienen rúbrica (o todos, si el TP no tiene rúbrica).
@@ -1546,7 +1534,7 @@ function GradingFormView({
   }, [entrega.id, yaCalificada, getToken])
 
   // Sondeo de calificacion previa en entregas `submitted` (re-entrega). Best-effort:
-  // si falla, se trata como primera entrega y `handleCalificar` cae a PATCH ante un 409.
+  // si falla, se trata como primera entrega y el 409 del POST trae la nota vigente.
   useEffect(() => {
     setCalificacionPrevia(null)
     if (entrega.estado !== "submitted") return
@@ -1563,7 +1551,7 @@ function GradingFormView({
         setSavedCriterios(c.detalle_criterios ?? [])
       })
       .catch(() => {
-        /* sin sondeo: el fallback 409 -> PATCH cubre el caso */
+        /* sin sondeo: el 409 del POST trae la nota y `publicarConfirmado` decide */
       })
     return () => {
       cancelled = true
@@ -1668,16 +1656,30 @@ function GradingFormView({
         ...(detalle ? { detalle_criterios: detalle } : {}),
       }
       if (calificacionPrevia) {
-        // Re-entrega: se actualiza la calificacion existente (el PATCH deja `graded`).
-        await recalificarEntrega(entrega.id, body, getToken)
+        // Re-entrega: se actualiza la calificacion existente (el PATCH deja
+        // `graded`), con la version que se vio al abrir.
+        const guardado = await guardarSinPisar(body, calificacionPrevia.version)
+        if (!guardado) return
       } else {
         try {
           await entregasDocenteApi.calificar(entrega.id, body, getToken)
         } catch (e) {
-          // 409 = ya habia calificacion (sondeo viejo/fallido o carrera): es una
-          // re-entrega igual, asi que se actualiza en vez de mostrar el error crudo.
-          if ((e as { status?: number }).status !== 409) throw e
-          await recalificarEntrega(entrega.id, body, getToken)
+          // 409: la entrega ya tenia nota. Antes se reintentaba con PATCH sin
+          // mirar, y eso pisaba la nota de otro docente (D4). Ahora se mira de
+          // cuando es: anterior a la ultima entrega del alumno es la nota vieja
+          // de una re-entrega (se actualiza sin preguntar); posterior, otro
+          // docente corrigio ESTA version y decide el docente.
+          const c = choqueDe(e)
+          if (!c) throw e
+          // Un back viejo responde el 409 sin la nota: se la busca.
+          const vigente = c.calificacion ?? (await vigenteDesdeGet())
+          if (!vigente) throw e
+          if (!esNotaViejaDeReentrega(vigente, entrega.submitted_at)) {
+            setChoque({ vigente, body })
+            return
+          }
+          const guardado = await guardarSinPisar(body, vigente.version)
+          if (!guardado) return
         }
       }
       // Refetch entrega para tener estado=graded actualizado
@@ -1694,6 +1696,71 @@ function GradingFormView({
       setSubmitError(String(e))
     } finally {
       setSubmitting(false)
+    }
+  }
+
+  // PATCH con la version que vio el docente. Si otro la cambio en el medio,
+  // abre el aviso de choque y devuelve false: no se guardo nada.
+  async function guardarSinPisar(body: CalificacionBody, version?: number): Promise<boolean> {
+    try {
+      await entregasDocenteApi.recalificar(
+        entrega.id,
+        { ...body, ...(version !== undefined ? { expected_version: version } : {}) },
+        getToken,
+      )
+      return true
+    } catch (e) {
+      const c = choqueDe(e)
+      const vigente = c ? (c.calificacion ?? (await vigenteDesdeGet())) : null
+      if (!vigente) throw e
+      setChoque({ vigente, body })
+      return false
+    }
+  }
+
+  async function vigenteDesdeGet(): Promise<CalificacionVigente | null> {
+    const c = await entregasDocenteApi.getCalificacion(entrega.id, getToken).catch(() => null)
+    if (!c) return null
+    return {
+      nota_final: c.nota_final,
+      version: c.version ?? 1,
+      graded_by_email: c.graded_by_email ?? null,
+      graded_at: c.graded_at,
+      updated_at: c.updated_at ?? null,
+      feedback_general: c.feedback_general,
+    }
+  }
+
+  async function reemplazarConMiNota() {
+    if (!choque) return
+    setResolviendoChoque(true)
+    setSubmitError(null)
+    try {
+      const { body, vigente } = choque
+      setChoque(null)
+      // Si en el medio cambio otra vez, `guardarSinPisar` vuelve a abrir el aviso.
+      const guardado = await guardarSinPisar(body, vigente.version)
+      if (!guardado) return
+      const updated = await entregasDocenteApi.get(entrega.id, getToken)
+      setReediting(false)
+      onUpdated(updated)
+    } catch (e) {
+      setSubmitError(String(e))
+    } finally {
+      setResolviendoChoque(false)
+    }
+  }
+
+  async function dejarSuNota() {
+    setChoque(null)
+    setSubmitError(null)
+    // Se descarta lo cargado y se muestra la nota vigente.
+    try {
+      const updated = await entregasDocenteApi.get(entrega.id, getToken)
+      setReediting(false)
+      onUpdated(updated)
+    } catch (e) {
+      setSubmitError(String(e))
     }
   }
 
@@ -1741,15 +1808,15 @@ function GradingFormView({
       const detalle = tieneRubrica
         ? serializeCriterios(rubricaRows, scoresEf, commentsEf)
         : undefined
-      await recalificarEntrega(
-        entrega.id,
+      const guardado = await guardarSinPisar(
         {
           nota_final: notaNum,
           feedback_general: feedback.trim(),
           ...(detalle ? { detalle_criterios: detalle } : {}),
         },
-        getToken,
+        calificacion?.version,
       )
+      if (!guardado) return
       // Refetch para reflejar la nota vigente y normalizar estado a 'graded'.
       const updated = await entregasDocenteApi.get(entrega.id, getToken)
       setReediting(false)
@@ -1822,6 +1889,8 @@ function GradingFormView({
           </span>
         </div>
       </div>
+
+      <AvisoPresencia otros={otrosCorrigiendo} />
 
       {/* HU-075 (C04b): los tres pasos, siempre a la vista. */}
       {entrega.estado === "submitted" && (
@@ -2559,6 +2628,91 @@ function GradingFormView({
                 >
                   Pedir corrección
                 </button>
+              )}
+
+              {/* Choque con otro docente (mockup aprobado 14/12/2026). */}
+              {choque && (
+                <Modal
+                  isOpen={true}
+                  onClose={() => void dejarSuNota()}
+                  title="Esta entrega ya tiene nota"
+                  size="sm"
+                >
+                  <div
+                    role="alertdialog"
+                    aria-label="Esta entrega ya tiene nota"
+                    data-testid="choque-calificacion"
+                    className="space-y-3 text-sm"
+                  >
+                    <p className="flex items-start gap-2 text-body">
+                      <AlertTriangle
+                        className="mt-0.5 h-4 w-4 shrink-0 text-warning"
+                        aria-hidden="true"
+                      />
+                      <span>
+                        <strong className="text-ink [overflow-wrap:anywhere]">
+                          {quienCalifico(choque.vigente)}
+                        </strong>{" "}
+                        la publicó{" "}
+                        {haceCuanto(choque.vigente.updated_at ?? choque.vigente.graded_at)},
+                        mientras vos la corregías.
+                      </span>
+                    </p>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="rounded-lg border border-border-soft bg-surface-alt px-3 py-2">
+                        <div className="text-xs uppercase tracking-wider text-muted">Su nota</div>
+                        <div
+                          className="text-2xl font-semibold tabular-nums text-ink"
+                          data-testid="choque-su-nota"
+                        >
+                          {choque.vigente.nota_final}
+                        </div>
+                        <div className="text-xs text-muted">publicada</div>
+                      </div>
+                      <div className="rounded-lg bg-accent-brand-soft px-3 py-2">
+                        <div className="text-xs uppercase tracking-wider text-accent-brand-deep">
+                          Tu nota
+                        </div>
+                        <div
+                          className="text-2xl font-semibold tabular-nums text-accent-brand-deep"
+                          data-testid="choque-tu-nota"
+                        >
+                          {choque.body.nota_final}
+                        </div>
+                        <div className="text-xs text-muted">sin publicar</div>
+                      </div>
+                    </div>
+                    {choque.vigente.feedback_general && (
+                      <p className="border-l-[3px] border-border pl-2.5 text-xs text-body whitespace-pre-wrap">
+                        «{choque.vigente.feedback_general}»
+                      </p>
+                    )}
+                    <p className="text-xs text-muted">
+                      Si dejás su nota, se descarta lo que cargaste. Si la reemplazás, el alumno ve
+                      la tuya.
+                    </p>
+                    <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end">
+                      <button
+                        type="button"
+                        onClick={() => void dejarSuNota()}
+                        disabled={resolviendoChoque}
+                        data-testid="choque-dejar-btn"
+                        className="press-shrink px-4 py-2 rounded-md text-sm font-medium border border-border bg-surface text-ink hover:bg-surface-alt transition-colors disabled:opacity-60"
+                      >
+                        Dejar su nota
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void reemplazarConMiNota()}
+                        disabled={resolviendoChoque}
+                        data-testid="choque-reemplazar-btn"
+                        className="press-shrink px-4 py-2 rounded-md text-sm font-medium text-white bg-accent-brand hover:bg-accent-brand-deep transition-colors disabled:opacity-60"
+                      >
+                        Reemplazar con mi nota
+                      </button>
+                    </div>
+                  </div>
+                </Modal>
               )}
 
               {/* HU-075 (C04): lo que va a ver el alumno, antes de publicar. */}
