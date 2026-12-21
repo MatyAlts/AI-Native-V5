@@ -38,8 +38,8 @@ def _regex(patron: str) -> re.Pattern[str]:
 
 def _reglas() -> list[tuple[bool, re.Pattern[str]]]:
     reglas = []
-    for linea in (RAIZ / ".dockerignore").read_text(encoding="utf-8").splitlines():
-        linea = linea.strip()
+    for cruda in (RAIZ / ".dockerignore").read_text(encoding="utf-8").splitlines():
+        linea = cruda.strip()
         if not linea or linea.startswith("#"):
             continue
         negada = linea.startswith("!")
@@ -67,9 +67,7 @@ def _archivos() -> list[str]:
 
 def _dockerfiles() -> list[Path]:
     return [
-        RAIZ / p
-        for p in _archivos()
-        if re.search(r"(^|/)(Dockerfile[^/]*|[^/]*\.Dockerfile)$", p)
+        RAIZ / p for p in _archivos() if re.search(r"(^|/)(Dockerfile[^/]*|[^/]*\.Dockerfile)$", p)
     ]
 
 
