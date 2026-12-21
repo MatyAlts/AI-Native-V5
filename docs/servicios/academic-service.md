@@ -68,7 +68,7 @@ Todas las rutas (salvo health) leen la identidad de los headers del [api-gateway
 | `GET` | `/{id}/versions` | `tarea_practica:read` | Cadena de versiones con `is_current`. |
 | `GET` | `/{id}/test-cases?include_hidden=` | `tarea_practica:read` | Casos de prueba. Exige acceso a la comisión del TP (`assert_comision_access`): el alumno inscripto ve los públicos de un TP publicado; los ocultos (`include_hidden=true`) son para el staff de esa comisión o supervisión ([ADR-034](../adr/034-test-cases-jsonb-en-tp.md)). |
 | `GET`, `POST`, `PATCH`, `DELETE` | `/{id}/ejercicios[/{ejercicio_id}]` | `tarea_practica:read/update`; las escrituras + membresía de la comisión | Ejercicios del TP (tabla `tp_ejercicios`), saneados para el alumno. |
-| `POST` | `/api/v1/tareas-practicas/generate` | `tarea_practica:create` | Borrador de TP con IA ([ADR-036](../adr/036-tp-gen-caller-academic-service.md)): prompt de governance + contexto RAG + ai-gateway. |
+| `POST` | `/api/v1/tareas-practicas/generate` | `tarea_practica:create` | Borrador de TP con IA ([ADR-036](../adr/036-tp-gen-caller-academic-service.md)): prompt de governance + contexto RAG + ai-gateway. Exige además ser staff de alguna comisión de la materia del pedido, o supervisión; un `comision_id` en el pedido pide ser staff de esa comisión, y la consigna de una plantilla se usa solo si es de esa materia. |
 
 ### Plantillas de TP (`routes/tareas_practicas_templates.py`, [ADR-016](../adr/016-tp-template-instance.md))
 
@@ -76,7 +76,7 @@ Todas las rutas (salvo health) leen la identidad de los headers del [api-gateway
 
 ### Banco de ejercicios (`routes/ejercicios.py`, [ADR-047](../adr/047-ejercicio-primera-clase-reusable.md)/[048](../adr/048-ejercicio-schema-pedagogico.md))
 
-`/api/v1/ejercicios`: CRUD con permiso `ejercicio:*`. Crear, editar y borrar exigen además ser staff de alguna comisión de la materia del ejercicio, o supervisión; un ejercicio sin materia pide ser staff de alguna comisión, y mudarlo de materia pide serlo en la de origen y en la de destino. El listado y el detalle devuelven el ejercicio completo (casos ocultos, pistas, banco socrático) solo a quien es staff de alguna comisión, a supervisión y a las cuentas de servicio; el resto recibe la vista saneada. `POST /generate` (`ejercicio:create`) genera un borrador completo con una sola llamada al LLM. Tiene presupuesto de `EJERCICIO_GENERATOR_BUDGET_SECONDS` (240 s) y el api-gateway le da un timeout largo (270 s).
+`/api/v1/ejercicios`: CRUD con permiso `ejercicio:*`. Crear, editar y borrar exigen además ser staff de alguna comisión de la materia del ejercicio, o supervisión; un ejercicio sin materia pide ser staff de alguna comisión, y mudarlo de materia pide serlo en la de origen y en la de destino. El listado y el detalle devuelven el ejercicio completo (casos ocultos, pistas, banco socrático) solo a quien es staff de alguna comisión, a supervisión y a las cuentas de servicio; el resto recibe la vista saneada. `POST /generate` (`ejercicio:create`) genera un borrador completo con una sola llamada al LLM. Exige ser staff de alguna comisión de la materia del pedido, o supervisión; sin `materia_id` usa una materia donde el que llama es staff. Tiene presupuesto de `EJERCICIO_GENERATOR_BUDGET_SECONDS` (240 s) y el api-gateway le da un timeout largo (270 s).
 
 ### Campus (`routes/unidades.py`, `routes/plantillas_campus.py`)
 

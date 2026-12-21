@@ -199,7 +199,10 @@ async def generate_ejercicio(  # noqa: PLR0912, PLR0915
     Errores:
       - 400 si materia_id no existe o no pertenece al tenant.
       - 502 si el ai-gateway falla o el LLM devuelve JSON invalido.
-      - 403 (Casbin) si el caller es estudiante.
+      - 403 si el caller no es staff de una comisión de la materia (ni
+        supervisión), o si manda un `comision_id` del que no es staff. El rol
+        `docente` no alcanza: con Clerk lo trae toda cuenta, y generar gasta LLM
+        con la clave de la materia y usa su material de cátedra.
 
     Manejo del pool (P-9 / A2.4): NO tomamos la sesión DB por `Depends(get_db)`
     (que la retendría durante los hasta 3×90s del LLM, agotando el pool bajo
@@ -218,13 +221,23 @@ async def generate_ejercicio(  # noqa: PLR0912, PLR0915
         GovernanceClient,
         get_generation_semaphore,
     )
+    from academic_service.services.comision_service import (
+        OVERSIGHT_ROLES,
+        assert_comision_member,
+        assert_staff_de_materia,
+        materias_del_usuario,
+    )
 
-    # 1. Resolver materia en una sesión DB CORTA (se cierra al salir del `async
-    # with`, devolviendo la conexión al pool antes de las llamadas al LLM). Si el
-    # frontend no envia materia_id (no hay selector encadenado todavia en el
-    # wizard), resolvemos la primera materia del tenant via RLS. Si tampoco hay
-    # materias, error claro.
+    # 1. Autorizar y resolver la materia en una sesión DB CORTA (se cierra al
+    # salir del `async with`, devolviendo la conexión al pool antes de las
+    # llamadas al LLM). Primero la membresía: quien no es staff recibe 403 sin
+    # enterarse de si la materia existe. Si el frontend no envia materia_id (no
+    # hay selector encadenado todavia en el wizard), se usa una materia donde el
+    # caller es staff; la supervisión conserva "la primera del tenant".
     async with tenant_session(user.tenant_id) as db:
+        await assert_staff_de_materia(db, user, req.materia_id)
+        if req.comision_id is not None:
+            await assert_comision_member(db, user, req.comision_id)
         if req.materia_id is not None:
             stmt = select(Materia).where(Materia.id == req.materia_id)
             materia = (await db.execute(stmt)).scalar_one_or_none()
@@ -234,6 +247,10 @@ async def generate_ejercicio(  # noqa: PLR0912, PLR0915
                     detail=f"Materia {req.materia_id} no encontrada en este tenant",
                 )
             materia_id_resolved = req.materia_id
+        elif not (user.roles & OVERSIGHT_ROLES):
+            # `assert_staff_de_materia` ya garantizó que tiene al menos una.
+            propias = await materias_del_usuario(db, user.id)
+            materia_id_resolved = min(propias, key=str)
         else:
             stmt = select(Materia).limit(1)
             materia = (await db.execute(stmt)).scalar_one_or_none()

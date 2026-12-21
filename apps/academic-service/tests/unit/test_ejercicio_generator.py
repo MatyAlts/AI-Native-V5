@@ -30,6 +30,29 @@ from academic_service.services.ai_clients import CompleteResult, PromptConfig
 from fastapi import HTTPException
 
 
+@pytest.fixture(autouse=True)
+def _docente_staff_de_la_materia(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Estas pruebas no son de acceso: el docente es staff de la materia que pide.
+
+    Generar exige `assert_staff_de_materia`; quién pasa y quién no lo cubre
+    `test_generadores_ia_exigen_staff.py`. Acá la consulta de membresía devuelve
+    "todas las materias" para que cada prueba ejercite lo suyo.
+    """
+    from academic_service.services import comision_service
+
+    class _TodasLasMaterias(set):
+        def __contains__(self, _materia_id: object) -> bool:
+            return True
+
+        def __bool__(self) -> bool:
+            return True
+
+    async def _materias(_session: object, _user_id: object) -> set:
+        return _TodasLasMaterias()
+
+    monkeypatch.setattr(comision_service, "materias_del_usuario", _materias)
+
+
 def _user() -> User:
     return User(
         id=uuid4(),

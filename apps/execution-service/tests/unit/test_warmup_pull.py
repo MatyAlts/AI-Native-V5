@@ -150,6 +150,8 @@ async def test_el_lifespan_no_espera_a_que_termine_el_pull(monkeypatch) -> None:
         await asyncio.sleep(3600)
 
     monkeypatch.setattr(runner_main, "_warmup_image", _pull_largo)
+    # Este test mide el warmup, no el arranque seguro: declara desarrollo.
+    monkeypatch.setattr(runner_main.settings, "environment", "development")
 
     async with runner_main.lifespan(runner_main.app):
         # Si el lifespan esperara al pull, nunca llegariamos hasta aca.

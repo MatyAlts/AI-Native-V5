@@ -93,7 +93,7 @@ Variables de Vite: se cargan como **Build Args**, no como variables de runtime
 | Build Arg | Para qué |
 |---|---|
 | `VITE_API_URL` | Base de la API. Vacía: los frontends llaman `/api/*` relativo y nginx lo proxea al gateway (recomendado). Con valor: el navegador llama directo a esa URL, y el gateway necesita dominio público y `CORS_ORIGINS`. |
-| `VITE_CLERK_PUBLISHABLE_KEY` | Clave pública de Clerk. Sin ella los frontends arrancan sin pantalla de login. |
+| `VITE_CLERK_PUBLISHABLE_KEY` | Clave pública de Clerk; debe empezar con `pk_` (si empieza con otra cosa, p. ej. una secret key `sk_`, el build falla a propósito: `scripts/check-clerk-key.sh`). Con `pk_test_` el build avisa que es una instancia de desarrollo. Sin ella los frontends arrancan sin pantalla de login. |
 | `VITE_SENTRY_DSN`, `VITE_SENTRY_ENVIRONMENT`, `VITE_SENTRY_RELEASE` | Sentry de los frontends (opcional; sin DSN no se envía nada). |
 | `SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, `SENTRY_PROJECT` | Subida de sourcemaps. Si se cargan y la subida falla, falla el build. Los `.map` se borran de la imagen igual. |
 | `FRONTEND_CACHEBUST` | Cambiar su valor fuerza a recompilar si EasyPanel sirve un bundle viejo por caché de build. |

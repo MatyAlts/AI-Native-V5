@@ -128,6 +128,85 @@ async def test_cleanup_old_elimina_completados_viejos() -> None:
     assert await store.get(pending_job.job_id) is not None
 
 
+# ── Limpieza periodica desde el worker ────────────────────────────────
+# `cleanup_old` existia pero nadie lo llamaba: los datasets quedaban en
+# memoria hasta reiniciar el servicio.
+
+
+def _worker_con(store: ExportJobStore, **kwargs: object) -> ExportWorker:
+    return ExportWorker(
+        store=store,
+        data_source_factory=lambda _tenant_id: None,
+        salt="research_salt_16_chars_or_more",
+        poll_interval_seconds=0.01,
+        **kwargs,  # type: ignore[arg-type]
+    )
+
+
+async def _job_terminado_hace(store: ExportJobStore, antiguedad: timedelta) -> ExportJob:
+    job = _make_job(status=JobStatus.SUCCEEDED)
+    job.completed_at = datetime.now(UTC) - antiguedad
+    await store.enqueue(job)
+    return job
+
+
+async def test_el_worker_borra_los_jobs_vencidos() -> None:
+    store = ExportJobStore()
+    viejo = await _job_terminado_hace(store, timedelta(days=2))
+    reciente = await _job_terminado_hace(store, timedelta(minutes=5))
+
+    borrados = await _worker_con(store).cleanup_if_due()
+
+    assert borrados == 1
+    assert await store.get(viejo.job_id) is None
+    assert await store.get(reciente.job_id) is not None
+
+
+async def test_la_limpieza_respeta_el_intervalo() -> None:
+    """No recorre el store en cada vuelta del loop."""
+    store = ExportJobStore()
+    worker = _worker_con(store, cleanup_interval_seconds=3600.0)
+    await worker.cleanup_if_due()
+    viejo = await _job_terminado_hace(store, timedelta(days=2))
+
+    assert await worker.cleanup_if_due() == 0
+    assert await store.get(viejo.job_id) is not None
+
+
+async def test_el_plazo_de_los_jobs_es_configurable() -> None:
+    store = ExportJobStore()
+    job = await _job_terminado_hace(store, timedelta(minutes=5))
+
+    borrados = await _worker_con(store, job_ttl=timedelta(minutes=1)).cleanup_if_due()
+
+    assert borrados == 1
+    assert await store.get(job.job_id) is None
+
+
+async def test_el_loop_del_worker_limpia_solo() -> None:
+    store = ExportJobStore()
+    viejo = await _job_terminado_hace(store, timedelta(days=2))
+    worker = _worker_con(store)
+
+    tarea = asyncio.create_task(worker.run_forever())
+    await asyncio.sleep(0.05)
+    worker.stop()
+    await tarea
+
+    assert await store.get(viejo.job_id) is None
+
+
+async def test_una_falla_de_la_limpieza_no_frena_al_worker() -> None:
+    store = ExportJobStore()
+
+    async def _rompe(ttl: timedelta = timedelta(days=1)) -> int:
+        raise RuntimeError("store caido")
+
+    store.cleanup_old = _rompe  # type: ignore[method-assign]
+
+    assert await _worker_con(store).cleanup_if_due() == 0
+
+
 # ── ExportWorker ─────────────────────────────────────────────────────
 
 
