@@ -1,0 +1,37 @@
+# Reduce el contexto de build de las imagenes: solo entra lo que los
+# Dockerfiles copian. Lo verifica tests/scripts/test_dockerignore.py.
+
+# Control de versiones y archivos de entorno
+.git
+.gitignore
+.gitattributes
+**/.env
+**/.env.*
+.claude
+.github
+
+# Documentacion y artefactos de trabajo (no los usa ningun build)
+docs
+openspec
+design-system
+
+# Dependencias y caches locales
+**/node_modules
+**/.venv
+**/__pycache__
+**/*.py[cod]
+**/.pytest_cache
+**/.mypy_cache
+**/.ruff_cache
+**/.turbo
+**/dist
+**/coverage
+.coverage
+
+# infrastructure/: solo lo que copia frontends.Dockerfile
+infrastructure/*
+!infrastructure/nginx-frontends.conf
+
+# tests/: solo los fixtures que copia frontends.Dockerfile
+tests/*
+!tests/fixtures

@@ -640,6 +640,30 @@ jobs:
           cache-from: type=gha,scope=${{ matrix.service }}
           cache-to: type=gha,mode=max,scope=${{ matrix.service }}
 
+  contenido-imagen:
+    name: Contenido de la imagen
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: [test-unit]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build de una imagen representativa
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: apps/api-gateway/Dockerfile
+          load: true
+          push: false
+          tags: platform/api-gateway:contenido
+
+      - name: La imagen no lleva .git ni archivos .env
+        run: |
+          docker run --rm --entrypoint sh platform/api-gateway:contenido -c \
+            'test ! -e /app/.git && [ -z "$(find /app -maxdepth 3 -name ".env*" -not -path "*/.venv/*")" ]'
+
   security-scan:
     name: Security scan
     runs-on: ubuntu-latest
