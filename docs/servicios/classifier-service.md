@@ -64,11 +64,11 @@ Registrado **antes** que `classify_ep.router` en `main.py`: si no, `GET /classif
 
 | Método | Ruta | Qué hace |
 |---|---|---|
-| `GET` | `/sample?comision_id=...&per_eje=50` | Episodios a codificar a ciegas (sin la etiqueta de la máquina), solo de subgrupos con tutor. Orden estable. |
-| `POST` | `/ratings` | Upsert de la etiqueta del docente (`protocol` ∈ `ejes`, `subgrupos`, `niveles`). 204. |
+| `GET` | `/sample?comision_id=...&per_eje=50` | Episodios a codificar a ciegas (sin la etiqueta de la máquina), solo de subgrupos con tutor. Orden estable. Exige ser staff de cada comisión pedida; si falla una, 403. |
+| `POST` | `/ratings` | Upsert de la etiqueta del docente (`protocol` ∈ `ejes`, `subgrupos`, `niveles`). 204. Exige ser staff de la comisión del cuerpo; 404 si el episodio no tiene una clasificación en esa comisión. |
 | `GET` | `/my-progress?materia_id=` | Episodios que el docente ya codificó. |
 
-Roles: `docente`, `docente_admin`, `superadmin`. El κ se calcula en analytics-service.
+Roles: `docente`, `docente_admin`, `superadmin`. El rol no alcanza (con Clerk lo trae toda cuenta): `sample` y `ratings` pasan además por `assert_docente_de_comision` (`auth/acceso.py`), el mismo control por membresía de la cola de revisión, que deja pasar a supervisión y responde 503 si falta `ACADEMIC_DB_URL`. El κ se calcula en analytics-service.
 
 ### Estudio de codificación ciega (`routes/estudio.py`, `routes/estudio_trabajo.py`, prefijo `/api/v1/interrater/estudios`)
 
