@@ -271,13 +271,15 @@ Ninguno va en disco, en logs ni en el repo.
 
 ### 5.8 Diferencias del compose de referencia con el código
 
-`infrastructure/docker-compose.prod.yml` no coincide en todo con lo que leen
-los servicios. Si se toma como base, corregir:
+`infrastructure/docker-compose.prod.yml` pasa `CTR_DB_URL` al ctr-service y a
+los `ctr-worker-*` (la aplicación y `alembic/env.py` solo leen esa; el
+entrypoint acepta también `CTR_STORE_URL` para esperar a Postgres) y `STORAGE`
+y `S3_*` (con esquema, `http://minio:9000`) al content-service y al
+evaluation-service, con las credenciales de MinIO. En EasyPanel se cargan con
+esos mismos nombres. Lo que todavía no coincide con lo que leen los servicios:
 
 | En el compose | Lo que lee el código |
 |---|---|
-| `CTR_STORE_URL` en `ctr-service` y `ctr-worker-*` | `CTR_DB_URL` (el entrypoint acepta cualquiera de las dos para esperar a Postgres, pero la aplicación solo lee `CTR_DB_URL`). |
-| `MINIO_ENDPOINT`, `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD` en `content-service` | `S3_ENDPOINT` (con esquema, `http://minio:9000`), `S3_ACCESS_KEY`, `S3_SECRET_KEY`. |
 | `AI_GATEWAY_URL` en `content-service` | No la declara (no llama al ai-gateway). |
 | `CTR_STORE_URL` en `classifier-service` | No la declara (lee el CTR por HTTP del ctr-service). |
 | `PROMPTS_REPO_PATH` en `tutor-service` y volumen `./prompts` | El tutor no la lee; el governance sí, y `infrastructure/prompts` está desactualizado (§5.7). |
