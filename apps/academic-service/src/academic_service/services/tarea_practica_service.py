@@ -48,6 +48,7 @@ from academic_service.schemas.tarea_practica import (
     TareaPracticaCreate,
     TareaPracticaUpdate,
 )
+from academic_service.services.comision_service import assert_comision_member
 
 # Campos canónicos que disparan drift al editarse en una instancia con
 # `template_id IS NOT NULL`. Son exactamente los campos que el template
@@ -75,6 +76,10 @@ class TareaPracticaService:
         self.comisiones = ComisionRepository(session)
 
     async def create(self, data: TareaPracticaCreate, user: User) -> TareaPractica:
+        # Escribir una TP es del staff de SU comisión. Casbin solo mira el rol,
+        # y con Clerk el rol `docente` lo trae toda cuenta (ANV5-AUTHZ-001).
+        # Cubre también el bulk import, que entra por acá.
+        await assert_comision_member(self.session, user, data.comision_id)
         # Validar que la comisión existe (RLS la filtra por tenant)
         comision = await self.comisiones.get_or_404(data.comision_id)
 
@@ -133,6 +138,7 @@ class TareaPracticaService:
 
     async def update(self, id_: UUID, data: TareaPracticaUpdate, user: User) -> TareaPractica:
         obj = await self.repo.get_or_404(id_)
+        await assert_comision_member(self.session, user, obj.comision_id)
         changes = data.model_dump(exclude_unset=True)
         change_keys = set(changes.keys())
         only_mutable = change_keys <= self._MUTABLE_REGARDLESS_OF_ESTADO
@@ -221,6 +227,8 @@ class TareaPracticaService:
         # referenciando esta tarea_practica_id. Bloqueante una vez exista
         # el mecanismo (HTTP client a ctr-service o evento sync via bus).
         # Hoy soft_delete procede sin guard — riesgo: episodios huérfanos.
+        existente = await self.repo.get_or_404(id_)
+        await assert_comision_member(self.session, user, existente.comision_id)
         obj = await self.repo.soft_delete(id_)
         audit = AuditLog(
             tenant_id=obj.tenant_id,
@@ -278,6 +286,7 @@ class TareaPracticaService:
 
     async def publish(self, tarea_id: UUID, user: User) -> TareaPractica:
         obj = await self.repo.get_or_404(tarea_id)
+        await assert_comision_member(self.session, user, obj.comision_id)
         if obj.estado == "published":
             return obj
         if obj.estado != "draft":
@@ -308,6 +317,7 @@ class TareaPracticaService:
 
     async def archive(self, tarea_id: UUID, user: User) -> TareaPractica:
         obj = await self.repo.get_or_404(tarea_id)
+        await assert_comision_member(self.session, user, obj.comision_id)
         if obj.estado != "published":
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
@@ -336,6 +346,7 @@ class TareaPracticaService:
         self, parent_id: UUID, patch: TareaPracticaUpdate, user: User
     ) -> TareaPractica:
         parent = await self.repo.get_or_404(parent_id)
+        await assert_comision_member(self.session, user, parent.comision_id)
         if parent.estado not in ("published", "archived"):
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
