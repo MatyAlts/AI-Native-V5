@@ -582,10 +582,12 @@ jobs:
       - name: Alembic upgrade academic
         # working-directory a nivel step PISA el default del workflow y es
         # relativo al workspace root — por eso lleva el prefijo completo.
+        # Se migra con el administrador del servicio: las migraciones definen
+        # parametros de sesion y crean extensiones.
         working-directory: apps/academic-service
         env:
-          ACADEMIC_DB_URL: postgresql+asyncpg://academic_user:academic_pass@localhost:5432/academic_main
-        run: uv run alembic upgrade head || echo "No migrations yet (expected in F0)"
+          ACADEMIC_DB_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/academic_main
+        run: uv run alembic upgrade head
 
   build:
     name: Build Docker images
@@ -658,3 +660,69 @@ jobs:
           # commiteada a proposito (ADR-021) — ver .trivyignore.yaml, que la
           # ignora SOLO por su ruta (cualquier otra private key sigue fallando).
           trivyignores: ".trivyignore.yaml"
+
+  rls-cuatro-bases:
+    name: Aislamiento por tenant (4 bases)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: "5432"
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      AISLAMIENTO_BASE_DESCARTABLE: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v3
+
+      - name: Setup Python
+        run: uv python install ${{ env.PYTHON_VERSION }}
+
+      - name: Install deps
+        run: uv sync --all-packages --locked
+
+      - name: Pruebas del normalizador de policies
+        run: uv run pytest tests/scripts/test_check_rls.py -q
+
+      - name: Generar contrasenas efimeras de los roles de aplicacion
+        # Se generan en este job, se enmascaran y viven solo en su entorno.
+        run: |
+          for v in ACADEMIC CTR CLASSIFIER CONTENT; do
+            p="$(openssl rand -hex 16)"
+            echo "::add-mask::$p"
+            echo "RLS_PWD_$v=$p" >> "$GITHUB_ENV"
+          done
+
+      - name: Crear bases, migrar y crear roles de aplicacion
+        # Las migraciones se corren con el administrador del servicio de
+        # Postgres (crean extensiones y definen parametros de sesion). Los roles
+        # de aplicacion se crean despues, sin superusuario ni BYPASSRLS.
+        run: |
+          PATH="$PWD/.venv/bin:$PATH" bash scripts/preparar-bases-rls.sh > "$RUNNER_TEMP/urls-app.env"
+          while IFS= read -r linea; do
+            echo "::add-mask::${linea#*=}"
+            echo "$linea" >> "$GITHUB_ENV"
+          done < "$RUNNER_TEMP/urls-app.env"
+          for par in ACADEMIC:academic_main CTR:ctr_store CLASSIFIER:classifier_db CONTENT:content_db; do
+            echo "${par%%:*}_ADMIN_URL=postgresql+asyncpg://postgres:postgres@localhost:5432/${par##*:}" >> "$GITHUB_ENV"
+          done
+
+      - name: Verificar policies, RLS forzado y rol sin privilegios
+        run: uv run python scripts/check-rls.py --runtime --strict
+
+      - name: Prueba de aislamiento entre tenants y entre bases
+        run: uv run python scripts/test-aislamiento-cruzado.py
