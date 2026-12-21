@@ -57,6 +57,7 @@ from evaluation_service.schemas.entrega import (
     MarkEjercicioBody,
     ReturnEntregaBody,
 )
+from evaluation_service.services.correccion_ia import es_de_mi_comision
 from evaluation_service.services.estado_academico import cargar_estado_academico
 from evaluation_service.services.estado_academico_excel import armar_excel
 
@@ -843,7 +844,7 @@ async def calificar_entrega(
     Emite audit log tp_calificada (structlog, no CTR chain).
     """
     entrega = await _get_or_404(db, entrega_id, para_escritura=True)
-    await _assert_comision_visible(db, entrega, user)
+    await _assert_puede_corregir(db, entrega, user)
 
     if entrega.estado != "submitted":
         raise HTTPException(
@@ -919,7 +920,7 @@ async def recalificar_entrega(
       con la nota anterior y la nueva.
     """
     entrega = await _get_or_404(db, entrega_id, para_escritura=True)
-    await _assert_comision_visible(db, entrega, user)
+    await _assert_puede_corregir(db, entrega, user)
 
     stmt = select(Calificacion).where(
         and_(
@@ -1080,7 +1081,7 @@ async def return_entrega(
     la traza cognitiva, eso es evidencia del ciclo de correccion.
     """
     entrega = await _get_or_404(db, entrega_id, para_escritura=True)
-    await _assert_comision_visible(db, entrega, user)
+    await _assert_puede_corregir(db, entrega, user)
 
     if entrega.estado != "graded":
         raise HTTPException(
@@ -1697,6 +1698,9 @@ async def _assert_comision_visible(db: AsyncSession, entrega: Entrega, user: Use
     El dueño de la entrega no pasa por acá — a un estudiante lo gobierna
     `_assert_can_read` / `_assert_can_write`, y su `student_pseudonym` ya es
     un filtro más estrecho que la comisión.
+
+    Por ese atajo del dueño, este guard NO sirve para las rutas de corrección
+    (`calificar`, `recalificar`, `return`): ahí va `_assert_puede_corregir`.
     """
     if entrega.student_pseudonym == user.id:
         return
@@ -1712,6 +1716,37 @@ async def _assert_comision_visible(db: AsyncSession, entrega: Entrega, user: Use
     )
     if rows.first() is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Entrega no existe")
+
+
+async def _assert_puede_corregir(db: AsyncSession, entrega: Entrega, user: User) -> None:
+    """Corregir es del equipo docente de la comisión. Ser el dueño no alcanza.
+
+    Es el control de `calificar`, `recalificar` y `return`. Hasta el 2026-12-21
+    esas tres rutas usaban `_assert_comision_visible`, que deja pasar al dueño
+    de la entrega: como con Clerk toda cuenta trae el rol `docente`, un alumno
+    se ponía la nota, se la cambiaba después de corregido y se reabría la
+    entrega (ANV5-AUTHZ-006).
+
+    Pasa la supervisión y pasa quien es staff de la comisión
+    (`usuarios_comision`). Lo que habilita es la membresía, no la propiedad: el
+    docente que entrega en «Ver como alumno» dentro de SU comisión puede
+    corregir esa entrega de prueba, porque es staff.
+
+    Al dueño que no es staff se le responde **403**: ya sabe que su entrega
+    existe y un 404 solo le mentiría sobre el motivo. A cualquier otro, el
+    mismo **404** de `_assert_comision_visible`, para no confirmarle que una
+    entrega de otra comisión existe.
+    """
+    if user.roles & _OVERSIGHT_ROLES:
+        return
+    if await es_de_mi_comision(db, user.id, entrega.comision_id):
+        return
+    if entrega.student_pseudonym == user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Solo el equipo docente de la comisión puede corregir una entrega",
+        )
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Entrega no existe")
 
 
 async def _assert_docente_de_la_comision(db: AsyncSession, comision_id: UUID, user: User) -> None:

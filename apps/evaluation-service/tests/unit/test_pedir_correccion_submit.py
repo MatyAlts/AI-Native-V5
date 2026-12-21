@@ -321,6 +321,8 @@ class TestCicloCompletoConRecalificacion:
 
         monkeypatch.setattr(mod, "_get_or_404", _get)
         monkeypatch.setattr(mod, "_assert_comision_visible", _scope)
+        # Las rutas de corrección (return, recalificar) usan su propio guard.
+        monkeypatch.setattr(mod, "_assert_puede_corregir", _scope)
 
         # 1) pedir corrección del 2
         await mod.return_entrega(

@@ -43,10 +43,10 @@ Autorización: este servicio **no tiene enforcer Casbin**. `require_permission` 
 | `POST` | `/{id}/submit` | `entrega:create` | `draft`/`returned` → `submitted`. |
 | `GET` | `/{id}/artefacto` | `entrega:read` | Código entregado. |
 | `PATCH` | `/{id}/ejercicio/{orden}` | `entrega:create` | Marca un ejercicio completado (con `episode_id`, y `pruebas_pasadas`/`pruebas_total` del último Probar). 409 si la entrega ya no está en `draft`/`returned`. |
-| `POST` | `/{id}/calificar` | `calificacion:create` | `submitted` → `graded`. |
-| `PATCH` | `/{id}/calificacion` | `calificacion:update` | Recalifica en el lugar. |
+| `POST` | `/{id}/calificar` | `calificacion:create` + staff de la comisión | `submitted` → `graded`. El alumno dueño no pasa (403). |
+| `PATCH` | `/{id}/calificacion` | `calificacion:update` + staff de la comisión | Recalifica en el lugar. El alumno dueño no pasa (403). |
 | `GET` | `/{id}/calificacion` | `calificacion:read` | Docente de la comisión o el alumno dueño. |
-| `POST` | `/{id}/return` | `calificacion:create` | `graded` → `returned` y reabre ejercicios. |
+| `POST` | `/{id}/return` | `calificacion:create` + staff de la comisión | `graded` → `returned` y reabre ejercicios. El alumno dueño no pasa (403). |
 
 ### Corrección asistida (`routes/correccion_ia.py`, mismo prefijo)
 

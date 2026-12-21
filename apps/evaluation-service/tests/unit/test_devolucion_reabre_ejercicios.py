@@ -219,7 +219,7 @@ class TestElEndpointUsaDeVerdadElHelper:
             return None
 
         monkeypatch.setattr(entregas_mod, "_get_or_404", _fake_get)
-        monkeypatch.setattr(entregas_mod, "_assert_comision_visible", _fake_scope)
+        monkeypatch.setattr(entregas_mod, "_assert_puede_corregir", _fake_scope)
         db = _DbFalsa()
         salida = await entregas_mod.return_entrega(entrega.id, user=object(), db=db)  # type: ignore[arg-type]
         return salida, db
