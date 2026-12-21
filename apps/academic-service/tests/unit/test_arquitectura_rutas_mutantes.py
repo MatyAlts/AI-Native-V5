@@ -32,7 +32,6 @@ from platform_test_utils.rutas_mutantes import (
     Control,
     Especial,
     Membresia,
-    Pendiente,
     Propio,
     Reglas,
     SupervisionCasbin,
@@ -132,9 +131,7 @@ RUTAS: dict[str, Control] = {
     "DELETE /api/v1/tareas-practicas/{tarea_id}/ejercicios/{ejercicio_id}": _composicion(
         "remove_ejercicio"
     ),
-    "POST /api/v1/tareas-practicas/generate": Pendiente(
-        "AUTHZ-003", "el generador con IA todavía se autoriza solo por rol"
-    ),
+    "POST /api/v1/tareas-practicas/generate": Membresia("assert_staff_de_materia"),
     # ── Templates de TP ───────────────────────────────────────────────
     "POST /api/v1/tareas-practicas-templates": _de_materia(_TPL + "create"),
     "PATCH /api/v1/tareas-practicas-templates/{template_id}": _template("update"),
@@ -146,9 +143,7 @@ RUTAS: dict[str, Control] = {
     "POST /api/v1/ejercicios": _de_materia(_EJ + "create"),
     "PATCH /api/v1/ejercicios/{ejercicio_id}": _de_materia(_EJ + "update"),
     "DELETE /api/v1/ejercicios/{ejercicio_id}": _de_materia(_EJ + "soft_delete"),
-    "POST /api/v1/ejercicios/generate": Pendiente(
-        "AUTHZ-003", "el generador con IA todavía se autoriza solo por rol"
-    ),
+    "POST /api/v1/ejercicios/generate": Membresia("assert_staff_de_materia"),
     # ── Unidades y campus ─────────────────────────────────────────────
     "POST /api/v1/unidades": _de_comision(_UNI + "create"),
     "POST /api/v1/unidades/reorder": _de_comision(_UNI + "reorder"),
@@ -170,7 +165,6 @@ def _reglas() -> Reglas:
             {"assert_comision_member", "assert_staff_de_materia", "assert_comision_access"}
         ),
         policies=tuple(POLICIES),
-        hallazgos_abiertos=frozenset({"AUTHZ-003"}),
         tests_del_archivo=frozenset(n for n in globals() if n.startswith("test_")),
     )
 
