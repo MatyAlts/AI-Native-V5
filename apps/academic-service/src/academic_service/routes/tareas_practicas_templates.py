@@ -27,6 +27,7 @@ from academic_service.schemas.tarea_practica_template import (
     TareaPracticaTemplateUpdate,
     TareaPracticaTemplateVersionRef,
 )
+from academic_service.services.comision_service import assert_staff_de_materia
 from academic_service.services.tarea_practica_template_service import (
     TareaPracticaTemplateService,
 )
@@ -158,8 +159,13 @@ async def list_template_instances(
 ) -> list[TareaPracticaOut]:
     """Lista TPs (instancias) creados manualmente que referencian este template
     via `template_id`. Útil para trazabilidad — qué TPs nacieron de qué brief.
+
+    Cada TP viaja con sus `test_cases` completos, incluidos los ocultos: por
+    eso exige ser staff de una comisión de la materia del template.
     """
     svc = TareaPracticaTemplateService(db)
+    template = await svc.get(template_id, user.tenant_id)
+    await assert_staff_de_materia(db, user, template.materia_id)
     instances = await svc.list_instances(template_id, user.tenant_id)
     return [TareaPracticaOut.model_validate(i) for i in instances]
 

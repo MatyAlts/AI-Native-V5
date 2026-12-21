@@ -583,12 +583,15 @@ async def get_tarea_practica_test_cases(
     user: User = Depends(require_permission("tarea_practica", "read")),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
-    """Devuelve los test cases de una TP filtrados por rol del caller.
+    """Devuelve los test cases de una TP según el acceso del caller a su comisión.
 
-    Filtrado por rol (ADR-034):
-      - Estudiante con `include_hidden=true`        => 403.
-      - Estudiante (default `include_hidden=false`) => solo `is_public=true`.
-      - Docente / docente_admin / superadmin        => respeta `include_hidden`.
+    El criterio es la membresía (ADR-034), no el rol: con Clerk toda cuenta
+    trae `docente`.
+      - Sin acceso a la comisión de la TP              => 403.
+      - Alumno inscripto, TP sin publicar              => 404.
+      - Alumno inscripto con `include_hidden=true`     => 403.
+      - Alumno inscripto (default)                     => solo `is_public=true`.
+      - Staff de la comisión / supervisión             => respeta `include_hidden`.
 
     El endpoint NO ejecuta tests (eso lo hace Pyodide client-side en
     web-student). Solo devuelve la metadata.
@@ -596,19 +599,20 @@ async def get_tarea_practica_test_cases(
     Tests `is_public=false` quedan opacos al cliente — defensa critica para
     que el alumno no pueda ver los tests hidden via dev tools del browser.
     """
-    is_priv_role = bool({"docente", "docente_admin", "superadmin", "jtp", "auxiliar"} & user.roles)
-    if include_hidden and not is_priv_role:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="include_hidden requiere rol docente, docente_admin o superior",
-        )
-
     svc = TareaPracticaService(db)
     obj = await svc.get(tarea_id)
+    is_staff = await assert_comision_access(db, user, obj.comision_id)
+    if not is_staff and obj.estado != "published":
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No encontrada")
+    if include_hidden and not is_staff:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="include_hidden requiere ser docente de la comision de la TP",
+        )
 
     raw: list[dict[str, Any]] = list(obj.test_cases or [])
     if include_hidden:
-        # Caller privilegiado pidiendo todo — devolvemos sin filtrar
+        # Staff de la comisión pidiendo todo — devolvemos sin filtrar
         visible = raw
     else:
         # Default: omitir tests privados (sin importar el rol)
