@@ -147,7 +147,7 @@ class _DataSource:
     async def borrar_en_activeia(self, pseudonym: UUID) -> bool:
         """Pide el borrado del alumno del lado de Active-IA.
 
-        Depende del pedido 3.6 de `activeia-cambios-pedidos.md`. Mientras el
+        Depende del pedido 3.6 de el pedido de cambios a Active-IA. Mientras el
         endpoint no exista, el adaptador puede no implementarlo y el informe
         queda con `borrado_externo_ok=None` — que significa "no se intento",
         no "salio bien".

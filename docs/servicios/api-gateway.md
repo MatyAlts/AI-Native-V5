@@ -1,145 +1,154 @@
 # api-gateway
 
-## 1. Qué hace (una frase)
+## 1. Qué hace
 
-Es la puerta única de la plataforma: valida el JWT de Keycloak (RS256), reescribe autoritativamente los headers `X-User-Id`/`X-Tenant-Id`/`X-User-Email`/`X-User-Roles` (plural) `/X-User-Realm`, aplica rate limiting por principal y rutea a los servicios downstream por prefijo de path. Es **la fuente única de identidad** del sistema — el viejo `identity-service` quedó deprecado por [ADR-041](../adr/041-deprecate-identity-service.md) porque toda esa lógica ya vive acá + Casbin descentralizado.
+Es la única puerta de entrada externa de la plataforma. Valida el token del usuario (Clerk o Keycloak, RS256 contra un JWKS), reescribe de forma autoritativa los headers de identidad `X-User-Id`, `X-Tenant-Id`, `X-User-Email`, `X-User-Roles` y `X-User-Realm`, los firma con HMAC si hay secreto compartido, aplica dos capas de rate limit y reenvía cada request al servicio que corresponde según el prefijo del path.
 
-## 2. Rol en la arquitectura
+Plano: **transversal**. Los servicios internos confían en los headers que pone el gateway y no vuelven a verificar el token. El viejo `identity-service` quedó deprecado por [ADR-041](../adr/041-deprecacion-identity-service.md): la autenticación vive acá y la autorización fina (Casbin, membresías) en cada servicio.
 
-Pertenece a los **transversales**. Infraestructura transversal del plano, sin correspondencia directa con un componente de la arquitectura de la tesis. Existe porque el modelo de seguridad de la plataforma asume que **hay un único punto donde la identidad se valida** — todos los servicios internos confían ciegamente en los headers `X-*` que el gateway setea. Sin gateway, cada servicio tendría que validar JWTs por separado, multiplicando superficie de ataque y costo de coordinación con Keycloak.
+## 2. Puerto, base de datos y dependencias
 
-Es el único servicio "externamente expuesto" de la plataforma: los frontends y clientes externos sólo conocen `:8000`.
+| Ítem | Valor |
+|---|---|
+| Puerto | `8000` |
+| Base de datos | Ninguna. Stateless. |
+| Redis | DB 4 (`RATE_LIMIT_REDIS_URL`) para los contadores del rate limit por path. |
+| Proveedor de identidad | JWKS de Clerk o de Keycloak (`JWT_JWKS_URI`). |
+| Servicios destino | academic (8002), evaluation (8004), analytics (8005), tutor (8006), ctr (8007), classifier (8008), content (8009), ai-gateway (8011), execution (8013). |
 
-## 3. Responsabilidades
+Lo consumen los tres frontends ([web-admin](./web-admin.md), [web-teacher](./web-teacher.md), [web-student](./web-student.md)): en dev vía el proxy de Vite, en despliegue vía `:8000`.
 
-- Ejecutar el `JWTMiddleware` (`apps/api-gateway/src/api_gateway/middleware/jwt_auth.py`): validar `Authorization: Bearer <JWT>` contra el JWKS de Keycloak (`jwt_issuer` + `jwt_jwks_uri`), extraer claims y reescribir los headers `X-*` autoritativamente — **cualquier header `X-*` que venga del cliente se elimina antes** (defensa contra header injection).
-- Soportar **modo dev** (`dev_trust_headers=True`): si no hay `Authorization` pero hay `X-User-Id` + `X-Tenant-Id`, aceptar sin validar JWT. Los `vite.config.ts` de los 3 frontends se apoyan en esto para inyectar los headers en el proxy durante desarrollo local sin realm Keycloak onboardeado.
-- Ejecutar el `RateLimitMiddleware` sliding-window sobre Redis (`rate_limit_redis_url`, DB 4). Limits por tier:
-  - `/api/v1/episodes/*` — 30 req/min por user (alto costo: LLM + CTR).
-  - `/api/v1/retrieve` — 60 req/min.
-  - `/api/v1/classify_episode` — 20 req/min.
-  - Default — 300 req/min.
-- Fail-open sobre Redis caído (`rate_limit_middleware.py:46`): si el limiter no puede chequear, deja pasar el request. Preferir falsa no-disponibilidad de control a bloquear requests legítimos.
-- Inyectar `X-Request-Id` (UUID v4 si no venía) para correlación en logs.
-- Rutear `/api/v1/{prefix}/...` al servicio correspondiente según `ROUTE_MAP` (14 prefijos → 6 servicios). Passthrough de método, query params, body y response (con filtrado de `content-length`/`transfer-encoding`/`connection`).
-- Exentar `/`, `/health`, `/metrics`, `/docs`, `/openapi.json`, `/redoc` de JWT y rate limit.
+## 3. Endpoints
 
-## 4. Qué NO hace (anti-responsabilidades)
+### Propios
 
-- **NO resuelve permisos fine-grained (RBAC)**: el JWT trae los roles (`X-User-Roles`), el gateway los propaga, y la matriz Casbin ([academic-service](./academic-service.md)) resuelve "este role puede hacer esta acción sobre este recurso en este tenant". Es separación clara: autenticación acá, autorización en los servicios.
-- **NO aplica circuit breaker ni retry**: si un servicio downstream falla, el error se propaga tal cual. No hay fallback. `httpx.AsyncClient(timeout=30.0)` es el único control de latencia.
-- **NO maneja SSE especialmente**: el endpoint `POST /api/v1/episodes/{id}/message` del [tutor-service](./tutor-service.md) es SSE. El gateway lo rutea como `StreamingResponse` — funciona porque el `upstream.content` se yieldea en un solo chunk. **Posible limitación**: requests muy largas pueden no streamear token-por-token a través del gateway. Verificar con tests end-to-end.
-- **NO cachea respuestas**: es un proxy; todo passthrough.
-- **NO inspecciona ni modifica bodies**: los bodies viajan opacos — sólo se reescriben headers.
-- **NO tiene DB propia**: stateless a nivel persistencia. Estado en Redis sólo para contadores del rate limiter.
-
-## 5. Endpoints HTTP
-
-| Método | Path | Qué hace | Auth |
+| Método | Ruta | Auth | Qué hace |
 |---|---|---|---|
-| `GET` | `/` | Status trivial. | Exento. |
-| `GET` | `/health`, `/health/ready` | Health real con `check_redis(rate_limit_redis)` + `check_keycloak_jwks` (epic `real-health-checks`, 2026-05-04). | Exento. |
-| `ALL` | `/api/{full_path:path}` | Proxy a los servicios via `ROUTE_MAP`. | JWT + rate limit. |
+| `GET` | `/` | Exento | Estado trivial (`service`, `version`, `status`). |
+| `GET` | `/health`, `/health/ready` | Exento | Readiness: chequea el JWKS (crítico) y `academic-service /health/live` (no crítico). 200 `ready`/`degraded`, 503 `error`. |
+| `GET` | `/health/live` | Exento | Liveness, siempre 200. |
+| `GET` | `/api/v1/health` | Exento | Liveness JSON mínimo para el KPI del web-admin (en despliegues con nginx, `/health` puede caer al SPA). |
+| `GET POST PATCH PUT DELETE` | `/api/{path}` | Token + rate limit | Proxy según `ROUTE_MAP`. Prefijo desconocido: 404 genérico `Not Found` (el path solo va al log). |
 
-Las rutas ruteadas (map interno en `routes/proxy.py`):
+`/docs`, `/redoc` y `/openapi.json` existen solo con `ENABLE_DOCS=true`.
+
+### ROUTE_MAP
+
+Definido en [`routes/proxy.py`](../../apps/api-gateway/src/api_gateway/routes/proxy.py). Se resuelve con `path.startswith(prefix)` en el orden del dict, así que un sub-path (o un prefijo más largo, como `/api/v1/tareas-practicas-templates`) cae en el primer prefijo que coincida.
 
 | Prefijo | Destino |
 |---|---|
-| `/api/v1/universidades`, `/facultades`, `/carreras`, `/planes`, `/materias`, `/comisiones`, `/periodos`, `/tareas-practicas`, `/tareas-practicas-templates`, `/unidades`, `/bulk` | [academic-service](./academic-service.md) |
-| `/api/v1/entregas` | [evaluation-service](./evaluation-service.md) |
-| `/api/v1/materiales`, `/retrieve` | [content-service](./content-service.md) |
+| `/api/v1/universidades`, `/facultades`, `/carreras`, `/planes`, `/materias`, `/comisiones`, `/users`, `/periodos`, `/tareas-practicas` (incluye `-templates`), `/ejercicios`, `/unidades`, `/plantillas-campus`, `/bulk`, `/instrumentos` | [academic-service](./academic-service.md) |
+| `/api/v1/entregas`, `/calificaciones`, `/activeia`, `/pedidos-ayuda` | [evaluation-service](./evaluation-service.md) |
+| `/api/v1/materiales` | [content-service](./content-service.md) |
 | `/api/v1/episodes` | [tutor-service](./tutor-service.md) |
-| `/api/v1/classify_episode`, `/classifications` | [classifier-service](./classifier-service.md) |
-| `/api/v1/analytics` | [analytics-service](./analytics-service.md) |
-| `/api/v1/audit/episodes` | [ctr-service](./ctr-service.md) (aliases `/audit/*` apuntan al MISMO handler que el legacy, [ADR-031](../adr/031-audit-aliases-ctr.md)) |
+| `/api/v1/classify_episode`, `/classifications`, `/interrater` | [classifier-service](./classifier-service.md) |
+| `/api/v1/analytics`, `/export` | [analytics-service](./analytics-service.md) |
+| `/api/v1/audit` | [ctr-service](./ctr-service.md) (aliases de auditoría, [ADR-031](../adr/031-audit-aliases-ctr.md)) |
+| `/api/v1/byok` | [ai-gateway](./ai-gateway.md) (solo BYOK, [ADR-038](../adr/038-byok-aes-gcm-master-key-env.md)/[039](../adr/039-byok-resolver-jerarquico.md)) |
+| `/api/v1/executions` | [execution-service](./execution-service.md) ([ADR-060](../adr/060-ejecucion-java-docker-directo-sin-judge0.md)) |
 
-**Prefijos no ruteados hoy** (no aparecen en `ROUTE_MAP` y `resolve_target()` retorna `None`): endpoints de [governance-service](./governance-service.md), [ai-gateway](./ai-gateway.md) (LLM proxy interno), `/api/v1/ctr/*` (eventos write directo del [ctr-service](./ctr-service.md), service-to-service), `/api/v1/attestations/*` ([integrity-attestation-service](./integrity-attestation-service.md), infra institucional separada). Si se consumen desde el frontend, **no pasan por api-gateway** — o el frontend pega directo al servicio interno (no soportado en prod) o el mapa se amplía.
+Notas:
 
-> **Nota**: los servicios deprecados `enrollment-service` ([ADR-030](../adr/030-deprecate-enrollment-service.md)) y `identity-service` ([ADR-041](../adr/041-deprecate-identity-service.md)) ya NO están en el ROUTE_MAP. Bulk-import de inscripciones se centralizó en `academic-service` ([ADR-029](../adr/029-bulk-import-centralized.md)); auth se resuelve acá + Casbin local.
+- `/api/v1/calificaciones` está mapeado pero ningún router del evaluation-service lo sirve: responde 404 del servicio. La calificación se opera por `/api/v1/entregas/{id}/calificacion`.
+- **No expuestos a propósito**: `governance-service` (prompts, incluido `/api/v1/active_configs`), `integrity-attestation-service`, el proxy LLM del ai-gateway (`/api/v1/complete`), los endpoints genéricos del CTR y `/api/v1/retrieve` del content-service (el tutor lo llama directo).
+- Sin entrada en el `ROUTE_MAP`, un endpoint nuevo queda **inalcanzable desde los frontends**.
 
-**Match implícito por `startswith`**: `resolve_target()` matchea con `path.startswith(prefix)`, así que `/api/v1/tareas-practicas-templates` queda routeado a academic-service vía el prefix `/api/v1/tareas-practicas` (sin necesidad de entrada propia). Lo mismo pasa con sub-paths: `/api/v1/episodes/{id}/events/codigo_ejecutado` resuelve por `/api/v1/episodes` → tutor-service. Cuando agregues una entidad nueva, verificá si su prefijo no colisiona con uno existente.
+### Timeouts y streaming
 
-## 6. Dependencias
+- Un único `httpx.AsyncClient` compartido (creado en el `lifespan`) con timeout `PROXY_CLIENT_TIMEOUT_SECONDS` (120 s).
+- `LONG_RUNNING_ROUTES`: `/api/v1/ejercicios/generate` usa `PROXY_LONG_RUNNING_TIMEOUT_SECONDS` (270 s). Cascada que se mueve junta: cliente 300 s > gateway 270 s > academic-service → ai-gateway 240 s.
+- Respuestas `text/event-stream` (el chat SSE del tutor) se reenvían chunk a chunk; el resto se bufferea completo. Los headers hop-by-hop (`content-length`, `transfer-encoding`, `connection`) no se propagan.
+- Los query params repetidos se preservan (`multi_items()`).
 
-**Depende de (infraestructura):**
-- Redis — DB 4 para el rate limit. Si cae, fail-open.
-- Keycloak — JWKS endpoint para validar firmas JWT. Cache TTL de 300s (`jwt_jwks_cache_ttl`).
+## 4. Autenticación y headers
 
-**Depende de (otros servicios):** los 6 servicios a los que rutea (academic, enrollment, content, tutor, classifier, analytics). No es una dependencia de bootstrap: el gateway arranca igual aunque los downstream no respondan, y devuelve errores por request según quién esté caído.
+Flujo de [`middleware/jwt_auth.py`](../../apps/api-gateway/src/api_gateway/middleware/jwt_auth.py) por request:
 
-**Dependen de él:**
-- [web-admin](./web-admin.md), [web-teacher](./web-teacher.md), [web-student](./web-student.md) — todos sus requests a `/api/*` pasan por aquí (via el proxy de Vite en dev, via `:8000` en prod).
+1. Paths exentos (`/`, `/health*`, `/api/v1/health`, `/metrics`, `/docs`, `/openapi.json`, `/redoc`) pasan directo.
+2. Con `Authorization: Bearer ...` y validador configurado: valida el token. Si falla, 401 con mensaje genérico (el detalle va al log).
+3. Sin token válido y con `DEV_TRUST_HEADERS=true`: si llegan `X-User-Id` + `X-Tenant-Id` los acepta tal cual; si no, inyecta la identidad demo (`DEMO_*`).
+4. En cualquier otro caso: 401 `Autenticación requerida`.
 
-## 7. Modelo de datos
+Con token válido, el gateway **borra** los `X-User-*`, `X-Gateway-Signature` y `X-Gateway-Ts` que mandó el cliente y escribe los suyos. `X-User-Roles` va como CSV ordenado. Agrega `X-Request-Id` si no venía.
 
-**No tiene DB propia**. Estado en Redis (DB 4):
-- Keys del rate limiter: `aigw:rl:{principal}:{path_prefix}` (nombre exacto en `services/rate_limit.py`) — counters sliding window con TTL igual al `window_seconds` del tier.
-- Cache JWKS: en memoria del proceso (no Redis), TTL `jwt_jwks_cache_ttl` (300s default).
+Validadores ([`services/jwt_validator.py`](../../apps/api-gateway/src/api_gateway/services/jwt_validator.py)):
 
-## 8. Archivos clave para entender el servicio
+| `AUTH_PROVIDER` | Validador | Identidad resultante |
+|---|---|---|
+| `""` o `keycloak` | `JWTValidator` | Verifica `iss`, `aud`, `exp`, `iat`, firma RS256. `user_id = sub`, roles de `realm_access.roles`, `tenant_id` del claim custom (obligatorio). |
+| `clerk` | `ClerkJWTValidator` | No verifica `aud`. `user_id = uuid5(namespace fijo, sub)` (mismo namespace que `web-student/src/auth.ts`), `tenant_id = DEMO_TENANT_ID`, roles = `CLERK_BASE_ROLES` (+ `superadmin,docente_admin` si el email está en `CLERK_ADMIN_EMAILS`). Exige claim `email`. |
 
-- `apps/api-gateway/src/api_gateway/middleware/jwt_auth.py` — **el componente crítico**. Comentario explícito: "este middleware es la única fuente de verdad de la identidad. Los servicios internos confían CIEGAMENTE en los headers X-* que vienen del api-gateway". Elimina `X-*` entrantes antes de setear los propios.
-- `apps/api-gateway/src/api_gateway/services/jwt_validator.py` — `JWTValidator` con cache de JWKS, verificación de `iss`/`aud`/`exp`, extracción de claims standard (`sub`, `email`, realm_access.roles). `extract_bearer_token()` parsea el header.
-- `apps/api-gateway/src/api_gateway/middleware/rate_limit.py` — delegate a `RateLimiter.check()`, fail-open sobre Redis error.
-- `apps/api-gateway/src/api_gateway/services/rate_limit.py` — `PATH_LIMITS` (tiers), `principal_from_request()` (user_id > tenant_id > ip como fallback), `RateLimiter` con sliding window.
-- `apps/api-gateway/src/api_gateway/routes/proxy.py` — `ROUTE_MAP` + lógica de passthrough con httpx. `resolve_target()` matchea por `startswith(prefix)`.
-- `apps/api-gateway/src/api_gateway/main.py` — ensamblaje: crea validator sólo si hay `jwt_issuer`, instancia middlewares, incluye `health.router` + `proxy.router`.
-- `apps/api-gateway/tests/unit/test_jwt_validator.py` — cubre JWTs válidos, expirados, firma inválida, claims faltantes.
-- `apps/api-gateway/tests/unit/test_rate_limit.py` — sliding window, principales distintos, fail-open.
+El validador solo se construye si `JWT_ISSUER` no está vacío. JWKS en memoria con TTL `JWT_JWKS_CACHE_TTL`.
 
-## 9. Configuración y gotchas
+**Firma HMAC de headers** (defensa en profundidad): si `GATEWAY_SHARED_SECRET` está seteado, el gateway agrega `X-Gateway-Signature` = HMAC-SHA256 de `"{user_id}\n{tenant_id}\n{roles}\n{ts}"` y `X-Gateway-Ts`. Los servicios la exigen solo con su propio `REQUIRE_GATEWAY_SIGNATURE=true` (ventana anti-replay de 300 s). Implementación compartida en [`platform_observability/gateway_trust.py`](../../packages/observability/src/platform_observability/gateway_trust.py). Orden seguro de activación: primero el secreto en el gateway, después el flag en los servicios. En el camino `DEV_TRUST_HEADERS` **no se firma**.
 
-**Env vars críticas** (`apps/api-gateway/src/api_gateway/config.py`):
+## 5. Rate limit
 
-- `JWT_ISSUER` — ej. `http://keycloak:8080/realms/demo_uni`. **Default vacío** → cae a modo dev.
-- `JWT_AUDIENCE` — default `"platform-backend"`.
-- `JWT_JWKS_URI` — ej. `http://keycloak:8080/realms/demo_uni/protocol/openid-connect/certs`.
-- `JWT_JWKS_CACHE_TTL` — default `300` segundos.
-- `DEV_TRUST_HEADERS` — **default `False`** (SAFETY: a `True` habilita impersonación sin credenciales). En dev local sin Keycloak hay que prenderlo explícito, o todo request sin Bearer da 401. En prod NUNCA debe ir a `True`.
-- `RATE_LIMIT_REDIS_URL` — default `redis://127.0.0.1:6379/4`.
-- `{SERVICE}_SERVICE_URL` — URLs de los 10 servicios downstream (todos con default `127.0.0.1:{puerto}` — regla de usar `127.0.0.1` explícito en Windows para evitar dual-stack IPv6, ver CLAUDE.md).
+Dos capas independientes:
 
-**Puerto de desarrollo**: `8000`.
+| Capa | Archivo | Storage | Regla |
+|---|---|---|---|
+| Por principal + path | [`services/rate_limit.py`](../../apps/api-gateway/src/api_gateway/services/rate_limit.py), [`middleware/rate_limit.py`](../../apps/api-gateway/src/api_gateway/middleware/rate_limit.py) | Redis, ventana fija de 60 s, key `ratelimit:{principal}:{ventana}` | `/api/v1/episodes`, `/api/v1/retrieve`, `/api/v1/classify_episode`: 1000/min. Resto: 300/min. Anónimo (principal `ip:`): 30/min. **Fail-open** si Redis falla. |
+| Por usuario | [`middleware/user_rate_limit.py`](../../apps/api-gateway/src/api_gateway/middleware/user_rate_limit.py) | slowapi en memoria del proceso | `RATE_LIMIT_DEFAULT` (100/minute) por `X-User-Id` o IP, solo `/api/v1/*`. Apagable con `RATE_LIMIT_ENABLED=false`. |
 
-**Gotchas específicos**:
+El principal es `u:{user_id}` > `t:{tenant_id}` > `ip:{host}`. Respuesta 429 con `Retry-After`.
 
-- **`dev_trust_headers=True` en prod rompe el modelo de seguridad**: si alguien pone ese flag en `values-prod.yaml` pensando que es "tolerante", **cualquier cliente puede inyectar `X-User-Id` y `X-Tenant-Id` y actuar como cualquier user**. Checklist pre-deploy: `dev_trust_headers=False` + `jwt_issuer` seteado.
-- **`127.0.0.1` vs `localhost` en service URLs**: documentado en CLAUDE.md "Windows + Docker + IPv6". Usar `127.0.0.1` explícito en `{SERVICE}_SERVICE_URL` para evitar que el gateway en Windows resuelva IPv6 y caiga en un container ajeno.
-- **Prefijos no ruteados silenciosos**: los endpoints de governance-service, ai-gateway, identity-service y evaluation-service **no están en `ROUTE_MAP`**. Si un cliente externo los pide, recibe 404. Si un frontend los necesita, hoy no puede — habría que agregarlos al map.
-- **SSE passthrough**: `iter_content()` yieldea `upstream.content` de una sola vez (no un async iterator del body). Para SSE real token-por-token podría no transmitir incremental. **Verificar con tests e2e** — si el flujo del tutor funciona en prod, el gateway está transmitiendo ok; si hay buffering, cambiar a `client.stream()`.
-- **JWKS sin reload activo**: si Keycloak rota keys, el gateway espera hasta que expire el TTL (300s) para re-fetchear. En esa ventana los tokens nuevos pueden fallar. Aceptable para el piloto.
-- **Rate limit por IP como fallback**: si el request no trae `X-User-Id` (ni el gateway logra validarlo), el counter es por `client.host`. Detrás de un load balancer que enmascare la IP (misma IP para todos), el counter colapsa al tenant entero. Nota: sólo aplica cuando el JWT no valida; con JWT válido el principal es `user_id`.
-- **30s timeout de httpx**: requests lentas (ingesta de materiales grandes, exports pesados) pueden cortarse por el gateway aunque el downstream siga procesando. El bug es del lado del cliente (no sabe si fue éxito o falla). Revisar si algún endpoint requiere timeout más alto.
-- **Header autoritativo `X-User-Roles` (plural), NO `X-Role`**: documentos viejos podían tener la versión incorrecta. El JWT trae `realm_access.roles: ["docente", ...]` y el gateway lo serializa como CSV en `X-User-Roles`. Cualquier servicio downstream debe parsear `request.headers["X-User-Roles"].split(",")`.
+## 6. Configuración
 
-## 10. Relación con la tesis doctoral
+Variables de [`config.py`](../../apps/api-gateway/src/api_gateway/config.py) (`pydantic_settings`, lee `.env` del CWD).
 
-El api-gateway no implementa componentes de la tesis. Su existencia es una **propiedad del modelo de seguridad** que la plataforma eligió (ADR-002 + ADR-008):
+| Variable | Default | Para qué |
+|---|---|---|
+| `SERVICE_PORT` | `8000` | Puerto declarado (el Dockerfile fija 8000). |
+| `ENVIRONMENT`, `LOG_LEVEL`, `LOG_FORMAT` | `development`, `info`, `json` | Logging. |
+| `CORS_ORIGINS` | `http://localhost:5173,5174,5175` | CSV (o array JSON) de orígenes permitidos. |
+| `OTEL_ENDPOINT`, `SENTRY_DSN` | `http://127.0.0.1:4317`, vacío | Observabilidad. |
+| `KEYCLOAK_URL`, `KEYCLOAK_REALM` | `http://127.0.0.1:8180`, `demo_uni` | Se usan para armar la URL del JWKS del health check si `JWT_JWKS_URI` está vacío. |
+| `ACADEMIC_SERVICE_URL` … `EXECUTION_SERVICE_URL` | `http://127.0.0.1:<puerto>` | Destinos del proxy (academic 8002, evaluation 8004, analytics 8005, tutor 8006, ctr 8007, classifier 8008, content 8009, governance 8010, ai-gateway 8011, execution 8013). |
+| `PROXY_CLIENT_TIMEOUT_SECONDS` | `120.0` | Timeout por request del proxy. |
+| `PROXY_LONG_RUNNING_TIMEOUT_SECONDS` | `270.0` | Timeout de `LONG_RUNNING_ROUTES`. |
+| `PROXY_MAX_KEEPALIVE_CONNECTIONS`, `PROXY_MAX_CONNECTIONS` | `100`, `200` | Pool del client compartido. |
+| `RATE_LIMIT_REDIS_URL` | `redis://127.0.0.1:6379/4` | Rate limit por path. |
+| `RATE_LIMIT_DEFAULT`, `RATE_LIMIT_ENABLED` | `100/minute`, `true` | Rate limit por usuario (slowapi). |
+| `JWT_ISSUER` | vacío | Sin issuer no hay validador: solo funciona el modo `DEV_TRUST_HEADERS`. |
+| `JWT_AUDIENCE` | `platform-backend` | Audience (solo Keycloak). |
+| `JWT_JWKS_URI`, `JWT_JWKS_CACHE_TTL` | vacío, `300` | JWKS y su cache en segundos. |
+| `AUTH_PROVIDER` | vacío | `clerk` activa `ClerkJWTValidator`; vacío o `keycloak`, el validador Keycloak. |
+| `CLERK_BASE_ROLES` | `estudiante,docente` | Roles que recibe toda cuenta Clerk. |
+| `CLERK_ADMIN_EMAILS` | vacío | CSV de emails que suman `superadmin,docente_admin`. |
+| `DEV_TRUST_HEADERS` | `false` | Acepta `X-*` sin token. **Nunca en producción**: habilita impersonación. |
+| `ENABLE_DOCS` | `false` | Expone `/docs`, `/redoc`, `/openapi.json`. |
+| `GATEWAY_SHARED_SECRET` | vacío | Secreto HMAC para firmar los headers de identidad. |
+| `DEMO_USER_ID`, `DEMO_TENANT_ID`, `DEMO_USER_EMAIL`, `DEMO_USER_ROLES`, `DEMO_USER_REALM` | estudiante 1 del seed, tenant `aaaaaaaa-…`, `alumno@demo-uni.edu`, `estudiante`, `demo_uni` | Identidad de respaldo en modo `DEV_TRUST_HEADERS` (en Clerk, `DEMO_TENANT_ID` es además el tenant fijo). |
 
-1. **Identidad como header autoritativo** (CLAUDE.md "Propiedades críticas"): el gateway es el único que puede setear `X-User-Id`/`X-Tenant-Id`. Los 10 servicios downstream los leen como verdad — el test `HU-086` verifica que un header `X-User-Id` inyectado por un cliente externo **se descarta** antes del routing, y el valor autoritativo del JWT reemplaza. Sin esa defensa, la matriz Casbin podría ser bypasseada.
+## 7. Invariantes y gotchas
 
-2. **Aislamiento multi-tenant via header**: el `X-Tenant-Id` que el gateway inyecta es el valor que cada servicio usa en `SET LOCAL app.current_tenant` para activar RLS. Si el gateway confundiera o mezclara el tenant (por mala implementación de la validación de JWT), toda la defensa RLS se vuelve inútil.
+- **Único source of truth de identidad**: los servicios internos leen `X-Tenant-Id`, `X-User-Id`, `X-User-Roles` (plural) y no re-verifican el token. El `X-Tenant-Id` es el que cada servicio usa para `SET LOCAL app.current_tenant` (RLS, [ADR-001](../adr/001-multi-tenancy-rls.md)).
+- **Con Clerk toda cuenta trae `estudiante,docente`**: el rol no distingue alumno de docente. Esa distinción la hacen los servicios por membresía (`usuarios_comision`, `inscripciones`). No agregues permisos que dependan solo del rol `docente`.
+- **`DEV_TRUST_HEADERS` viene apagado**: en dev local sin proveedor de identidad hay que prenderlo a mano o todo request sin Bearer da 401, incluida la suite smoke.
+- **`127.0.0.1` explícito** en las URLs de servicios (no `localhost`): en Windows `localhost` resuelve primero a IPv6 y puede caer en un contenedor ajeno.
+- **Sin circuit breaker ni retry**: si un servicio cae, el error se propaga tal cual.
+- **El rate limit por usuario es en memoria**: con varias réplicas, cada una cuenta por separado.
 
-3. **Control de costo operacional del piloto**: el rate limit con tier bajo en `/episodes/*` (30 req/min) protege el budget de LLM del piloto. Un estudiante con bucle infinito o un script accidental no pueden quemar el presupuesto mensual en una tarde.
+## 8. Correr y testear
 
-## 11. Estado de madurez
+```bash
+# Desde la raíz del repo (pydantic_settings lee .env del CWD)
+DEV_TRUST_HEADERS=true uv run uvicorn api_gateway.main:app --host 127.0.0.1 --port 8000 --reload
+curl http://127.0.0.1:8000/health/live
 
-**Tests** (2 archivos unit):
-- `tests/unit/test_jwt_validator.py` — JWT válido, expirado, firma inválida, audience mismatch, claims incompletos.
-- `tests/unit/test_rate_limit.py` — sliding window correcto, principales distintos, fail-open en Redis down.
+uv run pytest apps/api-gateway/tests -v
+```
 
-**Known gaps**:
-- Los servicios periféricos (governance, ai-gateway, attestation) no están en `ROUTE_MAP` — son service-to-service por diseño. Si algún frontend los necesita, hoy no pueden via gateway.
-- ~~`byok` endpoints del ai-gateway no están en `ROUTE_MAP` aún — la UI BYOK del web-admin (DEFERIDA) los necesitará.~~ CERRADO: `/api/v1/byok` está en el `ROUTE_MAP` (`routes/proxy.py:85` → `ai_gateway_url`) y la UI existe (`apps/web-admin/src/pages/ByokPage.tsx`, capability `byok-management-ui`). El LLM proxy del ai-gateway sigue interno by-design.
-- SSE passthrough via `StreamingResponse` en una sola emisión — probable buffering (no verificado e2e).
-- Sin circuit breaker ni retry policies.
-- ~~`dev_trust_headers=True` como default es riesgoso si se mal-despliega.~~ CERRADO: el default es `False` (`config.py:109`). El costo se movió a dev local, donde hay que prenderlo a mano para que la suite smoke y los frontends sin Keycloak autentiquen por headers X-*.
+Tests en [`tests/unit/`](../../apps/api-gateway/tests/unit/): validadores JWT (`test_jwt_validator.py`, `test_clerk_roles_de_produccion.py`), firma HMAC (`test_jwt_middleware_signature.py`), rate limit, streaming SSE del proxy (`test_proxy_streaming.py`), readiness y presencia de prefijos en el `ROUTE_MAP`.
 
-**Fase de consolidación**:
-- F1 — passthrough inicial con JWT opcional (`docs/F1-STATE.md`).
-- F3 — validación real de JWT con JWKS.
-- F4 — rate limiting sliding window.
-- F5 — modo `dev_trust_headers` + reescritura autoritativa de headers.
-- 2026-04-29 ([ADR-029](../adr/029-bulk-import-centralized.md), [ADR-030](../adr/030-deprecate-enrollment-service.md), [ADR-031](../adr/031-audit-aliases-ctr.md)) — `enrollment-service` deprecado y bulk-import centralizado en academic-service; aliases `/api/v1/audit/*` ruteados al ctr-service.
-- 2026-05-04 (epic `real-health-checks`) — `/health/ready` real con `check_redis + check_keycloak_jwks`.
-- 2026-05-07 ([ADR-041](../adr/041-deprecate-identity-service.md)) — `identity-service` deprecado; auth completamente resuelta acá + Casbin descentralizado en cada servicio.
+## 9. Archivos clave
+
+- [`apps/api-gateway/src/api_gateway/main.py`](../../apps/api-gateway/src/api_gateway/main.py): ensamblado de middlewares y routers.
+- [`apps/api-gateway/src/api_gateway/config.py`](../../apps/api-gateway/src/api_gateway/config.py): settings.
+- [`apps/api-gateway/src/api_gateway/routes/proxy.py`](../../apps/api-gateway/src/api_gateway/routes/proxy.py): `ROUTE_MAP`, `LONG_RUNNING_ROUTES`, proxy.
+- [`apps/api-gateway/src/api_gateway/middleware/jwt_auth.py`](../../apps/api-gateway/src/api_gateway/middleware/jwt_auth.py): reescritura y firma de headers.
+- [`apps/api-gateway/src/api_gateway/services/jwt_validator.py`](../../apps/api-gateway/src/api_gateway/services/jwt_validator.py): validadores Keycloak y Clerk.
+- [`apps/api-gateway/src/api_gateway/services/rate_limit.py`](../../apps/api-gateway/src/api_gateway/services/rate_limit.py) y [`middleware/user_rate_limit.py`](../../apps/api-gateway/src/api_gateway/middleware/user_rate_limit.py): rate limit.
+- [`apps/api-gateway/src/api_gateway/routes/health.py`](../../apps/api-gateway/src/api_gateway/routes/health.py): health.

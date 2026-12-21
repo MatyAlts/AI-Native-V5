@@ -390,7 +390,7 @@ async def _condiciones_de_listado(
             # no el token — lo dice el comentario del propio `clerk_base_roles`.
             # Esta es la tercera cara del mismo defecto en un dia: el mismo rol
             # heredado producia un 403 en `cii-evolution-longitudinal`, y segun
-            # `docs/RUNBOOK-DEPLOY-2026-08-28.md` abre de mas en
+            # el runbook de deploy del 2026-08-28 (retirado) abre de mas en
             # `GET /api/v1/audit/episodes/{id}`. La raiz —que el gateway derive
             # el rol de las tablas— es otra conversacion: el api-gateway hoy no
             # se conecta a ninguna base.
@@ -422,7 +422,7 @@ async def _condiciones_de_listado(
             # corrección a las comisiones donde el docente está asignado
             # (usuarios_comision vive en la misma DB academic_main). Pedir una
             # comisión ajena queda fuera del IN → no se filtra nada de otro
-            # docente. Ver docs/filtrado-teacher-plan.md.
+            # docente. Ver el plan de filtrado del panel docente (2026-06-01, retirado).
             #
             # `my_comisiones` se resolvio arriba y aca no puede estar vacia: si
             # lo estuviera, `is_docente` ya seria False y no entrariamos.

@@ -2,68 +2,77 @@
 
 ## Proceso
 
-1. Leer [`CLAUDE.md`](./CLAUDE.md) (verdades operativas + invariantes) y los STATE de fases en [`docs/phases/`](./docs/phases/) para entender en qué fase estamos y qué tipo de cambios son apropiados.
-2. Mirar los [ADRs](./docs/adr/) antes de hacer cambios arquitectónicos significativos. La doc por servicio vive en [`docs/servicios/`](./docs/servicios/).
-3. Crear branch desde `main` con prefijo `feat/`, `fix/`, `docs/`, `refactor/` o `chore/`.
-4. Abrir PR hacia `main` con descripción clara del cambio.
-5. Esperar a que CI pase y pedir review.
+1. Leer [`CLAUDE.md`](./CLAUDE.md): verdades operativas, invariantes y constantes que no se
+   cambian. La documentación de cada servicio está en [`docs/servicios/`](./docs/servicios/README.md).
+2. Antes de un cambio arquitectónico, leer los [ADRs](./docs/adr/) que lo tocan.
+3. Crear una rama desde `main` con prefijo `feat/`, `fix/`, `docs/`, `refactor/` o `chore/`.
+4. Abrir el PR contra `main` completando la plantilla
+   ([`.github/pull_request_template.md`](./.github/pull_request_template.md)).
+5. Esperar a que el CI pase y pedir review. `main` no recibe pushes directos.
+
+Para cambios grandes o que tocan varios servicios se usa el flujo OpenSpec
+(`openspec/`): propuesta, specs, diseño y tareas antes de implementar.
 
 ## Convenciones de código
 
 ### Python
 
-- Python 3.12
-- `uv` para gestión de dependencias
-- `ruff` para lint y format
-- `mypy --strict` para tipos
-- `pytest` con `pytest-asyncio`
-- Nombres en inglés para APIs públicas, español aceptable en UI o docs
-- Docstrings en español breves
+- Python 3.12 y `uv` para dependencias (workspace con todos los `apps/*` y `packages/*`).
+- `ruff check` y `ruff format` para lint y formato.
+- `mypy` sobre todo el repo (strict relajado en `pyproject.toml`, opt-in por módulo).
+- `pytest` con `pytest-asyncio`. Los tests corren con `--import-mode=importlib`: no agregar
+  `__init__.py` en `apps/<svc>/tests/` (sí en sus subcarpetas).
+- Los servicios se arrancan desde la raíz del repo: `pydantic_settings` busca `.env`
+  relativo al directorio de trabajo.
 
 ### TypeScript
 
-- TypeScript estricto con `noUncheckedIndexedAccess`
-- `biome` para lint y format
-- React 19 con hooks
-- Naming: `PascalCase` para componentes, `camelCase` para funciones y variables
+- TypeScript estricto (`noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`).
+- `biome` para lint y formato.
+- React 19, TanStack Router y Vitest.
+- `PascalCase` para componentes, `camelCase` para funciones y variables.
+- Toda página nueva lleva `HelpButton` con contenido en `helpContent.tsx`
+  (ver [`.claude/skills/help-system-content/SKILL.md`](./.claude/skills/help-system-content/SKILL.md)).
 
 ### Commits
 
-Convención [Conventional Commits](https://www.conventionalcommits.org/):
+[Conventional Commits](https://www.conventionalcommits.org/):
 
 ```
 feat(academic): agregar endpoint de búsqueda de comisiones
-fix(ctr): reparar race condition en worker partition 3
-docs(adr): añadir ADR-016 sobre migración a Kafka
-test(contracts): cobertura completa de hashing
+fix(ctr): reparar race condition en el worker de la partición 3
+docs(servicios): actualizar tutor-service
 ```
 
 ## Cambios arquitectónicos
 
-Cualquier cambio que afecte decisiones existentes requiere un nuevo ADR:
+Todo cambio que afecte una decisión existente necesita un ADR:
 
-1. Copiar `docs/adr/_template.md` a `docs/adr/NNN-titulo-descriptivo.md`.
-2. Completar. Si reemplaza un ADR existente, marcar el anterior como
-   "Superseded by ADR-NNN".
-3. Abrir PR con el cambio de código + el nuevo ADR juntos.
+1. Copiar [`docs/adr/_template.md`](./docs/adr/_template.md) a `docs/adr/NNN-titulo.md`.
+2. Completarlo. Si reemplaza a otro ADR, marcar el anterior como superado.
+3. Abrir el PR con el código y el ADR juntos.
 
-## Tests obligatorios
+Cambios que exigen cuidado especial (leer `CLAUDE.md` primero): fórmulas de hash del CTR y
+del clasificador, `LABELER_VERSION`, `tree_version`, contratos de eventos del CTR,
+`ROUTE_MAP` del api-gateway y políticas RLS.
 
-PRs deben incluir:
+## Qué tiene que traer un PR
 
-- **Feature nueva**: tests unitarios + integration si toca red/DB.
-- **Bug fix**: test que reproduce el bug antes del fix.
-- **Nueva tabla con `tenant_id`**: test que verifica la policy RLS
-  (se corre automáticamente en CI con `make check-rls`).
-- **Cambio de contrato de evento**: actualización en `packages/contracts`
-  Python + TypeScript, tests de serialización.
+- **Feature nueva:** tests unitarios, y de integración si toca base, red o bus.
+- **Bug fix:** un test que reproduce el bug.
+- **Tabla nueva con `tenant_id`:** policy RLS; `make check-rls` lo verifica en CI.
+- **Endpoint nuevo para frontends:** entrada en el `ROUTE_MAP` del api-gateway.
+- **Cambio de contrato de evento:** actualización en `packages/contracts` y sus tests.
+- **Epic cerrado:** smoke tests en `tests/e2e/smoke/`.
 
-## Coverage
+## CI
 
-- Global ≥70% hasta F3, ≥80% desde F3.
-- Servicios del plano pedagógico (tutor, ctr, classifier): ≥85% desde F3.
+El workflow [`.github/workflows/ci.yml`](./.github/workflows/ci.yml) corre lint (ruff y
+biome), typecheck (mypy y tsc), tests unitarios de Python con gate de cobertura
+(`--cov-fail-under=60`), tests de frontend, build de frontends e imágenes Docker,
+migraciones en seco, tests de RLS, smoke E2E, el escaneo de seguridad (Trivy) y el control
+de drift numérico de `CLAUDE.md` (`make check-claude-md`).
 
-## Preguntas / dudas
+## Dudas
 
-Abrir un issue con label `question` antes de empezar un cambio grande.
-Mejor preguntar que reescribir.
+Abrir un issue antes de empezar un cambio grande.

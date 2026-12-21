@@ -819,7 +819,7 @@ def _assert_real_db_preconditions() -> None:
         f"       - Variables de entorno: {', '.join(required)} (faltan: {missing or 'ninguna'}).",
         "       - Accion A1 CERRADA: las 106 classifications historicas re-clasificadas con",
         "         LABELER_VERSION 1.2.0 (sino el corpus mezcla versiones del labeler y el",
-        "         kappa intercoder pierde validez). Ver plan-accion.md A1 + scripts/reclassify-legacy-106.py.",
+        "         kappa intercoder pierde validez). Ver plan de accion A1 + scripts/reclassify-legacy-106.py.",
         "",
         "       Mientras tanto, usa --dry-run para ejercitar el formato de salida real",
         "       sobre datos sinteticos (fichas YAML + ground-truth CSV + metadata.json).",

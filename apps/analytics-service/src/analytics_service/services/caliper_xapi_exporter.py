@@ -1,6 +1,6 @@
 """Exporter MVP de eventos CTR a Caliper Analytics 1.2 + xAPI statements (P3-1).
 
-Cierra P3-1 del PlanMejora.md: el paper §5.1 declara explicitamente como
+Cierra P3-1 del plan de mejora: el paper §5.1 declara explicitamente como
 "agenda de extension del sistema instrumental" la compatibilidad con
 estandares contemporaneos de trazabilidad de aprendizaje. Esta MVP la
 materializa con dos funciones puras:
@@ -41,7 +41,7 @@ Para validar el output contra schemas oficiales:
 
 Pruebas in-process: `apps/analytics-service/tests/unit/test_caliper_xapi_exporter.py`.
 
-ADR de respaldo: PlanMejora.md P3-1, paper §5.1 (agenda explicita).
+ADR de respaldo: plan de mejora P3-1, paper §5.1 (agenda explicita).
 """
 
 from __future__ import annotations

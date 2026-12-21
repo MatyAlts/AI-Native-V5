@@ -1,4 +1,4 @@
-"""Senales de guardrail para modificar clasificacion (R8 informeSoc.md).
+"""Senales de guardrail para modificar clasificacion (R8 informe socratico).
 
 Funciones puras sobre eventos del CTR:
   - `extract_guardrail_signals(events)` — agrega los eventos `intento_adverso_detectado`

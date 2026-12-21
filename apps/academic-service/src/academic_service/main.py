@@ -71,7 +71,7 @@ app.include_router(unidades.router)
 app.include_router(plantillas_campus.router)
 app.include_router(bulk.router)
 
-# Instrumentos del diseno cuasi-experimental (P2-1, P2-2, P2-3 del PlanMejora.md)
+# Instrumentos del diseno cuasi-experimental (P2-1, P2-2, P2-3 del plan de mejora)
 app.include_router(instrumentos.cuestionario_ia_router)
 app.include_router(instrumentos.pretest_router)
 app.include_router(instrumentos.transferencia_router)

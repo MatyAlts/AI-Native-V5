@@ -1,6 +1,6 @@
 """Análisis Factorial Exploratorio sobre las 5 coherencias (CS17).
 
-Origen: plan1Socra.md CS17 (P2). Recomendación C2.1 del informeSocra1.md.
+Origen: plan socratico CS17 (P2). Recomendación C2.1 del informe socratico 1.
 Objetivo: validar la **discriminabilidad** de las 5 coherencias. Si todas
 cargan en un único factor, son redundantes (colapsan en un constructo
 implícito). Si cargan en factores distintos, son discriminantes.
@@ -219,7 +219,7 @@ def main() -> int:
         return 0
 
     raise NotImplementedError(
-        "BLOQUEADO POR A1 (plan1Socra.md CS17). Ejecución requiere las 106 "
+        "BLOQUEADO POR A1 (plan socratico CS17). Ejecución requiere las 106 "
         "históricas re-clasificadas + lectura desde classifier_db. Estructura "
         "lista en este script. Modo --dry-run verifica con matriz sintética."
     )

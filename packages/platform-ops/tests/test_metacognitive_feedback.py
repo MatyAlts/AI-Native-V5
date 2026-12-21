@@ -1,4 +1,4 @@
-"""Tests golden del modulo metacognitive_feedback (R5 informeSoc.md).
+"""Tests golden del modulo metacognitive_feedback (R5 informe socratico).
 
 Tests deterministicos sobre cadenas de eventos sinteticas. Validan que la
 funcion `generate_metacognitive_feedback` selecciona la plantilla correcta

@@ -1,584 +1,523 @@
-# Runbook del Piloto UTN
+# Runbook del piloto
 
-Qué hacer cuando algo falla durante las 16 semanas del piloto. Este
-runbook se usa por el equipo técnico y los docentes participantes;
-cada incidente debe quedar registrado en el Google Sheet
-`pilot-incidents` para el análisis post-mortem que irá al capítulo
-de discusión de la tesis.
+Qué hacer cuando algo falla durante el piloto. Cada incidente se registra en
+el registro de incidentes del equipo para el análisis posterior; los que
+afectan la validez de los datos (I01, I04, I06) llevan además un informe
+escrito en `docs/pilot/incidents/INNN-AAAA-MM-DD.md` (crear la carpeta la
+primera vez).
 
-## Stack target
+## Entorno que asume
 
-Este runbook asume que la stack corre con `docker-compose.prod.yml` en VPS UTN
-(piloto-2 ampliado). Los snippets `kubectl` que sobrevivan en este documento
-son legacy del despliegue K8s pre-piloto y se traducen al equivalente Docker
-Compose con la tabla de abajo. Si en algún incidente ves un `kubectl ...` sin
-traducir, usá el equivalente directo.
+La plataforma corre en EasyPanel según
+[`../EASYPANEL-DEPLOY.md`](../EASYPANEL-DEPLOY.md). No hay Kubernetes, ni
+canary, ni Prometheus/Grafana en producción: el diagnóstico se hace con los
+logs de cada servicio en el panel, Sentry (si hay DSN), SQL directo contra
+Postgres y `redis-cli`.
 
-### Cheatsheet kubectl → docker compose
+Equivalencias de operaciones:
 
-| Acción | Comando K8s (legacy) | Comando Docker Compose (piloto-2 VPS) |
+| Acción | En EasyPanel |
+|---|---|
+| Ver logs de un servicio | Pestaña de logs del servicio (salen en JSON). |
+| Reiniciar / detener un servicio | Acciones del servicio en el panel. |
+| Ejecutar un comando dentro | Consola del servicio (por ejemplo `python -m ...` en el contenedor del ctr-service). |
+| SQL | `psql` contra la base correspondiente con un usuario con permisos (ADR-003: `academic_main`, `ctr_store`, `classifier_db`, `content_db`). |
+| Redis | `redis-cli -a <password>` contra el Redis del proyecto. |
+
+## Índice
+
+| Código | Síntoma | Severidad |
 |---|---|---|
-| Logs últimos N | `kubectl logs -n platform -l app=tutor-service --tail=100` | `docker compose -f infrastructure/docker-compose.prod.yml logs --tail=100 tutor-service` |
-| Logs en vivo | `kubectl logs -f -n platform deploy/tutor-service` | `docker compose -f infrastructure/docker-compose.prod.yml logs -f tutor-service` |
-| Estado de pods/containers | `kubectl get pods -n platform` | `docker compose -f infrastructure/docker-compose.prod.yml ps` |
-| Ejecutar comando dentro | `kubectl exec -n platform redis-0 -- redis-cli ping` | `docker exec platform-prod-redis redis-cli -a $REDIS_PASSWORD ping` |
-| Restart de un servicio | `kubectl rollout restart deploy/classifier-service -n platform` | `docker compose -f infrastructure/docker-compose.prod.yml restart classifier-service` |
-| Pause de canary | `kubectl argo rollouts pause tutor-service -n platform` | `docker compose -f infrastructure/docker-compose.prod.yml stop tutor-service` (no hay canary en VPS) |
-| Inspect del backup CronJob | `kubectl describe cronjob platform-db-backup -n platform` | `systemctl status platform-backup.timer` |
-| Logs del backup job | `kubectl logs -n platform -l job-name=platform-db-backup --tail=200` | `journalctl -u platform-backup.service -n 200` |
-
-**Variables que asume el cheatsheet**: `$REDIS_PASSWORD` en el shell del operador
-(viene de `infrastructure/.env.prod`). Para SQL directo, conectarse con:
-`docker exec -it platform-prod-postgres psql -U postgres -d <base>`.
-
-## Índice de incidentes
-
-| Código | Síntoma | Severidad | Sección |
-|---|---|---|---|
-| I01 | Integridad del CTR comprometida | 🔴 Crítica | [§1](#i01) |
-| I02 | Tutor no responde / timeouts altos | 🟠 Alta | [§2](#i02) |
-| I03 | Clasificador dejó de procesar episodios | 🟠 Alta | [§3](#i03) |
-| I04 | Kappa intermedio < 0.4 | 🟡 Media | [§4](#i04) |
-| I05 | Net progression ratio < -0.2 en una cátedra | 🟡 Media | [§5](#i05) |
-| I06 | Estudiante solicita borrado de datos | 🟢 Normal | [§6](#i06) |
-| I07 | Export académico falla | 🟢 Normal | [§7](#i07) |
-| I08 | LDAP no autentica a un usuario | 🟢 Normal | [§8](#i08) |
-| I09 | LLM budget agotado en un tenant | 🟡 Media | [§9](#i09) |
-| I10 | Backup diario falló | 🟠 Alta | [§10](#i10) |
-| I11 | Corrección con Active-IA: apagado de emergencia | 🟠 Alta | [§11](#i11) |
-| I12 | Correcciones colgadas en `running` | 🟡 Media | [§12](#i12) |
-| I13 | Rotación de `ACTIVEIA_MASTER_KEY` | 🟢 Normal | [§13](#i13) |
+| [I01](#i01) | Integridad del CTR comprometida | Crítica |
+| [I02](#i02) | El tutor no responde o tarda mucho | Alta |
+| [I03](#i03) | Los episodios no se persisten o no se clasifican | Alta |
+| [I04](#i04) | κ por debajo del umbral | Media |
+| [I05](#i05) | Una cátedra muestra progresión negativa | Media |
+| [I06](#i06) | Un alumno pide el borrado de sus datos | Normal |
+| [I07](#i07) | Falla el export académico | Normal |
+| [I08](#i08) | Un usuario no puede entrar o no ve su comisión | Normal |
+| [I09](#i09) | Presupuesto de LLM agotado | Media |
+| [I10](#i10) | El backup diario falló | Alta |
+| [I11](#i11) | Corrección con IA: apagado de emergencia | Alta |
+| [I12](#i12) | Correcciones colgadas en `running` | Media |
+| [I13](#i13) | Rotación de `ACTIVEIA_MASTER_KEY` | Normal / Crítica |
+| [I14](#i14) | La ejecución de código no anda | Alta |
 
 ---
 
-## I01. Integridad del CTR comprometida  <a id="i01"></a>
+## I01. Integridad del CTR comprometida <a id="i01"></a>
 
-**Síntomas**:
-- Alerta `ctr_episodes_integrity_compromised_total > 0` en Grafana
-- Logs del `ctr-service` con `integrity_check_failed` o `chain_hash mismatch`
-- El canary de Argo Rollouts bloqueó un deploy
+**Síntomas**: episodios con `integrity_compromised = true`; filas nuevas en
+`dead_letters`; la auditoría del web-admin informa cadena inválida; logs del
+ctr-service o de los workers con errores de `seq` o de `chain_hash`.
 
-**Severidad**: 🔴 Crítica — afecta la validez científica del estudio.
+**Severidad**: crítica. Afecta la validez de los datos del estudio.
 
-**Accion inmediata**:
+**Acción inmediata**:
 
-1. **Pausar el canary si hay uno en progreso (K8s legacy)** o **detener el
-   tutor-service en el VPS** mientras se investiga:
-   ```bash
-   # K8s legacy:
-   kubectl argo rollouts pause tutor-service -n platform
-   # VPS piloto-2:
-   docker compose -f infrastructure/docker-compose.prod.yml stop tutor-service
-   ```
-   Detener el tutor previene que ingresen MÁS eventos posiblemente
-   inconsistentes mientras se diagnostica.
+1. Detener el `tutor-service` mientras se diagnostica, para que no entren más
+   eventos.
 
-2. **Verificar qué episodios están afectados**:
+2. Ver qué episodios están afectados (`ctr_store`):
+
    ```sql
-   SELECT id, tenant_id, comision_id, integrity_compromised, last_chain_hash
+   SELECT id, comision_id, estado, opened_at, events_count
    FROM episodes
    WHERE integrity_compromised = true
-   ORDER BY opened_at DESC LIMIT 20;
+   ORDER BY opened_at DESC
+   LIMIT 20;
    ```
 
-3. **Identificar el evento culpable desde la DLQ**:
+3. Ver los eventos que fueron a la cola de descarte:
+
    ```sql
-   SELECT * FROM dead_letters
-   WHERE created_at > NOW() - INTERVAL '1 hour'
-   ORDER BY created_at DESC;
+   SELECT event_uuid, episode_id, seq, error_reason, failed_attempts, moved_to_dlq_at
+   FROM dead_letters
+   ORDER BY moved_to_dlq_at DESC
+   LIMIT 50;
    ```
 
-4. **Verificación forense de la cadena**:
+4. Verificar la cadena de un episodio. Desde el web-admin (Auditoría) o por
+   API:
+
    ```bash
-   cd apps/ctr-service
-   uv run python -m ctr_service.scripts.verify_chain --episode <episode_id>
-   # Debe reportar: "Chain verified: N events"
+   curl -X POST https://<dominio-frontend>/api/v1/audit/episodes/<episode_id>/verify \
+     -H "Authorization: Bearer $TOKEN"
    ```
 
-**Acción de recuperación**:
+   Este endpoint solo lee y recalcula. Para recorrer en lote los episodios
+   cerrados, dentro del contenedor del ctr-service:
 
-- **Si el daño está acotado a un episodio**: marcar el episodio como
-  `integrity_compromised=true` (ya lo hizo el consumer), NO reutilizar
-  esos datos en el análisis final. Documentar en pilot-incidents.
-- **Si el daño es sistémico (>10 episodios)**: detener el piloto en la
-  cátedra afectada, restaurar del último backup verificado
-  (`scripts/restore.sh`) con checksums OK, y reiniciar la operación
-  desde el timestamp del último evento consistente.
+   ```bash
+   python -m ctr_service.workers.integrity_checker --since-hours 24
+   ```
 
-**Análisis post-mortem obligatorio** antes de retomar. Documentar en
-`docs/pilot/incidents/I01-YYYY-MM-DD.md`.
+   Ojo: el checker **sí escribe**: marca `integrity_compromised = true` en los
+   episodios cuya cadena no valida.
+
+5. Revisar que no haya dos procesos consumiendo la misma partición (ver
+   [`../EASYPANEL-DEPLOY.md`](../EASYPANEL-DEPLOY.md), §5.4). Es la causa
+   conocida de este incidente. `XINFO CONSUMERS` no alcanza para detectarlo:
+   dos procesos de la misma partición usan el mismo nombre de consumidor
+   (`worker-N`) y aparecen como uno. Lo que hay que mirar es la configuración:
+   `CTR_MODE` del ctr-service, cuántos `ctr-worker-N` existen y cuántas
+   réplicas tiene cada uno.
+
+**Recuperación**:
+
+- Daño acotado a pocos episodios: quedan marcados y se excluyen del análisis
+  (RN-039/RN-040). Documentarlo.
+- Daño sistémico: detener el piloto en la cátedra afectada y restaurar
+  `ctr_store` desde el último backup verificado. `scripts/restore.sh` sirve
+  para `ctr_store` y `academic_main`; ver la sección de backups del runbook de
+  deploy para las otras bases.
+
+Análisis posterior obligatorio antes de retomar.
 
 ---
 
-## I02. Tutor no responde / timeouts altos  <a id="i02"></a>
+## I02. El tutor no responde o tarda mucho <a id="i02"></a>
 
-**Síntomas**:
-- Estudiantes reportan "el tutor no contesta" o "se queda pensando"
-- Panel "tutor-p95-latency" > 5s en Grafana
-- HTTP 504 en logs del api-gateway
-
-**Severidad**: 🟠 Alta — afecta la experiencia del estudiante.
+**Síntomas**: alumnos reportan que el tutor no contesta; 504 en los logs del
+api-gateway; errores en el stream SSE.
 
 **Diagnóstico**:
 
-1. **¿Es el LLM provider?** Ver `ai_gateway_tokens_used` vs budget,
-   latencia de la API de Anthropic:
-   ```bash
-   curl -s http://prometheus:9090/api/v1/query?query=ai_gateway_llm_latency_seconds_bucket
-   ```
+1. **Proveedor LLM**: logs del ai-gateway (errores 429/503 del proveedor,
+   reintentos). El ai-gateway reintenta `LLM_STREAM_MAX_ATTEMPTS` veces y, si
+   `LLM_FALLBACK_MODEL` está cargada, prueba ese modelo.
+2. **Presupuesto**: si el ai-gateway responde 429 por presupuesto, ver I09.
+3. **Prompt**: si abrir un episodio da 500, revisar que el governance-service
+   tenga el prompt de la versión que pide el tutor (`DEFAULT_PROMPT_VERSION`).
+4. **RAG**: logs del content-service. El índice vectorial de `chunks` es
+   IVFFlat; verificarlo con
+   `SELECT indexname FROM pg_indexes WHERE tablename = 'chunks';` en
+   `content_db`. Si el RAG es el problema, `RAG_ENABLED=false` en el tutor lo
+   saltea.
+5. **Redis**: `redis-cli -a "$REDIS_PASSWORD" INFO stats` y `INFO memory`. Con
+   `maxmemory-policy noeviction`, un Redis lleno rechaza escrituras.
 
-2. **¿Es el retrieval RAG?**
-   ```bash
-   docker compose -f infrastructure/docker-compose.prod.yml logs --tail=100 content-service | grep retrieval
-   ```
-
-3. **¿Es Redis (session manager) saturado?**
-   ```bash
-   docker exec platform-prod-redis redis-cli -a "$REDIS_PASSWORD" INFO stats | grep instantaneous_ops_per_sec
-   ```
-
-**Acción**:
-
-- **LLM provider caído**: activar fallback a provider secundario
-  (feature flag `llm_provider_fallback=openai`) y notificar a docentes
-  vía Slack/email que el estilo del tutor puede variar.
-- **Retrieval lento**: verificar que pgvector tenga el índice IVFFlat
-  activo (`SELECT * FROM pg_indexes WHERE tablename='chunks'`). Si falta,
-  crearlo con `CREATE INDEX CONCURRENTLY`.
-- **Redis saturado**: scale del statefulset a 3 replicas con sharding.
+**Acción**: según la causa. Si se cambia el modelo o el proveedor, avisar a
+los docentes: el estilo del tutor puede variar.
 
 ---
 
-## I03. Clasificador dejó de procesar episodios  <a id="i03"></a>
+## I03. Los episodios no se persisten o no se clasifican <a id="i03"></a>
 
-**Síntomas**:
-- Panel "Backlog de clasificaciones" crece linealmente en Grafana
-- `classifier_classifications_total` deja de incrementar
+El CTR y la clasificación son asíncronos:
+
+1. El tutor manda cada evento al ctr-service, que lo encola en `ctr.p0..p7`
+   y responde 202.
+2. Los workers de partición escriben en `ctr_store`.
+3. Al cerrar, la web del alumno pide `POST /api/v1/classify_episode/{id}`. Si
+   el CTR todavía no tiene el cierre, el classifier responde 202, anota el
+   episodio en `clasificaciones_pendientes` y el barrido lo reintenta.
+
+**Síntomas**: `GET /api/v1/audit/episodes/{id}` da 404 para episodios recién
+abiertos; episodios cerrados sin clasificación; la cola de pendientes crece.
 
 **Diagnóstico**:
 
-1. **¿El worker está vivo?**
+1. ¿Los workers están vivos y consumiendo?
+
    ```bash
-   docker compose -f infrastructure/docker-compose.prod.yml ps classifier-service
-   docker compose -f infrastructure/docker-compose.prod.yml logs --tail=50 classifier-service
+   redis-cli -a "$REDIS_PASSWORD" XINFO GROUPS ctr.p0
+   redis-cli -a "$REDIS_PASSWORD" XLEN ctr.p0
+   # repetir para ctr.p1 .. ctr.p7; `pending` y `lag` deberían bajar
    ```
 
-2. **¿Hay eventos del ctr-service que el worker no puede consumir?**
-   ```bash
-   docker exec platform-prod-redis redis-cli -a "$REDIS_PASSWORD" XLEN ctr.p0
-   docker exec platform-prod-redis redis-cli -a "$REDIS_PASSWORD" XINFO GROUPS ctr.p0
-   # Repetir para particiones ctr.p1..ctr.p7 si hace falta inspeccionar todas
+   Si no hay consumidores, revisar los logs del ctr-service (modo `server`) o
+   de los `ctr-worker-N`. Un Redis que recién arranca responde `LOADING` un
+   rato; el entrypoint lo espera, pero un worker que murió por eso necesita
+   reinicio si corre en contenedor separado.
+
+2. ¿El barrido del classifier está trabajando? En `classifier_db`, como
+   superusuario o con `app.current_tenant` seteado:
+
+   ```sql
+   SELECT estado, count(*) FROM clasificaciones_pendientes GROUP BY 1;
    ```
 
-**Acción**:
+   Y en los logs del classifier: `barrido_pasada` (contadores) o
+   `barrido_pasada_fallo`. Si la tabla no existe, falta la migración
+   (`SELECT version_num FROM alembic_version;`).
 
-- **Worker crasheado**: `docker compose -f infrastructure/docker-compose.prod.yml restart classifier-service` (o `kubectl rollout restart deploy/classifier-service -n platform` en K8s legacy).
-- **Evento con payload inválido atascando el consumer**: identificar el
-  `event_uuid`, moverlo a DLQ manualmente:
-  ```sql
-  INSERT INTO dead_letters (event_uuid, reason, original_payload, created_at)
-  VALUES ('<uuid>', 'manual_quarantine', '<json>', NOW());
-  ```
+3. ¿El classifier puede leer el CTR? Necesita `CTR_SERVICE_URL` y
+   `ACADEMIC_DB_URL`; sin la segunda responde 503 a los docentes.
+
+**Acción**: reiniciar el worker o el servicio caído. Los eventos que quedaron
+en el stream se drenan al volver. No reiniciar el ctr-service en caliente con
+alumnos activos salvo que esté caído.
 
 ---
 
-## I04. Kappa intermedio < 0.4  <a id="i04"></a>
+## I04. κ por debajo del umbral <a id="i04"></a>
 
-**Pre-piloto**: ver [`docs/pilot/kappa-workflow.md`](kappa-workflow.md) para el
-procedimiento de etiquetado intercoder inicial (OBJ-13). Este incidente cubre
-sólo la regresión de κ **durante** el piloto, una vez que la baseline ya
-quedó establecida.
-
-**Criterio del protocolo §4.3**: si el primer cómputo de Kappa resulta
-inferior a 0.4, se revisa el árbol de decisión antes de continuar.
+El procedimiento previo al piloto está en
+[`kappa-workflow.md`](kappa-workflow.md). Este incidente cubre una caída de κ
+**durante** el piloto. El objetivo es κ ≥ 0,70 (ADR-046); por debajo de 0,40
+se revisa el árbol de decisión antes de seguir.
 
 **Procedimiento**:
 
-1. Identificar clases problemáticas en `per_class_agreement` del report
-   (usualmente superficial ↔ delegación se confunden más).
+1. Identificar las clases problemáticas con `per_class_agreement` y
+   `confusion_matrix` de la respuesta de `/api/v1/analytics/kappa`.
 
-2. Proponer 2-3 profiles candidatos con umbrales distintos:
-   ```python
-   # En docs/pilot/kappa-tuning/profile_candidates.py
-   profile_stricter = {
-     **DEFAULT_REFERENCE_PROFILE,
-     "name": "stricter",
-     "thresholds": {
-       **DEFAULT_REFERENCE_PROFILE["thresholds"],
-       "EXTREME_ORPHAN_THRESHOLD": 0.75,  # era 0.8
-     },
-   }
-   ```
+2. Armar perfiles candidatos. Un perfil tiene la forma de
+   `DEFAULT_REFERENCE_PROFILE`
+   (`apps/classifier-service/src/classifier_service/services/tree.py`):
+   `name`, `version` y `thresholds` con `ct_low`, `ct_high`,
+   `ccd_orphan_high`, `ccd_mean_low`, `cii_stability_low` y
+   `cii_evolution_low`. Los umbrales de delegación extrema
+   (`EXTREME_ORPHAN_THRESHOLD`, `EXTREME_CT_THRESHOLD`) son constantes del
+   árbol, no del perfil: cambiarlos es un cambio de código.
 
-3. Correr A/B testing sobre los 60 episodios gold standard:
+3. Correr el A/B contra el gold standard humano:
+
    ```bash
-   curl -X POST https://plataforma.utn.edu.ar/api/v1/analytics/ab-test-profiles \
+   curl -X POST https://<dominio-frontend>/api/v1/analytics/ab-test-profiles \
      -H "Authorization: Bearer $TOKEN" \
-     -H "X-Tenant-Id: aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa" \
-     -H "X-User-Id: 11111111-1111-1111-1111-111111111111" \
+     -H "Content-Type: application/json" \
      -d @ab-request.json | jq .
    ```
 
-4. Si algún candidato supera κ=0.70 (ADR-046), committear el profile al repo con
-   nuevo hash, correr alembic migration con el `classifier_config_hash`
-   nuevo, y **reclasificar** los episodios del piloto con el profile
-   nuevo (los viejos quedan `is_current=false`, auditable).
+   `ab-request.json`: `{"episodes": [{"episode_id", "events": [...],
+   "human_label"}], "profiles": [{"name", "version", "thresholds"}]}`, con al
+   menos 2 episodios. El resultado se registra en el log
+   `ab_test_profiles_completed`; no se persiste en una tabla.
 
-5. Documentar el cambio en `docs/pilot/kappa-tuning/profile-vN.md` con:
-   - κ antes y después
-   - Hash del profile viejo y nuevo
-   - Justificación pedagógica del ajuste
+4. Si se adopta un perfil nuevo: cambia el `classifier_config_hash`. Eso
+   exige bumpear `tree_version` a propósito (en los dos sitios que indica
+   `CLAUDE.md`), actualizar el test golden del hash y reclasificar. Las
+   clasificaciones anteriores quedan con `is_current = false`, auditables. No
+   hace falta migración de base.
 
----
-
-## I05. Net progression ratio < -0.2 en una cátedra  <a id="i05"></a>
-
-**Criterio del protocolo §4.3**: reunión extraordinaria con el docente
-responsable.
-
-**Preparación de la reunión**:
-
-1. Exportar el dataset anonymizado de la cátedra afectada con
-   `include_prompts=true` (justificado por el análisis diagnóstico).
-
-2. Identificar trayectorias típicas de "empeorando" y caracterizar
-   el patrón:
-   ```python
-   import json
-   data = json.load(open("cohort.json"))
-   empeorando = [t for t in data["trajectories"] if t["progression_label"] == "empeorando"]
-   # ¿Tienen más codigo_ejecutado que prompts? (copypaste puro)
-   # ¿Cambiaron de problema antes de resolver el anterior?
-   # ¿Están en el mismo grupo de prácticas?
-   ```
-
-3. Discutir con el docente si hay un factor del contexto de la cátedra
-   (ej. el docente cambió el tipo de problemas, o hubo un parcial que
-   hizo que los estudiantes pasen a modo "resolver rápido").
-
-**Posibles acciones**:
-
-- **No intervenir** y documentar el fenómeno (si es contextual y
-  esperado): queda como hallazgo de la tesis.
-- **Ajustar el onboarding** con los estudiantes si hay malinterpretación
-  del propósito de la plataforma.
-- **Pausar la cátedra del piloto** si el daño es claro.
-
-En todos los casos, documentar.
+5. Documentar en `docs/pilot/kappa-tuning/`: κ antes y después, hash viejo y
+   nuevo, justificación pedagógica.
 
 ---
 
-## I06. Estudiante solicita borrado de datos  <a id="i06"></a>
+## I05. Una cátedra muestra progresión negativa <a id="i05"></a>
 
-**Derecho garantizado en el consentimiento** (Anexo A del protocolo).
+**Criterio del protocolo**: reunión con el docente responsable.
 
-**Procedimiento**:
+**Preparación**:
 
-1. Verificar identidad del solicitante (firma + DNI vs consentimiento
-   archivado).
+1. Revisar «Cómo avanza la clase» y «Cómo va cada alumno» de esa comisión
+   (`GET /api/v1/analytics/cohort/{comision_id}/progression`).
+2. Si hace falta el detalle, exportar el dataset de la comisión. Con
+   `include_prompts = true` solo si el análisis diagnóstico lo justifica.
+3. Buscar patrones en las trayectorias que empeoran: más ejecuciones que
+   consultas, cambio de ejercicio antes de resolver, concentración en un
+   mismo grupo.
+4. Discutir con el docente factores de contexto (cambio en el tipo de
+   ejercicios, un parcial cerca).
 
-2. Ejecutar la anonimización con el script:
+**Posibles acciones**: no intervenir y documentarlo como hallazgo, ajustar el
+onboarding de los alumnos, o pausar la cátedra si el daño es claro. En todos
+los casos, documentar.
+
+---
+
+## I06. Un alumno pide el borrado de sus datos <a id="i06"></a>
+
+Derecho garantizado en el consentimiento.
+
+1. Verificar la identidad del solicitante contra el consentimiento archivado.
+   El script no lo puede hacer.
+
+2. Correr el olvido, primero en seco:
 
    ```bash
-   # Primero en seco, para ver qué va a tocar. No escribe nada.
    ACADEMIC_DB_URL=postgresql+asyncpg://... \
        uv run python scripts/olvidar-alumno.py <student_pseudonym> <tenant_id> --dry-run
 
-   # Y después de verdad.
    ACADEMIC_DB_URL=postgresql+asyncpg://... \
        uv run python scripts/olvidar-alumno.py <student_pseudonym> <tenant_id>
    ```
 
-   > **Hasta el 2026-08-27 este paso decía** `data_source=academic_data_source`,
-   > y esa variable **no existe en el repo**: el protocolo `_DataSource` sólo lo
-   > implementan archivos de test. Quien siguiera el runbook al pie de la letra
-   > se comía un `NameError` — o peor, si armaba una fuente a mano sin los
-   > métodos de la corrección asistida, `anonymize_student` caía en su guard de
-   > `hasattr` y devolvía un informe **exitoso con todo en cero**, idéntico al de
-   > un alumno que no tenía correcciones, mientras su código y los PDF con su
-   > nombre seguían en la base. El script cablea el
-   > `OlvidoCorreccionAdapter` y **sale con código 1 cuando el olvido quedó
-   > incompleto**, así que no se puede leer un fallo como un éxito.
+   En `academic_main` rota el pseudónimo de sus episodios y borra o vacía su
+   código entregado, el hash del conjunto, el `tests_snapshot`, el `desglose`
+   de las devoluciones y los PDF de devolución del storage. Sale con código 1
+   si el olvido quedó incompleto.
 
-   El script borra el código entregado, el hash del conjunto, el
-   `tests_snapshot` (que lleva la salida real de su programa), el `desglose` de
-   la devolución y los PDF; y rota el pseudónimo del episodio y de las
-   correcciones.
+3. La cadena del CTR se conserva: los eventos quedan con sus hashes y el
+   pseudónimo nuevo no se liga a la persona.
 
-3. La cadena CTR **se preserva** (los eventos siguen ahí con los hashes
-   intactos), pero el pseudónimo nuevo no se liga a la identidad real.
-   Esto cumple el derecho al olvido sin romper la trazabilidad del
-   registro.
+4. Si el informe dice `ESTADO: INCOMPLETO`, cerrar lo pendiente antes de
+   comunicar: PDF que el storage no pudo borrar (los lista por clave) y, si se
+   usó Active-IA, la copia del lado de ellos, que no expone borrado por alumno
+   (el script imprime los `external_entrega_id` para buscarla).
 
-4. **Si el informe dice `ESTADO: INCOMPLETO`, cerrar lo que falta antes de
-   comunicar.** Hoy son dos cosas posibles:
-   - PDF que el storage no pudo borrar (el script los lista por key).
-   - La copia que quedó del lado de **Active-IA**: todavía no exponen borrado
-     por alumno (pedido 3.6 de `activeia-cambios-pedidos.md`), así que hay que
-     borrarla a mano desde su panel. El script imprime los `external_entrega_id`
-     con los que se la encuentra.
-
-5. Comunicar al estudiante por escrito:
-   - Fecha de ejecución
-   - Confirmación de anonimización
-   - Aclaración de que los eventos agregados en análisis publicados
-     no se retiran porque ya no son atribuibles a su persona.
+5. Comunicar al alumno por escrito la fecha, la confirmación y que los datos
+   agregados ya publicados no se retiran porque no son atribuibles.
 
 ---
 
-## I07. Export académico falla  <a id="i07"></a>
+## I07. Falla el export académico <a id="i07"></a>
 
-**Síntomas**: `GET /cohort/export/{job_id}/status` devuelve `failed`.
+**Síntomas**: `GET /api/v1/analytics/cohort/export/{job_id}/status` devuelve
+`failed`, o 404 para un job que existía.
 
 **Diagnóstico**:
 
-1. Leer el campo `error` del status response.
-2. Ver logs del analytics-service:
-   ```bash
-   docker compose -f infrastructure/docker-compose.prod.yml logs analytics-service | grep export_failed
-   ```
+1. Leer el campo `error` del estado.
+2. Logs del analytics-service: `export_starting`, `export_succeeded`,
+   `export_failed`.
 
-**Causas comunes**:
+**Causas conocidas**:
 
-- **Salt < 16 chars**: el cliente debería haberlo rechazado antes; si
-  llegó al worker, hay un bug en el frontend. Fix: el endpoint ya
-  rechaza esto.
-- **Timeout de DB**: el pool del CTR_STORE_URL está saturado; subir
-  `pool_size` en `services/export.py` o reducir `period_days` del
-  export.
-- **Dataset muy grande**: >100 MB inline es incómodo; migrar al modo
-  S3 firmado (pendiente post-piloto).
+- **404 de un job conocido**: los jobs viven en memoria; un reinicio del
+  analytics-service los pierde. Volver a pedirlo.
+- **Dataset vacío**: faltan `CTR_STORE_URL` o `CLASSIFIER_DB_URL` en el
+  analytics-service y el worker usa un origen de datos vacío.
+- **Salt de menos de 16 caracteres**: el endpoint responde 422 antes de
+  encolar.
+- **Dataset grande**: la descarga devuelve el JSON completo en la respuesta;
+  reducir `period_days`.
+
+Recordatorio: la anonimización usa `EXPORT_WORKER_SALT`, no el `salt` del
+pedido (ver [`README.md`](README.md)).
 
 ---
 
-## I08. LDAP no autentica a un usuario  <a id="i08"></a>
+## I08. Un usuario no puede entrar o no ve su comisión <a id="i08"></a>
 
-**Síntomas**: estudiante reporta "no puedo entrar" con credenciales de UTN.
+El login es con Clerk; el api-gateway valida el token con el JWKS configurado
+y asigna a todo usuario los roles de `CLERK_BASE_ROLES` y el tenant
+`DEMO_TENANT_ID`. Lo que distingue a un docente de un alumno es la membresía
+(`usuarios_comision` para staff, `inscripciones` para alumnos), no el rol.
 
 **Diagnóstico**:
 
-1. **¿El user existe en el LDAP de UTN?**
-   ```bash
-   ldapsearch -x -H ldaps://ldap.utn.edu.ar \
-     -D "cn=admin,dc=utn,dc=edu,dc=ar" \
-     -b "ou=people,dc=utn,dc=edu,dc=ar" \
-     "uid=jperez"
-   ```
-
-2. **¿Keycloak sincronizó?**
-   ```bash
-   # Admin UI → Realm 'utn' → User Federation → sync users
-   ```
-
-3. **¿El usuario tiene un rol asignado?** Si no, Keycloak autentica
-   pero la plataforma rechaza (sin rol = sin acceso).
-
-**Fix**: agregar al usuario al grupo LDAP correspondiente (`docentes`,
-`estudiantes`, `administradores`); el mapper de grupo → rol se
-sincroniza en el próximo login.
+1. **401 en todo**: revisar `AUTH_PROVIDER`, `JWT_ISSUER` y `JWT_JWKS_URI`
+   del gateway y su `/health/ready` (el check crítico es el JWKS).
+2. **Entra pero no ve su comisión**: si es alumno, que esté inscripto (código
+   de invitación o bulk import de `inscripciones`); si es docente, que tenga
+   fila en `usuarios_comision` para esa comisión.
+3. **No puede entrar al panel de administración**: su email tiene que estar en
+   `CLERK_ADMIN_EMAILS` del gateway.
+4. **El docente ve 503 en auditoría o revisión**: falta `ACADEMIC_DB_URL` en
+   ctr-service o classifier-service.
 
 ---
 
-## I09. LLM budget agotado en un tenant  <a id="i09"></a>
+## I09. Presupuesto de LLM agotado <a id="i09"></a>
 
-**Síntomas**: `ai_gateway_tokens_used / ai_gateway_tokens_budget >= 1.0` en Grafana.
+**Síntomas**: el ai-gateway responde 429 por presupuesto; el tutor no
+contesta para todo un tenant.
 
-**Efecto**: los estudiantes del tenant reciben HTTP 429 al intentar
-nuevos episodios.
+El presupuesto es mensual por tenant y por feature, acumulado en Redis en
+`aigw:budget:{tenant_id}:{feature}:{AAAA-MM}`, con techo
+`DEFAULT_MONTHLY_BUDGET_USD`.
 
 **Acciones**:
 
-- **Temporal (emergency)**: aumentar el budget diario en el ai-gateway:
-  ```bash
-  curl -X PATCH http://ai-gateway:8011/api/v1/budgets/$TENANT_ID \
-    -d '{"daily_token_budget": 2000000}'
-  ```
-- **Estructural**: si pasa recurrentemente, migrar al tenant a su
-  propia API key de Anthropic (ya soportado por `TenantSecretResolver`),
-  con su propio plan de facturación directa con Anthropic.
+- **Temporal**: subir `DEFAULT_MONTHLY_BUDGET_USD` en el ai-gateway y
+  reiniciarlo. No hay endpoint para cambiarlo en caliente.
+- **Estructural**: si se repite, una clave propia del tenant (BYOK,
+  ADR-038/039) desde el panel de administración.
+
+Consultar el estado: `GET /api/v1/budget?feature=<feature>` del ai-gateway
+desde la red interna, o `redis-cli GET aigw:budget:...`.
 
 ---
 
-## I10. Backup diario falló  <a id="i10"></a>
+## I10. El backup diario falló <a id="i10"></a>
 
-**Alerta**: `PlatformBackupJobFailed` o `PlatformBackupMissing` desde Prometheus
-(en VPS piloto-2, viene del `alertmanager.yml` standalone). En K8s legacy
-correspondía al PrometheusRule del `ops/k8s/backup-cronjob.yaml`.
+Sin Prometheus no hay alerta automática: el control es revisar que el backup
+del día exista.
 
-**Diagnóstico (piloto-2 VPS con docker compose + systemd)**:
+**Si corre con systemd en el host**:
 
 ```bash
-# Estado del timer
-sudo systemctl status platform-backup.timer
 sudo systemctl list-timers platform-backup.timer
-
-# Logs de la última ejecución
 sudo journalctl -u platform-backup.service -n 200 --no-pager
-
-# Verificar que los archivos del día existan
 ls -lh /var/backups/platform/$(date +%Y-%m-%d)/
 ```
 
+**Si corre en un contenedor con cron**: logs de ese contenedor y el
+directorio de destino.
+
 **Causas típicas**:
-- Disco `/var/backups/platform/` lleno → expandir volumen o ajustar retención
-  (el `ExecStartPost` del service borra a 30 días — bajar si hace falta).
-- `PG_BACKUP_PASSWORD` en `/etc/platform/backup.env` no coincide con la
-  contraseña real del user `backup_user` en Postgres.
-- `ATTESTATIONS_DIR` (`/var/lib/platform/attestations`) no es accesible al
-  user `ops` que corre el systemd service.
-- pg_dump timeout → la DB creció y el backup toma más que el `TimeoutStartSec`
-  del service (30 min default). Subir el timeout o particionar el backup por
-  base.
 
-**Acción inmediata**: correr el backup manualmente para no quedar sin
-fallback mientras se diagnostica:
+- Disco lleno en el destino: ajustar la retención (el unit borra a 30 días).
+- `PG_BACKUP_PASSWORD` no coincide con la del usuario `backup_user`, o el
+  usuario no existe (no lo crea el init de Postgres).
+- `ATTESTATIONS_DIR` no existe o no es legible (el script avisa y sigue).
+- `pg_dump` tarda más que `TimeoutStartSec` (30 min).
+- `REMOTE_BACKUP_URL` sin `aws` o `rclone` instalados: el script imprime
+  `ERROR` pero termina con éxito, así que el backup queda solo local.
 
-```bash
-cd /opt/platform/ai-native-n4/AI-NativeV3-main
-sudo systemctl start platform-backup.service
-# o equivalente directo:
-sudo -u ops PG_BACKUP_PASSWORD="..." bash scripts/backup.sh
-```
+**Acción inmediata**: correr el backup a mano
+(`PG_BACKUP_PASSWORD=... bash scripts/backup.sh`) mientras se diagnostica.
 
 ---
 
-## I11. Corrección con Active-IA: apagado de emergencia  <a id="i11"></a>
+## I11. Corrección con IA: apagado de emergencia <a id="i11"></a>
 
-**Síntomas**:
-- `activeia_correcciones_infra_failure_total` sube con causa `GEMINI_OVERLOADED`
-- Docentes reportan correcciones que nunca terminan
-- Sospecha de que se está gastando cuota de más
+**Síntomas**: correcciones que no terminan, errores del proveedor, sospecha de
+gasto excesivo.
 
-**Severidad**: 🟠 Alta — cada corrección cuesta dinero de un tercero.
+**Interruptor**: depende del motor (`CORRECCION_MOTOR` del
+evaluation-service).
 
-**El kill switch**:
+- Motor `activeia`: `ACTIVEIA_ENABLED=false`.
+- Motor `nativa`: cambiar a `CORRECCION_MOTOR=activeia` con
+  `ACTIVEIA_ENABLED=false`.
 
-```
-ACTIVEIA_ENABLED=false
-```
+En los dos casos los endpoints de corrección responden 503 y no se dispara
+ninguna corrección nueva. Hace falta reiniciar el evaluation-service, y eso
+corta las correcciones en curso (ver I12).
 
-Es el mismo criterio que `EXECUTION_ENABLED`: **falla cerrado**, y el default
-ya es `false`. Con el flag apagado los endpoints devuelven **503** («La corrección asistida
-está desactivada en este entorno») y **no se dispara ninguna corrección nueva**.
+**Lo que el interruptor no hace**: no devuelve el costo ya consumido y no
+frena la validación del body (un 422 por payload inválido sale igual).
 
-**Lo que el kill switch NO hace**, y hay que saberlo antes de apretarlo:
-
-- **No corta las que ya están en vuelo.** Siguen su curso hasta terminar o
-  hasta que el presupuesto del poll (150s) las cierre solas. Eso es
-  deliberado: matarlas a mitad de camino las deja en `running` para siempre.
-- **No devuelve la cuota ya consumida.** Lo que se pagó, se pagó.
-- **No frena la validación del body.** Un 422 por payload inválido sale igual,
-  porque pydantic corre antes del cuerpo del endpoint. (Por eso el handler que
-  strippea el campo `input` vive a nivel de servicio y no del endpoint: si no,
-  el password del docente volvía en el 422 aunque el flag estuviera apagado.)
-
-**Para prenderlo de nuevo**: verificar primero que Active-IA responde
-(`GET /rubricas/?materia_id=N` con la cuenta del docente) antes de tocar el flag.
-
-**Bajar sólo el gasto sin apagar todo**: `ACTIVEIA_CUOTA_DIARIA_POR_DOCENTE`
-(default 100). La cuota **falla cerrada**: si no se puede leer el contador
-(Redis caído), se rechaza en vez de dejar pasar. Un pico de
-`activeia_cuota_rechazos_total{motivo="contador_caido"}` es Redis, no abuso.
+**Bajar el gasto sin apagar**: con Active-IA,
+`ACTIVEIA_CUOTA_DIARIA_POR_DOCENTE` (default 100). La ejecución de casos de la
+corrección tiene su propio cupo en el execution-service,
+`EXECUTION_QUOTA_CORRECCION_MAX_PER_WINDOW` (default 150 por docente y
+ventana). Las cuotas fallan cerradas: si Redis no responde, se rechaza.
 
 ---
 
-## I12. Correcciones colgadas en `running`  <a id="i12"></a>
+## I12. Correcciones colgadas en `running` <a id="i12"></a>
 
-**Síntomas**: `activeia_correcciones_in_flight` sube y no baja; el docente ve
-la corrección girando indefinidamente.
+**Qué pasó, casi seguro**: el evaluation-service se reinició con correcciones
+en curso. El trabajo corre en `BackgroundTasks` del proceso; no hay cola
+durable, y la fila queda en `running`.
 
-**Severidad**: 🟡 Media.
-
-**Qué pasó, casi seguro**: el pod se reinició con correcciones en vuelo. El
-trabajo corre en `BackgroundTasks` del proceso — no hay cola durable, así que
-un deploy en caliente **mata lo que esté corriendo** y la fila queda en
-`running` sin nadie que la cierre.
-
-**Por eso `evaluation-service` se suma a la lista de "no redeployar en caliente
-con usuarios activos"**, junto a `ctr-service` y `tutor-service`. La diferencia
-es que acá el daño no es perder un evento: es dejar filas colgadas y una cuota
-consumida sin resultado.
-
-**Diagnóstico**:
+**Diagnóstico** (`academic_main`):
 
 ```sql
-SELECT id, estado, started_at, error_code
+SELECT id, estado, motor, started_at, error_code
 FROM correcciones_ia
-WHERE estado = 'running'
+WHERE estado IN ('running', 'pending')
   AND COALESCE(started_at, created_at) < now() - interval '10 minutes';
 ```
 
-`COALESCE` y no `started_at` a secas: una fila que quedó en `pending` nunca lo
-tiene seteado, y sin el `COALESCE` no aparece en esta consulta ni la reconcilia
-nadie.
+`COALESCE` porque una fila en `pending` no tiene `started_at`.
 
-**Acción**: el reconciliador las cierra solo. Si hay que forzarlo:
+**Acción**: el reconciliador las cierra solo, pero **solo corre con
+`ACTIVEIA_ENABLED=true`**. Con el motor `nativa` y Active-IA apagado, cerrarlas
+a mano:
 
 ```sql
 UPDATE correcciones_ia
 SET estado = 'error', error_code = 'TIMEOUT', finished_at = now()
-WHERE estado = 'running' AND COALESCE(started_at, created_at) < now() - interval '1 hour';
+WHERE estado IN ('running', 'pending')
+  AND COALESCE(started_at, created_at) < now() - interval '1 hour';
 ```
 
-`TIMEOUT` y no un código inventado: **`es_infraestructura` no es una columna**,
-se deriva del `error_code` con `mapear_error_activeia`. Un código que esa
-función no conoce cae en "rechazo" y la UI lo pinta de rojo con «el servicio lo
-rechazó» — que es exactamente lo contrario de lo que pasó.
-
-**Nunca** cerrarlas poniéndoles una nota. La fila tiene un CHECK que lo impide
-(`nota_100 IS NOT NULL` sólo si `estado = 'done'`), y ese CHECK está para que
-un error de operación no termine en el legajo de un alumno.
+Usar `TIMEOUT`: la UI decide si fue un problema de infraestructura a partir
+del `error_code` (`mapear_error_activeia`), y un código desconocido se
+muestra como rechazo. Nunca cerrarlas poniéndoles una nota: un CHECK de la
+tabla lo impide fuera de `estado = 'done'`.
 
 ---
 
-## I13. Rotación de `ACTIVEIA_MASTER_KEY`  <a id="i13"></a>
+## I13. Rotación de `ACTIVEIA_MASTER_KEY` <a id="i13"></a>
 
-**Severidad**: 🟢 Normal (planificada) / 🔴 Crítica (si se filtró).
+**Qué cifra**: las credenciales de Active-IA de cada docente, en
+`activeia_credenciales` (AES-256-GCM, 32 bytes en base64). Es distinta de
+`BYOK_MASTER_KEY` a propósito: si se filtra una, la otra superficie sigue
+cifrada.
 
-**Qué cifra**: las contraseñas de las cuentas de Active-IA **de cada docente**,
-en `activeia_credenciales`. AES-256-GCM, 32 bytes en base64
-(`openssl rand -base64 32`).
+**Si está vacía**: no se pueden guardar ni leer credenciales; el endpoint lo
+dice explícitamente.
 
-**Es DISTINTA de `BYOK_MASTER_KEY`, a propósito.** No es duplicación: BYOK cifra
-API keys de proveedores de LLM y vive en el `ai-gateway`. Ésta cifra
-credenciales de terceros y vive en `evaluation-service`. Compartirlas
-ampliaría el blast radius de una a dos superficies — si se filtra la de BYOK,
-las cuentas de los docentes seguirían cifradas, y al revés. Ver design D5.
+**Si se perdió**: las credenciales guardadas quedan inservibles y cada docente
+vuelve a conectar su cuenta.
 
-**Si la clave está vacía**: no se pueden guardar ni leer credenciales, y el
-endpoint **lo dice explícitamente** en vez de fallar con un error de cifrado.
-
-**Si se perdió**: todas las credenciales guardadas quedan inservibles. No hay
-recuperación — cada docente tiene que volver a conectar su cuenta desde la UI.
-Es menos grave que perder la de BYOK (que obliga a rotar el catálogo entero),
-pero es trabajo de cada docente, no del equipo.
-
-**Procedimiento de rotación planificada**:
+**Rotación planificada**:
 
 1. Generar la nueva: `openssl rand -base64 32`.
-2. **Antes de tocar nada**: avisar a los docentes que van a tener que reconectar.
-3. Apagar el kill switch (`ACTIVEIA_ENABLED=false`) para que no haya
-   correcciones en vuelo usando credenciales a mitad de rotación.
-4. `TRUNCATE activeia_credenciales` — no se pueden re-cifrar sin la clave vieja
-   si la razón de la rotación es que se perdió. Con la clave vieja a mano, se
-   puede descifrar y volver a cifrar en un script; sin ella, no.
-5. Poner la nueva en el env del `evaluation-service` y reiniciar.
-6. Prender el flag y avisar que reconecten.
+2. Avisar a los docentes que van a tener que reconectar.
+3. Apagar la corrección con Active-IA (I11).
+4. `TRUNCATE activeia_credenciales` (con la clave vieja a mano se podría
+   descifrar y volver a cifrar con un script; sin ella, no).
+5. Cargar la nueva en el evaluation-service y reiniciar.
+6. Prender y avisar.
 
-**Nunca** en disco, en logs ni en una nota de Obsidian. En prod va en el gestor
-de secretos, igual que `BYOK_MASTER_KEY`.
+Nunca en disco ni en logs.
 
 ---
 
-## Contactos de escalamiento
+## I14. La ejecución de código no anda <a id="i14"></a>
 
-| Severidad | Primer contacto | Segundo contacto | Tiempo máx respuesta |
-|---|---|---|---|
-| 🔴 Crítica | Alberto (WhatsApp) | Equipo técnico UTN | 30 min |
-| 🟠 Alta | Email + Slack | — | 2 h |
-| 🟡 Media | Jira ticket + Slack | — | 24 h |
-| 🟢 Normal | Jira ticket | — | 72 h |
+**Síntomas**: el «Probar» de Java o la corrección con IA devuelven 503 o
+errores de sandbox.
 
-Todos los incidentes se documentan en `docs/pilot/incidents/INNN-YYYY-MM-DD.md`.
-Al cierre del piloto, los docs se agregan al apéndice de la tesis como
-evidencia del rigor operacional del estudio.
+**Diagnóstico**:
+
+1. `EXECUTION_ENABLED` del execution-service: default `false`. Con
+   `EXECUTION_ENABLED_COMISIONES` cargada, solo esas comisiones ejecutan
+   (el staff no está limitado por esa lista).
+2. ¿El runner arrancó? Si no, su log dice por qué
+   (`ArranqueInseguroError`: falta el token, es corto, o una imagen va por tag
+   o con el digest cortado).
+3. `GET /health/live` del runner lista los lenguajes disponibles. Sin
+   `pseint`, la corrección de PSeInt sale sin ejecutar (no es un error).
+4. Cuotas: 429 es cupo agotado (30 por alumno y ventana; la corrección con
+   IA tiene su propio cupo por docente); 503 con Redis caído, porque las
+   cuotas fallan cerradas.
+5. Ejercicios con casos ocultos sin `tests_ejecutados` en el CTR:
+   `INTERNAL_SERVICE_TOKEN` distinto entre execution-service y tutor-service.
+
+Un fallo de infraestructura del sandbox no emite evento al CTR, a propósito
+(ADR-060).
+
+En el host del runner: `bash scripts/verificar-despliegue-ejecucion.sh`.
+
+---
+
+## Escalamiento
+
+| Severidad | Primer contacto | Tiempo máximo de respuesta |
+|---|---|---|
+| Crítica | Investigador responsable y equipo técnico, canal inmediato | 30 min |
+| Alta | Canal del equipo técnico | 2 h |
+| Media | Ticket del equipo | 24 h |
+| Normal | Ticket del equipo | 72 h |
+
+Los contactos concretos se mantienen fuera del repositorio.

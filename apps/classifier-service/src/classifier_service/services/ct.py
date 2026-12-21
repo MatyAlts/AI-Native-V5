@@ -53,7 +53,7 @@ class WorkWindow:
         Valor <0.5: más acción con poca reflexión.
         ~1 es el rango saludable.
 
-        NOTA (CS08 informeSocra1.md / plan1Socra.md, 2026-05-16):
+        NOTA (CS08 informe socratico 1 / plan socratico, 2026-05-16):
         el rango saludable en torno a 1:1 (que `compute_ct_summary` aplica
         como `balance = 1.0 - abs(ratio - 0.5) * 2`) es OPERACIONALIZACION
         DEL IMPLEMENTADOR, no derivacion de literatura cognitiva establecida.
@@ -61,7 +61,7 @@ class WorkWindow:
         decision de diseno arbitraria. Calibrar empiricamente sobre las 106
         classifications historicas post-A1 antes de presentar como umbral
         universal. Bumpear `LABELER_VERSION` si la calibracion modifica
-        el ratio objetivo. Plan documentado en plan1Socra.md CS20.
+        el ratio objetivo. Plan documentado en plan socratico CS20.
         """
         total = self.prompt_count + self.execution_count
         if total == 0:

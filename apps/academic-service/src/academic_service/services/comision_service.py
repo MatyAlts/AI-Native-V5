@@ -69,7 +69,7 @@ async def assert_comision_member(session: AsyncSession, user: User, comision_id:
     El aislamiento entre docentes NO lo da la RLS (en prod todos comparten
     un tenant fijo); lo da la asignacion `usuarios_comision`. Los roles
     oversight (superadmin/docente_admin) ven todo el tenant.
-    Ver docs/filtrado-teacher-plan.md.
+    Ver el plan de filtrado del panel docente (2026-06-01, retirado).
 
     SOLO para endpoints de gestion docente (escritura). Para lecturas que
     tambien consumen alumnos (unidades, TPs publicadas) usar

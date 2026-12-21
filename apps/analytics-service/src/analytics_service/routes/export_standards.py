@@ -1,6 +1,6 @@
 """Endpoints de export a estandares Caliper Analytics 1.2 + xAPI 1.0.3 (P3-1).
 
-Cierran P3-1 del PlanMejora.md — el paper §5.1 declara como "agenda de
+Cierran P3-1 del plan de mejora — el paper §5.1 declara como "agenda de
 extension del sistema instrumental" la compatibilidad con estos estandares.
 Esta MVP la materializa con dos endpoints pull-based on-demand:
 
@@ -15,7 +15,7 @@ Auth: mismos roles que las consultas analiticas read-only del piloto. La
 identidad (X-User-Id, X-Tenant-Id, X-User-Roles) viene por headers, mismo
 patron que el resto de analytics-service.
 
-ADR de respaldo: paper §5.1 (agenda explicita), PlanMejora.md P3-1.
+ADR de respaldo: paper §5.1 (agenda explicita), plan de mejora P3-1.
 """
 
 from __future__ import annotations

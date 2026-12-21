@@ -1,6 +1,6 @@
 """Modelos para los 3 instrumentos del diseño cuasi-experimental.
 
-Cierran P2-1, P2-2, P2-3 del PlanMejora.md como ESQUELETO TECNICO. El
+Cierran P2-1, P2-2, P2-3 del plan de mejora como ESQUELETO TECNICO. El
 contenido academico (items, escalas, problemas) queda como placeholder
 hasta revision coautoral con Ana Garis + comite etico UTN.
 

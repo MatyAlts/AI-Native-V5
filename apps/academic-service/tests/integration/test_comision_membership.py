@@ -1,6 +1,6 @@
 """Tests del aislamiento por membresía de comisión (Capa 1).
 
-Síntoma (docs/filtrado-teacher-plan.md): un docente ve datos de OTRA
+Síntoma (el plan de filtrado del panel docente (2026-06-01, retirado)): un docente ve datos de OTRA
 comisión/docente. En prod todos los docentes comparten un tenant fijo,
 así que la RLS no los separa — el aislamiento lo da `usuarios_comision`.
 

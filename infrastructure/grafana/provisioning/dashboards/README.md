@@ -1,143 +1,99 @@
-# Grafana Dashboards — provisioning canónico del piloto
+# Dashboards de Grafana (provisioning)
 
-Path canónico (post `grafana-dashboards-provisioned` epic): este directorio.
-Path legacy (archivado): `ops/grafana/_archive/`.
+## Estado
+
+Se usan **solo en el stack de desarrollo**. `infrastructure/docker-compose.dev.yml`
+monta esta carpeta y `../datasources/` en el contenedor de Grafana
+(`make dev-bootstrap`). El despliegue de producción en EasyPanel no tiene
+Grafana, Prometheus ni collector OTel: los servicios emiten métricas por OTLP y
+allá no llegan a ningún lado (ver
+[`docs/EASYPANEL-DEPLOY.md`](../../../../docs/EASYPANEL-DEPLOY.md)).
 
 ## Estructura
 
-```
+```text
 infrastructure/grafana/provisioning/
-├── datasources/
-│   └── datasources.yaml             # Prometheus, Loki, Jaeger
+├── datasources/datasources.yaml      Prometheus, Loki, Jaeger
 └── dashboards/
-    ├── dashboards.yaml              # provider con foldersFromFilesStructure: true
-    ├── README.md                    # este archivo
-    ├── plataforma/                  # → folder Grafana "Plataforma"
-    │   └── vision-general.json
-    ├── ctr/                         # → folder Grafana "CTR"
-    │   └── integridad.json
-    ├── ai-gateway/                  # → folder Grafana "AI Gateway"
-    │   └── costos-y-latencia.json
-    ├── tutor/                       # → folder Grafana "Tutor"
-    │   └── engagement.json
-    └── classifier/                  # → folder Grafana "Classifier"
-        └── kappa-y-coherencias.json
+    ├── dashboards.yaml               provider con foldersFromFilesStructure: true
+    ├── plataforma/vision-general.json
+    ├── ctr/integridad.json
+    ├── ai-gateway/costos-y-latencia.json
+    ├── tutor/engagement.json
+    └── classifier/kappa-y-coherencias.json
 ```
 
-## Workflow de edición (anti-drift)
+Cada subcarpeta es una carpeta en Grafana.
 
-`allowUiUpdates: true` está activo en `dashboards.yaml` — podés iterar visualmente
-en la UI sin commitear, **pero los cambios solo persisten al filesystem si los
-exportás manualmente**:
+## Cómo llegan los datos (en desarrollo)
 
-1. Abrí Grafana en `http://localhost:3000` (admin/admin).
-2. Editá el dashboard.
-3. `Share → Export → Save to file` (o `Save dashboard JSON`).
-4. Reemplazá el JSON commiteado en este directorio con el exportado.
-5. PR con `git diff`.
+Servicio → OTLP (`:4317`) → `otel-collector` → exportador Prometheus interno
+(`otel-collector:8889`, no publicado en el host) → Prometheus (`:9090`) →
+Grafana (`:3000`). La configuración está en `infrastructure/observability/`.
 
-⚠ **Si NO exportás**, los cambios viven solo en el `grafana_data:` volume del
-container y se pierden cuando alguien hace `docker compose down -v`.
+## Editar un dashboard
 
-## Política de cardinalidad de labels
+`dashboards.yaml` permite editar desde la interfaz, pero los cambios quedan
+solo en el volumen de Grafana. Para conservarlos:
 
-Las **labels permitidas** en métricas Prometheus emitidas por servicios del
-piloto son una **lista cerrada**:
+1. Abrir `http://localhost:3000` (usuario y contraseña de desarrollo del
+   compose).
+2. Editar y exportar el JSON (Share → Export → Save to file).
+3. Reemplazar el archivo de esta carpeta y abrir un PR.
 
-| Label | Cardinalidad esperada | Notas |
-|-------|----------------------|-------|
-| `tenant_id` | ~5 (piloto-1 single-tenant UTN + dev) | UUID del tenant |
-| `service_name` | 12 | Nombre del servicio Python |
-| `event_type` | ~15 | Enum CTR (episodio_abierto, prompt_enviado, etc.) |
-| `partition` | 8 | Sharding del CTR (0-7) |
-| `provider` | ~3 | Proveedor LLM (mock, openai, anthropic) |
-| `kind` | 2 | input / output (tokens) |
-| `n_level` | 4 | N1-N4 (clasificación cognitiva) |
-| `cohort` | ~30 | comision_id (alias) |
-| `prompt_kind` | 5 | enum semántico del tutor |
-| `template_id` | ≤ 50 | TareaPracticaTemplate UUIDs (capped) |
-| `http_status_code` | ~10 | 2xx/4xx/5xx (auto-instrumentation) |
-| `http_method` | 5 | GET/POST/PATCH/DELETE/PUT |
-| `http_route` | ~50 por servicio | Path templates (auto-instrumentation) |
+`docker compose -f infrastructure/docker-compose.dev.yml down -v` borra el
+volumen y descarta lo que no se exportó.
 
-**Labels PROHIBIDAS** (rechazo en code review):
+## Métricas propias
 
-- `student_pseudonym` — explotaría con N=18 estudiantes × cohorte × template; además expone correlation cross-metric (privacidad).
-- `episode_id` — UUID per-instancia, cardinality unbounded.
-- `user_id` — idem.
-- `prompt_id`, `attestation_id`, `classification_id` — idem.
-- Cualquier UUID que no sea `tenant_id` o `template_id` (acotado a 50).
+Declaradas en `apps/<servicio>/src/<paquete>/metrics.py` (y en
+`services/metrics.py` / `services/correccion_metrics.py` para execution y
+evaluation). Con un uso (`add`/`record`) en el código, salvo donde se indica:
 
-Las quartiles/alertas individuales por estudiante viven en el plano API
-(`analytics-service` endpoints `/student/{id}/alerts`, `/cohort/{id}/cii-quartiles`)
-NO en métricas Prometheus.
+| Servicio | Métricas |
+|---|---|
+| ctr-service | `ctr_events_total`, `ctr_episodes_integrity_compromised_total`, `ctr_attestations_emitted_total`, `ctr_attestations_pending_count`, `ctr_self_hash_compute_seconds`, `ctr_worker_xpending_count`; `ctr_episode_duration_seconds` está declarada sin uso. |
+| ai-gateway | `ai_gateway_requests_total`, `ai_gateway_tokens_total`, `ai_gateway_budget_remaining_usd`, `ai_gateway_request_duration_seconds`, `ai_gateway_fallback_total`, `ai_gateway_cache_hits_total`, `byok_key_usage_total`, `byok_key_resolution_total`, `byok_key_resolution_duration_seconds` |
+| tutor-service | `tutor_response_duration_seconds`, `tutor_active_sessions_count` |
+| classifier-service | `classifier_classifications_total`, `classifier_ccd_orphan_ratio`, `classifier_cii_evolution_slope` |
+| analytics-service | `classifier_kappa_rolling`, `classifier_kappa_rolling_last_update_unix_seconds` (se actualizan solo si el pedido de κ trae `cohort_id`) |
+| execution-service | `execution_requests_total`, `execution_duration_seconds`, `execution_in_flight`, `execution_quota_rejections_total`, `execution_ctr_emissions_failed_total` |
+| evaluation-service | `activeia_correcciones_disparadas_total`, `activeia_correcciones_completadas_total`, `activeia_correcciones_infra_failure_total`, `activeia_correcciones_in_flight`, `activeia_correccion_duration_seconds`, `activeia_cuota_rechazos_total` |
 
-## Naming convention de métricas custom
+Además, la instrumentación automática de FastAPI emite las métricas HTTP de
+servidor.
 
-- **Prefijo por servicio**: `ctr_*`, `ai_gateway_*`, `tutor_*`, `classifier_*`, `analytics_*`. Evita colisión con métricas auto-instrumentadas de OTel libraries.
-- **Sufijos OTel-friendly**:
-  - Counters: `*_total` (ej. `ctr_events_total`).
-  - Histograms: `*_seconds` (timings) o `*_bytes`/`*_count` (sizes).
-  - Gauges: nombre directo sin sufijo (ej. `ctr_worker_xpending_count`, `tutor_active_sessions_count`).
+Un panel cuya métrica no tiene datos queda vacío; no rompe el dashboard.
 
-## Métricas custom emitidas (catálogo)
+## Etiquetas
 
-| Métrica | Tipo | Servicio | Labels permitidas | Estado |
-|---------|------|----------|-------------------|--------|
-| `ctr_events_total` | Counter | ctr-service | `tenant_id`, `event_type`, `partition` | ✓ emitido |
-| `ctr_episodes_integrity_compromised_total` | Counter | ctr-service | `tenant_id` | ✓ emitido |
-| `ctr_self_hash_compute_seconds` | Histogram | ctr-service | (none) | declarado, sin call site |
-| `ctr_episode_duration_seconds` | Histogram | ctr-service | `tenant_id`, `comision_id` | declarado, sin call site |
-| `ctr_worker_xpending_count` | UpDownCounter | ctr-service | `partition` | declarado, sin call site |
-| `ctr_attestations_emitted_total` | Counter | ctr-service | (none) | declarado, sin call site |
-| `ctr_attestations_pending_count` | UpDownCounter | ctr-service | (none) | declarado, sin call site |
-| `tutor_response_duration_seconds` | Histogram | tutor-service | (none) | pendiente |
-| `tutor_active_sessions_count` | Gauge | tutor-service | (none) | pendiente |
-| `ai_gateway_tokens_total` | Counter | ai-gateway | `provider`, `kind`, `tenant_id` | pendiente |
-| `ai_gateway_budget_remaining_usd` | Gauge | ai-gateway | `tenant_id` | pendiente |
-| `ai_gateway_request_duration_seconds` | Histogram | ai-gateway | `provider` | pendiente |
-| `ai_gateway_fallback_total` | Counter | ai-gateway | `reason` | pendiente |
-| `ai_gateway_cache_hits_total` + `_requests_total` | Counter | ai-gateway | (none) | pendiente |
-| `classifier_classifications_total` | Counter | classifier-service | `n_level`, `template_id`, `classifier_config_hash` | pendiente |
-| `classifier_ccd_orphan_ratio` | Gauge | classifier-service | `cohort` | pendiente |
-| `classifier_cii_evolution_slope` | Histogram | classifier-service | (none) | pendiente |
-| `classifier_kappa_rolling` | Gauge | analytics-service | `window`, `cohort` | pendiente |
-| `classifier_kappa_rolling_last_update_unix_seconds` | Gauge | analytics-service | `cohort` | pendiente |
+Lista cerrada para no explotar la cardinalidad ni exponer personas:
 
-Las métricas `pendiente` están declaradas en `apps/<svc>/metrics.py` o se
-agregarán cuando cada servicio se instrumente. Los paneles que las grafican
-quedan vacíos hasta entonces; eso NO rompe el dashboard ni la página.
+- Permitidas: `tenant_id`, `service_name`, `event_type`, `partition`,
+  `provider`, `kind`, `n_level`, `cohort`, `prompt_kind`, `template_id`
+  (acotada), y las HTTP de la instrumentación automática.
+- Prohibidas: `student_pseudonym`, `episode_id`, `user_id`, y cualquier otro
+  UUID por instancia. Lo que es por alumno vive en los endpoints de
+  analytics, no en métricas.
 
-## Métricas auto-instrumentadas
+Prefijo por servicio (`ctr_`, `ai_gateway_`, `tutor_`, `classifier_`,
+`execution_`, `activeia_`), `_total` para contadores y `_seconds` para
+duraciones.
 
-`FastAPIInstrumentor` (configurado en `packages/observability::setup_observability()`)
-emite automáticamente:
-
-- `http_server_requests_total{service_name, http_method, http_status_code, http_route}` — counter de requests HTTP.
-- `http_server_duration_seconds_bucket{...}` — histogram de latencia HTTP.
-
-Estas alimentan el panel "Error rate 5xx por servicio" del dashboard 1.
-
-## Comandos operativos
+## Comandos
 
 ```bash
-# Empezar limpio (descarta volume Grafana viejo, fuerza re-provisioning):
+# Arrancar limpio y forzar el provisioning
 docker compose -f infrastructure/docker-compose.dev.yml down -v
 make dev-bootstrap
 
-# Verificar que las métricas custom están saliendo:
-curl -s http://localhost:8889/metrics | grep ctr_events_total
+# ¿Llega una métrica a Prometheus?
+curl -s 'http://localhost:9090/api/v1/query?query=ctr_events_total' | jq '.data.result | length'
 
-# Ver cardinalidad total de Prometheus (target: < 5000 series):
-curl -s http://localhost:9090/api/v1/label/__name__/values | jq 'length'
-
-# Listar series de una métrica específica para detectar cardinalidad sospechosa:
+# Cantidad de series de una métrica
 curl -s 'http://localhost:9090/api/v1/series?match[]=ctr_events_total' | jq '.data | length'
 ```
 
-## Acceso
-
-`http://localhost:3000` con `admin/admin` (cambiar en deploy real).
-
-Los 5 dashboards aparecen en folders `Plataforma`, `CTR`, `AI Gateway`, `Tutor`,
-`Classifier` después del primer arranque post-provisioning.
+El exportador del collector usa por defecto el sufijo `_total` y puede
+renombrar métricas al convertirlas de OTLP: si una consulta no devuelve nada,
+buscar el nombre real en `http://localhost:9090/api/v1/label/__name__/values`.

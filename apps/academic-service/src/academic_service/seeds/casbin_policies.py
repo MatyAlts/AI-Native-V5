@@ -257,7 +257,7 @@ POLICIES: list[tuple[str, str, str, str]] = [
     ("role:execution_service", "*", "ejercicio:*", "read"),
     # ── Instrumentos del diseño cuasi-experimental (ADR-053) ─────────
     # P2-1 (pretest autoeficacia), P2-2 (cuestionario IA previa), P2-3
-    # (test de transferencia) del PlanMejora.md. Estudiante crea/lee su
+    # (test de transferencia) del plan de mejora. Estudiante crea/lee su
     # propia respuesta (RLS adicional impone que sólo vea la suya); docente
     # y docente_admin leen agregados anonimizados via analytics-service con
     # k-anonymity gate (MIN_STUDENTS_FOR_QUARTILES=5).

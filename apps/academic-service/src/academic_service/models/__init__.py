@@ -48,7 +48,7 @@ __all__ = [
     "Periodo",
     "PlanEstudios",
     "PlantillaCampus",
-    # Instrumentos research (P2-1, P2-2, P2-3 del PlanMejora.md)
+    # Instrumentos research (P2-1, P2-2, P2-3 del plan de mejora)
     "RespuestaCuestionarioIA",
     "RespuestaPretestAutoeficacia",
     "RespuestaTestTransferencia",

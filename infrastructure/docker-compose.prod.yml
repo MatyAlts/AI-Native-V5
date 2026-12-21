@@ -59,7 +59,7 @@
 # Levantar solo deps (postgres + redis + keycloak) para tests:
 #   docker compose -f infrastructure/docker-compose.prod.yml up -d postgres redis keycloak minio
 #
-# Ver docs/VPS-DEPLOY.md para guia completa de bootstrap + troubleshooting.
+# Ver docs/EASYPANEL-DEPLOY.md para guia completa de bootstrap + troubleshooting.
 
 name: platform-prod
 
