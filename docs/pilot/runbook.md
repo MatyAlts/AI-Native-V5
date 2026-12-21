@@ -108,9 +108,9 @@ ctr-service o de los workers con errores de `seq` o de `chain_hash`.
 - Daño acotado a pocos episodios: quedan marcados y se excluyen del análisis
   (RN-039/RN-040). Documentarlo.
 - Daño sistémico: detener el piloto en la cátedra afectada y restaurar
-  `ctr_store` desde el último backup verificado. `scripts/restore.sh` sirve
-  para `ctr_store` y `academic_main`; ver la sección de backups del runbook de
-  deploy para las otras bases.
+  `ctr_store` desde el último backup verificado
+  (`scripts/restore.sh <dir> ctr_store`; ver la sección de backups del runbook
+  de deploy).
 
 Análisis posterior obligatorio antes de retomar.
 
@@ -386,8 +386,8 @@ directorio de destino.
   usuario no existe (no lo crea el init de Postgres).
 - `ATTESTATIONS_DIR` no existe o no es legible (el script avisa y sigue).
 - `pg_dump` tarda más que `TimeoutStartSec` (30 min).
-- `REMOTE_BACKUP_URL` sin `aws` o `rclone` instalados: el script imprime
-  `ERROR` pero termina con éxito, así que el backup queda solo local.
+- `REMOTE_BACKUP_URL` sin `aws` o `rclone` instalados (o con un protocolo no
+  soportado): el script termina con exit 1 y el backup queda solo local.
 
 **Acción inmediata**: correr el backup a mano
 (`PG_BACKUP_PASSWORD=... bash scripts/backup.sh`) mientras se diagnostica.

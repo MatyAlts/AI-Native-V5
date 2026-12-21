@@ -393,12 +393,12 @@ Scripts:
   `mc mirror` de los buckets de MinIO (si hay credenciales y `mc` en el PATH),
   los `attestations-*.jsonl` si existe `ATTESTATIONS_DIR`, un manifiesto con
   SHA-256 y, si `REMOTE_BACKUP_URL` está seteada, subida con `aws s3 sync` o
-  `rclone copy`. Default de destino: `/var/backups/platform/<fecha>/`.
-- `scripts/restore.sh <dir> [base]`: borra y recrea la base y hace
-  `pg_restore`. **Está desactualizado**: su lista de bases es `academic_main`,
-  `ctr_store` e `identity_realms` (que ya no existe). `classifier_db` y
-  `content_db` no se pueden restaurar con el script tal como está; para esas,
-  `pg_restore` a mano (abajo).
+  `rclone copy`. Si la subida no se puede hacer (falta `aws` o `rclone`, o el
+  protocolo no es soportado), termina con exit 1 aunque la copia local quede.
+  Default de destino: `/var/backups/platform/<fecha>/`.
+- `scripts/restore.sh <dir> [base]`: borra y recrea cada base (las mismas 4,
+  o solo la indicada) y hace `pg_restore` del dump más reciente, verificando
+  antes el SHA-256 contra el manifiesto si lo encuentra.
 
 Variables de `backup.sh`: `PG_HOST`, `PG_PORT`, `PG_BACKUP_USER` (default
 `backup_user`), `PG_BACKUP_PASSWORD` (obligatoria), `REDIS_HOST`,
@@ -409,15 +409,16 @@ Variables de `backup.sh`: `PG_HOST`, `PG_PORT`, `PG_BACKUP_USER` (default
 El usuario `backup_user` no lo crea `infrastructure/postgres/init-dbs.sql`:
 hay que crearlo con permiso de lectura sobre las 4 bases (comando en
 [`infrastructure/systemd/README.md`](../infrastructure/systemd/README.md)).
-Revisar también `MINIO_BUCKETS`: el default del script es
-`materiales,ctr-archive`, mientras que los servicios usan por default los
-buckets `materials` (content) y `correcciones` (evaluation).
+El default de `MINIO_BUCKETS` es `materials,correcciones`, los buckets de
+`S3_BUCKET_MATERIALS` (content) y `S3_BUCKET_CORRECCIONES` (evaluation); si se
+cambian esas variables, cambiar también esta.
 
 Cómo programarlo:
 
 - **Host con systemd**: `infrastructure/systemd/platform-backup.service` y
-  `.timer` (diario a las 03:00, retención de 30 días). Las rutas del unit
-  apuntan a un directorio de checkout que hay que ajustar al host real.
+  `.timer` (diario a las 03:00, retención de 30 días). El unit supone el
+  checkout del repo en `/opt/platform/ai-native-n4`; si está en otra ruta,
+  ajustar `WorkingDirectory` y `ExecStart`.
   Instalación en el README de esa carpeta.
 - **Sin acceso a systemd del host**: correr el script en un contenedor con
   cron, con acceso de red a Postgres, Redis y MinIO. En
@@ -427,7 +428,7 @@ Cómo programarlo:
 El repo no tiene evidencia de cuál de las dos está activa en producción:
 verificarlo en el host antes de contar con el backup.
 
-Restore manual de una base (sirve para las 4):
+Restore manual de una base, para probar sin pisar la original:
 
 ```bash
 # Probar primero sobre una base temporal

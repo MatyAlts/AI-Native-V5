@@ -4,7 +4,12 @@
 # Uso:
 #   ./restore.sh <backup_dir> [database_name]
 #
-# Si se pasa database_name, solo restaura esa. Si no, restaura las 3.
+# Si se pasa database_name, solo restaura esa. Si no, restaura las 4 bases
+# logicas que respalda backup.sh (ADR-003).
+#
+# Los dumps se llaman *.sql.gz pero son formato custom de pg_dump
+# (backup.sh usa --format=custom --compress=9), no gzip: pg_restore los lee
+# directo. Pasarlos por zcat los rompe ("not in gzip format").
 #
 # ATENCIÓN: este script BORRA las bases existentes antes de restaurar.
 # Destinado para staging / disaster recovery, NO para producción en vivo.
@@ -28,10 +33,12 @@ if [ ! -d "$BACKUP_DIR" ]; then
   exit 2
 fi
 
+# Misma lista que scripts/backup.sh. identity_realms ya no existe (ADR-041).
 BASES=(
   "academic_main"
   "ctr_store"
-  "identity_realms"
+  "classifier_db"
+  "content_db"
 )
 
 # Si el caller especificó una sola DB, filtrar

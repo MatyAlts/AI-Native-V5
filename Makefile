@@ -184,7 +184,7 @@ seed-casbin: ## Carga la matriz Casbin en la DB
 seed-smoke: ## Seed idempotente con UUIDs canónicos para `make test-smoke-local`
 	$(UV) run python scripts/seed-smoke.py
 
-backup: ## Backup manual de las 3 bases
+backup: ## Backup manual de las 4 bases, Redis, MinIO y attestations
 	@test -n "$$PG_BACKUP_PASSWORD" || (echo "Setear PG_BACKUP_PASSWORD" && exit 1)
 	./scripts/backup.sh
 

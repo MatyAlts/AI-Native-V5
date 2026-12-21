@@ -11,12 +11,17 @@
 #   PG_HOST, PG_PORT, PG_BACKUP_USER, PG_BACKUP_PASSWORD
 #   REDIS_HOST (default redis), REDIS_PORT (default 6379), REDIS_PASSWORD (opcional)
 #   MINIO_HOST (default minio:9000), MINIO_ACCESS_KEY, MINIO_SECRET_KEY,
-#     MINIO_BUCKETS (CSV; default "materiales,ctr-archive")
+#     MINIO_BUCKETS (CSV; default "materials,correcciones": los buckets que usan
+#     content-service (S3_BUCKET_MATERIALS) y evaluation-service
+#     (S3_BUCKET_CORRECCIONES))
 #   ATTESTATIONS_DIR (default /var/lib/platform/attestations)
 #   REMOTE_BACKUP_URL (opcional; ej "s3://bucket/path" o "b2://bucket/path") —
 #     si esta definida, sube el target_dir entero a remoto con `aws s3 sync` o
 #     `rclone copy`. Sin esta var, el backup queda solo en el VPS y se pierde
-#     si el VPS muere (CRITICO para el piloto).
+#     si el VPS muere (CRITICO para el piloto). Si esta definida y la subida
+#     no se puede hacer (falta aws/rclone o protocolo no soportado), el script
+#     termina con exit 1: la copia local queda, pero el backup no cuenta como
+#     completo.
 #
 # Para piloto-2 (VPS UTN sin K8s) corre via systemd timer diario
 # (infrastructure/systemd/platform-backup.{service,timer}). Si el deploy es
@@ -35,7 +40,7 @@ REDIS_PASSWORD="${REDIS_PASSWORD:-}"
 MINIO_HOST="${MINIO_HOST:-minio:9000}"
 MINIO_ACCESS_KEY="${MINIO_ACCESS_KEY:-}"
 MINIO_SECRET_KEY="${MINIO_SECRET_KEY:-}"
-MINIO_BUCKETS="${MINIO_BUCKETS:-materiales,ctr-archive}"
+MINIO_BUCKETS="${MINIO_BUCKETS:-materials,correcciones}"
 ATTESTATIONS_DIR="${ATTESTATIONS_DIR:-/var/lib/platform/attestations}"
 REMOTE_BACKUP_URL="${REMOTE_BACKUP_URL:-}"
 
@@ -116,7 +121,7 @@ else
   echo "  ERROR: redis-cli BGSAVE fallo — Redis no accesible o sin permisos"
 fi
 
-# ── MinIO (materiales RAG + archive CTR) ──
+# ── MinIO (materiales RAG + PDF de correcciones) ──
 # `mc mirror` clona los buckets al target_dir. mc se autoconfigura con alias.
 if [ -n "$MINIO_ACCESS_KEY" ] && [ -n "$MINIO_SECRET_KEY" ] && command -v mc >/dev/null 2>&1; then
   echo
@@ -191,6 +196,7 @@ echo
 # ── Upload off-site (CRITICO para sobrevivir muerte del VPS) ──
 # Sin este paso, los backups viven en el mismo VPS que la prod — un crash o
 # delete accidental se lleva todo. Soporta S3 (aws-cli) y B2/otros via rclone.
+REMOTE_FAILED=0
 if [ -n "$REMOTE_BACKUP_URL" ]; then
   echo "Sincronizando a $REMOTE_BACKUP_URL …"
   case "$REMOTE_BACKUP_URL" in
@@ -199,7 +205,8 @@ if [ -n "$REMOTE_BACKUP_URL" ]; then
         aws s3 sync "$TARGET_DIR/" "$REMOTE_BACKUP_URL/$(basename "$TARGET_DIR")/" --quiet
         echo "  ✓ Subido via aws s3 sync"
       else
-        echo "  ERROR: aws-cli no instalado para destino s3://"
+        echo "  ERROR: aws-cli no instalado para destino s3://" >&2
+        REMOTE_FAILED=1
       fi
       ;;
     b2://*|gs://*|azure://*|rclone:*)
@@ -209,12 +216,14 @@ if [ -n "$REMOTE_BACKUP_URL" ]; then
         rclone copy "$TARGET_DIR/" "$rclone_dest/$(basename "$TARGET_DIR")/" --quiet
         echo "  ✓ Subido via rclone"
       else
-        echo "  ERROR: rclone no instalado para destino remoto"
+        echo "  ERROR: rclone no instalado para destino remoto" >&2
+        REMOTE_FAILED=1
       fi
       ;;
     *)
-      echo "  ERROR: protocolo no soportado en REMOTE_BACKUP_URL ($REMOTE_BACKUP_URL)"
-      echo "        Usar s3://, b2://, gs://, azure://, o rclone:remote-name"
+      echo "  ERROR: protocolo no soportado en REMOTE_BACKUP_URL ($REMOTE_BACKUP_URL)" >&2
+      echo "        Usar s3://, b2://, gs://, azure://, o rclone:remote-name" >&2
+      REMOTE_FAILED=1
       ;;
   esac
 else
@@ -223,4 +232,8 @@ else
 fi
 
 echo
+if [ "$REMOTE_FAILED" -ne 0 ]; then
+  echo "ERROR: backup local en $TARGET_DIR, pero NO se subio a $REMOTE_BACKUP_URL." >&2
+  exit 1
+fi
 echo "Backup completado."
