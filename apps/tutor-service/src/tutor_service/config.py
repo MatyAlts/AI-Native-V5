@@ -122,7 +122,7 @@ class Settings(BaseSettings):
     # Revision de Ana Garis pendiente.
     default_prompt_name: str = "tutor"
     default_prompt_version: str = "v1.13.0"
-    # Cambiado 2026-05-19: default a gpt-4o-mini para usar copilot-api proxy
+    # Cambiado 2026-05-19: default a gpt-4o-mini
     # (Mistral free tier saturado, ver SESSION-LOG). Restaurar a
     # mistral-small-latest si se vuelve a usar la BYOK key de Mistral.
     #

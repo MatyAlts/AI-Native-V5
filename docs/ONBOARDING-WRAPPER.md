@@ -23,7 +23,7 @@ Si es la **primera vez** corriendo el proyecto en esta máquina, seguí el boots
 Si **ya está bootstrappeado** (la persona que te entregó la máquina ya corrió el bootstrap), arrancar el stack es esto:
 
 ```bash
-cd /home/juanisarmiento/ProyectosFacultad/juani4/AI-NativeV3-main
+cd ~/ProyectosFacultad/juani4/AI-NativeV3-main
 
 # 1. Levantar infra Docker (Postgres, Redis, Keycloak, MinIO) — 30-60s
 docker compose -f infrastructure/docker-compose.dev.yml up -d
@@ -291,7 +291,7 @@ SELECT seq, event_type, n_level FROM events WHERE episode_id = '<UUID>' ORDER BY
 ### Reset rápido entre tests
 
 ```bash
-bash /home/juanisarmiento/ProyectosFacultad/juani4/AI-NativeV3-main/scripts/reset-to-seed.sh
+bash ~/ProyectosFacultad/juani4/AI-NativeV3-main/scripts/reset-to-seed.sh
 ```
 
 Borra TPs creadas, unidades, episodios, classifications, ejercicios generados con IA. **Preserva**: comisiones, docentes, alumnos, los 25 ejercicios canónicos, policies Casbin, BYOK keys. Útil antes de re-correr un escenario desde cero. Tarda ~3 segundos.

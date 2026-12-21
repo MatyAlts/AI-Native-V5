@@ -67,7 +67,7 @@ Autor: planner. Comparación: hallazgos del reviewer y decisiones del orquestado
 - `informes/propose-1-plan-reviewer.md` (completo); artefactos propios del intento 1.
 - Codebook v0 §3 a §5.
 - `packages/contracts/src/platform_contracts/ctr/events.py` (fragmentos citados).
-- `/home/juanisarmiento/Proyectos/AI-Native/codigo/CLAUDE.md` (en contexto).
+- `~/Proyectos/AI-Native/codigo/CLAUDE.md` (en contexto).
 
 ## Contaminación por informes ajenos
 

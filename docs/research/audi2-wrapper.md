@@ -1,7 +1,7 @@
 # Auditoría de Completitud — AI-Native N4
 
 **Fecha**: 2026-05-10
-**Repositorio**: `C:\ana Garis\AI-NativeV3-main (4)\AI-NativeV3-main\`
+**Repositorio**: `<copia local>\AI-NativeV3-main\`
 **Tipo de auditoría**: completitud de procesos funcionales (capabilities) bajo criterios estrictos
 **Insumos previos**: `audita1.md`, `plan-accion.md` (con 23/26 acciones cerradas el 2026-05-10)
 

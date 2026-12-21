@@ -234,40 +234,27 @@ Para escenarios de demo end-to-end con un alumno usando el tutor socratico v1.2.
 pedagogico completo (banco de preguntas N1-N4, misconceptions, anti-patrones, rubrica privada),
 el repo incluye un script todo-en-uno: **`scripts/start-video-ready.sh`**.
 
-**Prerequisito externo**: `copilot-api` corriendo en `:4141` (proxy local que expone GitHub
-Copilot como API compatible con OpenAI). Sin esto el tutor no responde:
-
-```bash
-# Primera vez (auth con tu cuenta de GitHub):
-npx -y copilot-api@latest auth
-
-# Cada vez que vas a usar la plataforma (en una terminal aparte):
-npx -y copilot-api@latest start --port 4141
-```
-
-Alternativa: si tenes una API key real de OpenAI/Anthropic/Mistral, podes setearla en el `.env`
-del root (`OPENAI_API_KEY`, etc.) y modificar `LLM_PROVIDER` en consecuencia. Ver
+**Prerequisito**: un proveedor LLM configurado en el `.env` del root con su API key oficial
+(`LLM_PROVIDER` y `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, etc.). Con el default
+`LLM_PROVIDER=mock` el tutor responde con mensajes de prueba. Ver
 [`apps/ai-gateway/src/ai_gateway/config.py`](apps/ai-gateway/src/ai_gateway/config.py) para los
 providers soportados.
 
-**Una vez que copilot-api esta arriba:**
+**Con el proveedor configurado:**
 
 ```bash
 bash scripts/start-video-ready.sh
 ```
 
-El script es idempotente y hace 8 cosas en orden (~30s la primera vez, ~10s en sucesivas):
+El script es idempotente y hace 6 cosas en orden (~30s la primera vez, ~10s en sucesivas):
 
 1. Verifica infra Docker (postgres, redis, keycloak, etc.); la levanta si esta apagada.
-2. Verifica que `copilot-api` responda en `:4141`.
-3. Apaga backends previos (idempotente).
-4. Levanta los 11 backends Python + 8 ctr-workers (`scripts/dev-start-all.sh`).
-5. Reinicia api-gateway con `DEV_TRUST_HEADERS=true`.
-6. Switchea ai-gateway + tutor-service a `copilot-api` con `gpt-4o-mini` como modelo default
-   (`scripts/dev-use-copilot-api.sh`).
-7. Verifica que el ejercicio canonico del demo exista en la DB; si no, aplica
+2. Apaga backends previos (idempotente).
+3. Levanta los 11 backends Python + 8 ctr-workers (`scripts/dev-start-all.sh`).
+4. Reinicia api-gateway con `DEV_TRUST_HEADERS=true`.
+5. Verifica que el ejercicio canonico del demo exista en la DB; si no, aplica
    `scripts/seed-video-ejercicio.sql`.
-8. Levanta los 3 frontends Vite (`make dev`).
+6. Levanta los 3 frontends Vite (`make dev`).
 
 El **prompt activo del tutor** durante esta demo es `v1.2.0` (configurado en
 `ai-native-prompts/manifest.yaml` y `apps/tutor-service/src/tutor_service/config.py`). Esta
@@ -297,7 +284,7 @@ limites `<` vs `<=`.
   `inicial_codigo` del ejercicio del banco. Workaround: borrar el placeholder y tipear desde
   cero.
 - **El chip "Mistral"** en el panel del tutor es hardcodeado en el frontend; durante la demo el
-  modelo real es `gpt-4o-mini` via copilot-api.
+  modelo real es el que este configurado en `.env`.
 - **El stream SSE ocasionalmente se corta** despues de 1-2 oraciones. Si pasa en el video,
   cortar en edicion o reenviar el mensaje.
 
@@ -399,15 +386,12 @@ platform/
 ### Levantar el stack para una demo o grabacion
 
 ```bash
-# Terminal 1 — proxy LLM gratuito (autenticar con tu cuenta GitHub la primera vez)
-npx -y copilot-api@latest start --port 4141
-
-# Terminal 2 — repo
+# Requiere LLM_PROVIDER y la API key oficial del proveedor en el .env del root
 bash scripts/start-video-ready.sh
 ```
 
 Deja el stack 100% operativo (11 backends + 8 ctr-workers + 3 frontends), con el tutor `v1.2.0`
-activo, `api-gateway` con `DEV_TRUST_HEADERS=true`, LLM real via `gpt-4o-mini` y el ejercicio
+activo, `api-gateway` con `DEV_TRUST_HEADERS=true`, el LLM configurado en `.env` y el ejercicio
 canonico "Categoria por edad" seedeado en la unidad "test". Ver
 ["Demo rapida"](#demo-rapida-grabacion-de-video-o-presentacion) para detalles del flujo.
 

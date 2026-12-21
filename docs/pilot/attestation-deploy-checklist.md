@@ -1,7 +1,7 @@
 # Checklist de deploy — `integrity-attestation-service` en VPS institucional UTN
 
 **Audiencia**: Director de informática UTN.
-**Doctorando**: Alberto Alejandro Cortez (cortezalberto@gmail.com).
+**Doctorando**: Alberto Alejandro Cortez.
 **Fecha del checklist**: 2026-04-27.
 **Referencias**: [ADR-021](../adr/021-external-integrity-attestation.md), [`reglas.md` RN-128](../../reglas.md), [`docs/pilot/auditabilidad-externa.md`](auditabilidad-externa.md).
 
@@ -369,6 +369,6 @@ Cuando todo esté arriba:
 
 ## Contacto
 
-- **Doctorando**: Alberto Cortez — cortezalberto@gmail.com
+- **Doctorando**: Alberto Cortez
 - **Repositorio**: `<URL>`
 - **ADR de referencia**: [ADR-021](../adr/021-external-integrity-attestation.md)

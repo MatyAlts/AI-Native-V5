@@ -4,12 +4,14 @@
 # Levanta el stack listo para grabar el video:
 #   1. Verifica infra Docker (postgres, redis, keycloak, etc.)
 #   2. Levanta los 11 backends + 8 ctr-workers
-#   3. Verifica que copilot-api este corriendo en :4141
-#   4. Reinicia api-gateway con DEV_TRUST_HEADERS=true
-#   5. Reinicia ai-gateway + tutor-service apuntando a copilot-api (gpt-4o-mini)
-#   6. Levanta los 3 frontends Vite
-#   7. Verifica que la unidad "test" + TP-EDAD-01 + ejercicio "edad" existan
+#   3. Reinicia api-gateway con DEV_TRUST_HEADERS=true
+#   4. Verifica que la unidad "test" + TP-EDAD-01 + ejercicio "edad" existan
 #      (si no, los crea desde seed-video-ejercicio.sql)
+#   5. Levanta los 3 frontends Vite
+#
+# El LLM es el que este configurado en el `.env` del root (`LLM_PROVIDER` y la
+# API key oficial del proveedor). Con el default `LLM_PROVIDER=mock` el tutor
+# responde con mensajes de prueba.
 #
 # Idempotente: corre N veces sin romper nada.
 
@@ -27,7 +29,7 @@ log_ok()   { echo -e "${GREEN}[OK]${NC} $1"; }
 log_warn() { echo -e "${YELLOW}[--]${NC} $1"; }
 log_err()  { echo -e "${RED}[FAIL]${NC} $1"; }
 
-echo "==> 1/7 Verificando infra Docker ..."
+echo "==> 1/5 Verificando infra Docker ..."
 if ! docker ps --format '{{.Names}}' | grep -q "platform-postgres"; then
   log_warn "Infra Docker no esta arriba. Levantando ..."
   docker compose -f infrastructure/docker-compose.dev.yml up -d
@@ -37,27 +39,13 @@ fi
 log_ok "Infra Docker arriba"
 
 echo ""
-echo "==> 2/7 Verificando que copilot-api este corriendo en :4141 ..."
-if ! curl -s -f -o /dev/null http://localhost:4141/models; then
-  log_err "copilot-api NO esta corriendo en :4141"
-  echo ""
-  echo "Para arrancarlo:"
-  echo "  Terminal aparte: npx -y copilot-api@latest start --port 4141"
-  echo "Si nunca lo autenticaste:"
-  echo "  npx -y copilot-api@latest auth"
-  echo ""
-  exit 1
-fi
-log_ok "copilot-api respondiendo en :4141"
-
-echo ""
-echo "==> 3/7 Apagando backends previos (si hay) ..."
+echo "==> 2/5 (a) Apagando backends previos (si hay) ..."
 bash scripts/dev-stop-all.sh 2>/dev/null || true
 sleep 2
 log_ok "Backends previos apagados"
 
 echo ""
-echo "==> 4/7 Levantando 11 backends + 8 ctr-workers ..."
+echo "==> 2/5 (b) Levantando 11 backends + 8 ctr-workers ..."
 bash scripts/dev-start-all.sh > /dev/null 2>&1
 echo "Esperando que los 11 backends queden healthy ..."
 until curl -sf http://localhost:8000/health > /dev/null \
@@ -72,7 +60,7 @@ done
 log_ok "11 backends healthy"
 
 echo ""
-echo "==> 5/7 Reiniciando api-gateway con DEV_TRUST_HEADERS=true ..."
+echo "==> 3/5 Reiniciando api-gateway con DEV_TRUST_HEADERS=true ..."
 API_GW_PID=$(grep "^[0-9]*:api-gateway:" .dev-logs/pids.txt | cut -d: -f1)
 kill "$API_GW_PID" 2>/dev/null || true
 sleep 2
@@ -82,12 +70,7 @@ until curl -sf http://localhost:8000/health > /dev/null; do sleep 1; done
 log_ok "api-gateway con DEV_TRUST_HEADERS=true"
 
 echo ""
-echo "==> 6/7 Reiniciando ai-gateway + tutor-service apuntando a copilot-api ..."
-bash scripts/dev-use-copilot-api.sh > /dev/null 2>&1
-log_ok "LLM via copilot-api (gpt-4o-mini)"
-
-echo ""
-echo "==> 7/7 Verificando que el ejercicio del video exista ..."
+echo "==> 4/5 Verificando que el ejercicio del video exista ..."
 EXERCISE_EXISTS=$(docker exec platform-postgres psql -U postgres -d academic_main -tAc \
   "SELECT count(*) FROM ejercicios WHERE id='bbbbbbbb-eeee-dddd-dddd-000000000099';" 2>/dev/null || echo "0")
 
@@ -102,7 +85,7 @@ else
 fi
 
 echo ""
-echo "==> Levantando los 3 frontends Vite ..."
+echo "==> 5/5 Levantando los 3 frontends Vite ..."
 nohup make dev > .dev-logs/frontends.log 2>&1 &
 echo "Esperando que :5173, :5174, :5175 respondan ..."
 until curl -sf http://localhost:5173 > /dev/null \
