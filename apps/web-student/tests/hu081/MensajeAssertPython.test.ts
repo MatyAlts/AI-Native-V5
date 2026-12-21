@@ -23,7 +23,7 @@
  *     prueba no parsea, evaluar lanza una excepción, o todos se cumplen).
  *     Lo que el código del alumno imprima al re-evaluar NO sale por stdout.
  *
- *   El harness de Probar en `CodeEditor.tsx` lo carga en Pyodide y lo usa en
+ *   El harness de Probar (`lib/pythonBootstrap.ts`) lo carga en Pyodide y lo usa en
  *   la rama `AssertionError` cuando el assert no trae mensaje propio: el error
  *   pasa a ser «La comprobacion no se cumplio: <explicación>». Si el assert
  *   trae mensaje, se muestra ese, como hoy.
@@ -132,10 +132,7 @@ describe("HU-081 · la prueba fallida de Python dice qué se esperaba y qué dio
   })
 
   it("C05 · el harness de Probar carga y usa el explicador", () => {
-    const fuente = readFileSync(
-      resolve(__dirname, "../../src/components/CodeEditor.tsx"),
-      "utf-8",
-    )
+    const fuente = readFileSync(resolve(__dirname, "../../src/lib/pythonBootstrap.ts"), "utf-8")
     expect(fuente).toContain("EXPLICAR_ASSERT_PYTHON")
     expect(fuente).toContain("__tutor_explicar_assert")
   })
