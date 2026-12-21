@@ -117,113 +117,118 @@ export function EpisodioLectura({
   const cerrado = fechaHora(datos.closed_at)
   const pestanas = intentos.length > 1 ? intentos : []
 
+  // El layout raíz (`__root.tsx`) es `h-dvh overflow-hidden`: la página trae
+  // su propio scroll, como ExerciseListView. Sin esto, con una consigna larga
+  // «Tu código» quedaba debajo del borde de la pantalla y no había cómo bajar.
   return (
-    <div
-      className="m-4 overflow-hidden rounded-lg border border-border bg-canvas"
-      data-testid="episodio-lectura"
-    >
-      <div className="flex flex-wrap items-center gap-3 border-b border-border px-4 py-3">
-        <button type="button" onClick={onVolver} className="text-xs text-muted hover:text-ink">
-          ← Volver al TP
-        </button>
-        <h1 className="text-[15px] font-semibold text-ink">{titulo}</h1>
-        <span className="rounded-full bg-surface-alt px-2 py-0.5 text-[11px] font-semibold text-muted">
-          Solo lectura
-        </span>
-        {pestanas.length > 0 && (
-          <div className="ml-auto flex gap-1" role="tablist" aria-label="Intentos">
-            {pestanas.map((id, i) => (
-              <button
-                key={id}
-                type="button"
-                role="tab"
-                aria-selected={id === episodeId}
-                data-testid={`lectura-intento-${i + 1}`}
-                onClick={() => onElegirIntento(id)}
-                className={
-                  id === episodeId
-                    ? "rounded-md border border-accent-brand bg-accent-brand-soft px-2.5 py-1 text-xs font-medium text-accent-brand-deep"
-                    : "rounded-md border border-transparent px-2.5 py-1 text-xs text-body hover:bg-surface-alt"
-                }
-              >
-                Intento {i + 1}
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
+    <div className="flex-1 min-h-0 overflow-y-auto" data-testid="lectura-scroll">
+      <div
+        className="m-4 overflow-hidden rounded-lg border border-border bg-canvas"
+        data-testid="episodio-lectura"
+      >
+        <div className="flex flex-wrap items-center gap-3 border-b border-border px-4 py-3">
+          <button type="button" onClick={onVolver} className="text-xs text-muted hover:text-ink">
+            ← Volver al TP
+          </button>
+          <h1 className="text-[15px] font-semibold text-ink">{titulo}</h1>
+          <span className="rounded-full bg-surface-alt px-2 py-0.5 text-[11px] font-semibold text-muted">
+            Solo lectura
+          </span>
+          {pestanas.length > 0 && (
+            <div className="ml-auto flex gap-1" role="tablist" aria-label="Intentos">
+              {pestanas.map((id, i) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="tab"
+                  aria-selected={id === episodeId}
+                  data-testid={`lectura-intento-${i + 1}`}
+                  onClick={() => onElegirIntento(id)}
+                  className={
+                    id === episodeId
+                      ? "rounded-md border border-accent-brand bg-accent-brand-soft px-2.5 py-1 text-xs font-medium text-accent-brand-deep"
+                      : "rounded-md border border-transparent px-2.5 py-1 text-xs text-body hover:bg-surface-alt"
+                  }
+                >
+                  Intento {i + 1}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
 
-      {/* `min-w-0` + `grid-cols-1` (minmax(0, 1fr)): sin eso, un diagrama o un
+        {/* `min-w-0` + `grid-cols-1` (minmax(0, 1fr)): sin eso, un diagrama o un
           código ancho estira la columna izquierda y se pinta encima de la
           conversación. Lo ancho se scrollea dentro de su propia caja. */}
-      <div className="grid md:grid-cols-2">
-        <div className="grid min-w-0 grid-cols-1 content-start gap-3.5 p-4">
-          <section>
-            <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted">
-              Consigna
-            </p>
-            {consigna.data ? (
-              <div className="text-sm text-body" data-testid="lectura-consigna">
-                <MarkdownRenderer content={consigna.data.enunciado} />
-              </div>
-            ) : (
-              <p className="text-sm text-muted">
-                {consigna.isPending ? "Cargando..." : "No pudimos cargar la consigna."}
+        <div className="grid md:grid-cols-2">
+          <div className="grid min-w-0 grid-cols-1 content-start gap-3.5 p-4">
+            <section>
+              <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted">
+                Consigna
               </p>
-            )}
-          </section>
-          <section>
-            <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted">
-              Tu código
-            </p>
-            {datos.last_code_snapshot ? (
-              <pre
-                className="overflow-x-auto rounded-md bg-ink p-3 font-mono text-[12.5px] leading-[19px] text-canvas"
-                data-testid="lectura-codigo"
-              >
-                {datos.last_code_snapshot}
-              </pre>
-            ) : (
-              <p className="text-sm text-muted">No escribiste código en este intento.</p>
-            )}
-          </section>
-        </div>
-        <div
-          className="grid min-w-0 grid-cols-1 content-start gap-3.5 border-t border-border p-4 md:border-l md:border-t-0"
-          data-testid="lectura-conversacion"
-        >
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">
-            Tu conversación con el tutor
-          </p>
-          {datos.messages.length === 0 && (
-            <p className="text-sm text-muted">No hablaste con el tutor en este intento.</p>
-          )}
-          {datos.messages.map((m, i) => (
-            <div
-              // biome-ignore lint/suspicious/noArrayIndexKey: la conversacion es fija, no se reordena
-              key={i}
-              data-testid={`lectura-mensaje-${m.role}`}
-              className={
-                m.role === "user"
-                  ? "max-w-[92%] justify-self-end rounded-md bg-accent-brand-soft px-3 py-2 text-sm text-ink"
-                  : "max-w-[92%] rounded-md bg-surface-alt px-3 py-2 text-sm text-body"
-              }
-            >
-              <div className="mb-0.5 text-[11px] text-muted">
-                {m.role === "user" ? "Vos" : "Tutor"}
-              </div>
-              {m.role === "user" ? (
-                <p className="whitespace-pre-wrap">{m.content}</p>
+              {consigna.data ? (
+                <div className="text-sm text-body" data-testid="lectura-consigna">
+                  <MarkdownRenderer content={consigna.data.enunciado} />
+                </div>
               ) : (
-                <MarkdownRenderer content={limpiarEtiquetasTutor(m.content)} />
+                <p className="text-sm text-muted">
+                  {consigna.isPending ? "Cargando..." : "No pudimos cargar la consigna."}
+                </p>
               )}
-            </div>
-          ))}
+            </section>
+            <section>
+              <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted">
+                Tu código
+              </p>
+              {datos.last_code_snapshot ? (
+                <pre
+                  className="overflow-x-auto rounded-md bg-ink p-3 font-mono text-[12.5px] leading-[19px] text-canvas"
+                  data-testid="lectura-codigo"
+                >
+                  {datos.last_code_snapshot}
+                </pre>
+              ) : (
+                <p className="text-sm text-muted">No escribiste código en este intento.</p>
+              )}
+            </section>
+          </div>
+          <div
+            className="grid min-w-0 grid-cols-1 content-start gap-3.5 border-t border-border p-4 md:border-l md:border-t-0"
+            data-testid="lectura-conversacion"
+          >
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">
+              Tu conversación con el tutor
+            </p>
+            {datos.messages.length === 0 && (
+              <p className="text-sm text-muted">No hablaste con el tutor en este intento.</p>
+            )}
+            {datos.messages.map((m, i) => (
+              <div
+                // biome-ignore lint/suspicious/noArrayIndexKey: la conversacion es fija, no se reordena
+                key={i}
+                data-testid={`lectura-mensaje-${m.role}`}
+                className={
+                  m.role === "user"
+                    ? "max-w-[92%] justify-self-end rounded-md bg-accent-brand-soft px-3 py-2 text-sm text-ink"
+                    : "max-w-[92%] rounded-md bg-surface-alt px-3 py-2 text-sm text-body"
+                }
+              >
+                <div className="mb-0.5 text-[11px] text-muted">
+                  {m.role === "user" ? "Vos" : "Tutor"}
+                </div>
+                {m.role === "user" ? (
+                  <p className="whitespace-pre-wrap">{m.content}</p>
+                ) : (
+                  <MarkdownRenderer content={limpiarEtiquetasTutor(m.content)} />
+                )}
+              </div>
+            ))}
+          </div>
         </div>
+        <p className="border-t border-border bg-surface-alt px-4 py-2.5 text-xs text-muted">
+          {cerrado ? `Cerrado el ${cerrado}. ` : ""}Esto es un registro: no se puede modificar.
+        </p>
       </div>
-      <p className="border-t border-border bg-surface-alt px-4 py-2.5 text-xs text-muted">
-        {cerrado ? `Cerrado el ${cerrado}. ` : ""}Esto es un registro: no se puede modificar.
-      </p>
     </div>
   )
 }
