@@ -13,6 +13,7 @@ Excepciones declaradas (con el motivo):
 
 Solo stdlib y salida ASCII (consola cp1252 de Windows).
 """
+
 from __future__ import annotations
 
 import re
