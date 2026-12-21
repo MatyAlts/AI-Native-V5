@@ -36,29 +36,21 @@
  *
  * Limitacion heredada del harness del alumno: el watchdog corta bucles a nivel
  * Python (sys.settrace por opcode), pero una unica llamada C larga no es
- * interrumpible. Aceptable para un preview del docente.
+ * interrumpible desde Python. Ahora el corte duro es el plazo por caso: vencido,
+ * se destruye el recuadro aislado y se reporta una falla de infraestructura.
+ *
+ * Aislamiento: el Python corre en un recuadro de origen opaco, no en el origen
+ * de la app.
  */
 
 import { salidaCoincide } from "@platform/contracts/comparacion-salida"
+import { crearInterpreteAislado } from "@platform/ui"
 
 const PYODIDE_VERSION = "0.26.3"
 const PYODIDE_URL = `https://cdn.jsdelivr.net/pyodide/v${PYODIDE_VERSION}/full/`
 // Presupuesto de computo por test_case (no de tiempo real: no hay input humano
 // aca). Protege el tab del docente contra un bucle infinito en la solucion.
 const CASE_TIMEOUT_SECONDS = 5
-
-type PyodideAPI = {
-  runPythonAsync(code: string): Promise<unknown>
-  globals: { set(name: string, value: unknown): void }
-}
-
-type PyodideLoader = (options?: { indexURL?: string }) => Promise<PyodideAPI>
-
-declare global {
-  interface Window {
-    loadPyodide?: PyodideLoader
-  }
-}
 
 // Import del tipo del contrato de la vista (no hay dependencia de runtime con
 // lib/api.ts — solo el shape del test_case).
@@ -212,44 +204,22 @@ def __probar_run_case(solution_code, test_code, stdin_text, mode):
     )
 `
 
-let runtimePromise: Promise<PyodideAPI> | null = null
-let runtimeReady = false
+// El Python NO corre en la pagina de la app: lo ejecuta un recuadro de origen
+// opaco (`<iframe sandbox="allow-scripts">` sin `allow-same-origin`, con el
+// intérprete en un Worker adentro). Aca solo viajan strings/JSON; el veredicto
+// (`evaluateCase`) se sigue armando en la pagina.
+const interprete = crearInterpreteAislado({
+  bootstrap: [HARNESS_PY],
+  pyodideUrl: PYODIDE_URL,
+})
 
-/** True si Pyodide ya termino de cargar (para no mostrar "cargando" de mas). */
+// Plazo duro por caso: el watchdog de Python corta a los CASE_TIMEOUT_SECONDS;
+// el margen cubre la ida y vuelta. Vencido, el recuadro se destruye y recrea.
+const CASE_HARD_TIMEOUT_MS = (CASE_TIMEOUT_SECONDS + 10) * 1000
+
+/** True si el interprete ya termino de cargar (para no mostrar "cargando" de mas). */
 export function isPyodideRuntimeReady(): boolean {
-  return runtimeReady
-}
-
-/**
- * Carga Pyodide desde el CDN una sola vez (singleton). Reintenta si fallo la
- * carga previa (deja runtimePromise en null en el catch).
- */
-export function loadPyodideRuntime(): Promise<PyodideAPI> {
-  if (runtimePromise) return runtimePromise
-  runtimePromise = (async () => {
-    if (!window.loadPyodide) {
-      await new Promise<void>((resolve, reject) => {
-        const script = document.createElement("script")
-        script.src = `${PYODIDE_URL}pyodide.js`
-        script.onload = () => resolve()
-        script.onerror = () => reject(new Error("No se pudo cargar Pyodide desde el CDN"))
-        document.head.appendChild(script)
-      })
-    }
-    if (!window.loadPyodide) {
-      throw new Error("Pyodide no quedo disponible tras cargar el script del CDN")
-    }
-    const py = await window.loadPyodide({ indexURL: PYODIDE_URL })
-    await py.runPythonAsync(HARNESS_PY)
-    runtimeReady = true
-    return py
-  })()
-  runtimePromise.catch(() => {
-    // Permitir un reintento en la proxima llamada.
-    runtimePromise = null
-    runtimeReady = false
-  })
-  return runtimePromise
+  return interprete.estaListo()
 }
 
 /**
@@ -316,7 +286,6 @@ export async function runTestCases(
   solutionCode: string,
   testCases: TestCaseLike[],
 ): Promise<TestCaseRunResult[]> {
-  const py = await loadPyodideRuntime()
   const results: TestCaseRunResult[] = []
   for (const tc of testCases) {
     // Este runner es Pyodide. Un caso de otro lenguaje NO se ejecuta ni se
@@ -337,16 +306,19 @@ export async function runTestCases(
       })
       continue
     }
-    py.globals.set("__pr_solution", solutionCode)
-    py.globals.set("__pr_test", tc.type === "pytest_assert" ? tc.code : "")
-    py.globals.set("__pr_stdin", tc.type === "stdin_stdout" ? tc.code : "")
-    py.globals.set("__pr_mode", tc.type)
-    const raw = await py.runPythonAsync(
-      "__probar_run_case(__pr_solution, __pr_test, __pr_stdin, __pr_mode)",
+    const raw = await interprete.llamar(
+      "__probar_run_case",
+      [
+        solutionCode,
+        tc.type === "pytest_assert" ? tc.code : "",
+        tc.type === "stdin_stdout" ? tc.code : "",
+        tc.type,
+      ],
+      { timeoutMs: CASE_HARD_TIMEOUT_MS },
     )
     let parsed: { stdout: string; comparacion: string; error: string | null }
     try {
-      parsed = JSON.parse(String(raw)) as {
+      parsed = JSON.parse(raw) as {
         stdout: string
         comparacion: string
         error: string | null
