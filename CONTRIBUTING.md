@@ -62,6 +62,12 @@ del clasificador, `LABELER_VERSION`, `tree_version`, contratos de eventos del CT
 - **Bug fix:** un test que reproduce el bug.
 - **Tabla nueva con `tenant_id`:** policy RLS; `make check-rls` lo verifica en CI.
 - **Endpoint nuevo para frontends:** entrada en el `ROUTE_MAP` del api-gateway.
+- **Ruta de escritura nueva (POST, PUT, PATCH, DELETE):** declarala en
+  `tests/unit/test_arquitectura_rutas_mutantes.py` del servicio, con el control que la
+  protege. Con Clerk toda cuenta trae `estudiante,docente`, así que el rol solo no
+  alcanza: hace falta membresía, que el recurso sea del que llama, o un permiso que
+  tenga solo la supervisión. El test falla si la ruta no está declarada o si el
+  control declarado no está en el código.
 - **Cambio de contrato de evento:** actualización en `packages/contracts` y sus tests.
 - **Epic cerrado:** smoke tests en `tests/e2e/smoke/`.
 
