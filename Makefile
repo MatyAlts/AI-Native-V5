@@ -202,23 +202,34 @@ onboard-utn: ## Onboarding UTN (Keycloak + LDAP + feature flags)
 
 ## Analisis del piloto
 
-kappa: ## Analisis Kappa via analytics-service. Uso: make kappa FILE=ratings.json
+# Los targets de analisis pegan directo al analytics-service, que no lee el
+# Bearer: exige X-Tenant-Id y X-User-Id (los que pone el api-gateway). Defaults:
+# tenant y docente de scripts/seed-3-comisiones.py. Para progression y
+# export-academic, USER_ID tiene que ser docente de la comision. Si el servicio
+# corre con REQUIRE_GATEWAY_SIGNATURE=true, exportar INTERNAL_SERVICE_TOKEN.
+ANALYTICS_URL ?= http://127.0.0.1:8005
+TENANT        ?= aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa
+USER_ID       ?= 11111111-1111-1111-1111-111111111111
+ANALYTICS_HEADERS = -H "X-Tenant-Id: $(TENANT)" -H "X-User-Id: $(USER_ID)" \
+	$${INTERNAL_SERVICE_TOKEN:+-H "X-Internal-Service-Token: $$INTERNAL_SERVICE_TOKEN"}
+
+kappa: ## Analisis Kappa via analytics-service. Uso: make kappa FILE=ratings.json [TENANT=<uuid> USER_ID=<uuid>]
 	@test -n "$(FILE)" || (echo "Usar: make kappa FILE=<ratings.json>" && exit 1)
-	curl -s -X POST http://localhost:8005/api/v1/analytics/kappa \
-	    -H "Authorization: Bearer $${TOKEN:-dev-token}" \
+	curl -s -X POST $(ANALYTICS_URL)/api/v1/analytics/kappa \
+	    $(ANALYTICS_HEADERS) \
 	    -H "Content-Type: application/json" \
 	    --data @$(FILE) | $(PYTHON) -m json.tool
 
-progression: ## Progresion longitudinal. Uso: make progression COMISION=<uuid>
+progression: ## Progresion longitudinal. Uso: make progression COMISION=<uuid> [TENANT=<uuid> USER_ID=<uuid>]
 	@test -n "$(COMISION)" || (echo "Usar: make progression COMISION=<uuid>" && exit 1)
-	curl -s http://localhost:8005/api/v1/analytics/cohort/$(COMISION)/progression \
-	    -H "Authorization: Bearer $${TOKEN:-dev-token}" | $(PYTHON) -m json.tool
+	curl -s $(ANALYTICS_URL)/api/v1/analytics/cohort/$(COMISION)/progression \
+	    $(ANALYTICS_HEADERS) | $(PYTHON) -m json.tool
 
-export-academic: ## Export academico. Uso: make export-academic COMISION=<uuid> SALT=<salt-16+>
+export-academic: ## Export academico. Uso: make export-academic COMISION=<uuid> SALT=<salt-16+> [TENANT=<uuid> USER_ID=<uuid>]
 	@test -n "$(COMISION)" || (echo "Usar: make export-academic COMISION=<uuid> SALT=<salt>" && exit 1)
 	@test -n "$(SALT)"     || (echo "Usar: make export-academic COMISION=<uuid> SALT=<salt>" && exit 1)
-	@curl -s -X POST http://localhost:8005/api/v1/analytics/cohort/export \
-	    -H "Authorization: Bearer $${TOKEN:-dev-token}" \
+	@curl -s -X POST $(ANALYTICS_URL)/api/v1/analytics/cohort/export \
+	    $(ANALYTICS_HEADERS) \
 	    -H "Content-Type: application/json" \
 	    -d '{"comision_id":"$(COMISION)","salt":"$(SALT)","period_days":90}' \
 	    | $(PYTHON) -m json.tool

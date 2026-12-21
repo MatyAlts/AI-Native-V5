@@ -159,7 +159,7 @@ Body: `comision_id`, `salt` (mínimo 16 caracteres, 422 si no), `period_days` (1
 
 ### Targets del `Makefile`
 
-`make kappa FILE=...`, `make progression COMISION=...` y `make export-academic COMISION=... SALT=...` pegan por `curl` a `:8005` mandando solo `Authorization: Bearer $TOKEN` (default `dev-token`). El analytics-service no lee ese header: sin `X-Tenant-Id` y `X-User-Id` responde 401. Mientras el `Makefile` no los agregue, usar los `curl` de arriba.
+`make kappa FILE=...`, `make progression COMISION=...` y `make export-academic COMISION=... SALT=...` pegan por `curl` a `ANALYTICS_URL` (default `http://127.0.0.1:8005`) con `X-Tenant-Id: $(TENANT)` y `X-User-Id: $(USER_ID)`. Los defaults son el tenant y el docente de `scripts/seed-3-comisiones.py`; con otros datos se pasan en la línea (`make progression COMISION=<uuid> TENANT=<uuid> USER_ID=<uuid>`). Para `progression` y `export-academic`, `USER_ID` tiene que ser docente de la comisión. Si `INTERNAL_SERVICE_TOKEN` está exportada en el shell, mandan además `X-Internal-Service-Token` (el camino que acepta el servicio con `REQUIRE_GATEWAY_SIGNATURE=true`).
 
 ## 5. Modelos y tablas
 
