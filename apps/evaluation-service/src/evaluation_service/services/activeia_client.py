@@ -186,7 +186,7 @@ class ActiveIAClient:
     ) -> tuple[int, dict[str, Any]]:
         """`POST /correcciones/ejercicios/{ejercicio_ref}/corregir` — SINCRÓNICO.
 
-        Es el endpoint del §3.4 de `activeia-cambios-pedidos.md`, que el equipo
+        Es el endpoint del §3.4 de el pedido de cambios a Active-IA, que el equipo
         de Active-IA confirmó construido el 2026-08-24. Reemplaza al camino de
         tres pasos (subir zip → disparar → poletear): **una sola llamada**, la
         nota vuelve en la respuesta y no hay 202 ni polling.
@@ -249,7 +249,7 @@ class ActiveIAClient:
     ) -> dict[str, Any]:
         """Empuja el TP con sus ejercicios ANIDADOS (idempotente).
 
-        Es el contrato de `activeia-cambios-pedidos.md` 3.3:
+        Es el contrato de el pedido de cambios a Active-IA 3.3:
         `PUT /trabajos-practicos/by-ref/{external_ref}` con el TP entero.
 
         Uno solo y no N rúbricas sueltas: los ejercicios de un TP son partes

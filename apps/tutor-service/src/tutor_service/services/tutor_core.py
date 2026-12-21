@@ -1105,7 +1105,7 @@ class TutorCore:
 
         Idempotente: si la sesión ya no existe (ya fue cerrada/abandonada/expirada),
         devuelve None sin emitir. Esto cubre el caso de carrera entre el
-        worker de timeout y el beforeunload del frontend (audi2.md G10
+        worker de timeout y el beforeunload del frontend (auditoria 2 G10
         "Riesgo A: emisión doble" → mitigación por estado de sesión).
 
         El `user_id` autoritativo distingue dos casos:

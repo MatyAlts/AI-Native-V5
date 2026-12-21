@@ -1,6 +1,6 @@
 """Endpoints de los 3 instrumentos del diseño cuasi-experimental.
 
-Cierran P2-1, P2-2, P2-3 del PlanMejora.md (esqueleto tecnico).
+Cierran P2-1, P2-2, P2-3 del plan de mejora (esqueleto tecnico).
 
 Estructura:
 - /api/v1/instrumentos/cuestionario-ia   (P2-2)

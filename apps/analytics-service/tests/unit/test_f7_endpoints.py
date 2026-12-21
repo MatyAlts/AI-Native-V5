@@ -266,7 +266,7 @@ def test_ab_endpoint_emite_audit_log_estructurado(
 ) -> None:
     """HU-088: el A/B testing deja trace estructurado vía structlog/stdlib
     logging (no se persiste en tabla `audit_log` por decisión de diseño —
-    ver entrada HU-088 en BUGS-PILOTO.md). El log debe incluir tenant_id,
+    ver entrada HU-088 en el registro de bugs del piloto). El log debe incluir tenant_id,
     user_id, n_episodes/profiles y winner para auditabilidad académica.
     """
     import logging

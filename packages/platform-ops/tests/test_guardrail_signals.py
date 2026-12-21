@@ -1,4 +1,4 @@
-"""Tests golden del modulo guardrail_signals (R8 informeSoc.md).
+"""Tests golden del modulo guardrail_signals (R8 informe socratico).
 
 Tests deterministicos sobre eventos sinteticos. Validan extraccion de
 senales y aplicacion del modificador con sus 4 reglas. Usa un fake

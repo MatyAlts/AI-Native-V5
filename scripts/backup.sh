@@ -21,7 +21,7 @@
 # Para piloto-2 (VPS UTN sin K8s) corre via systemd timer diario
 # (infrastructure/systemd/platform-backup.{service,timer}). Si el deploy es
 # EasyPanel-managed (sin acceso a systemd del host), correr en un container
-# sidecar con cron — ver docs/VPS-DEPLOY.md seccion "Backups en EasyPanel".
+# sidecar con cron — ver docs/EASYPANEL-DEPLOY.md, seccion backups.
 
 set -euo pipefail
 

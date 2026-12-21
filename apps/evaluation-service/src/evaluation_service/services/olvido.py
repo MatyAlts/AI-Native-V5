@@ -174,7 +174,7 @@ class OlvidoCorreccionAdapter:
         """Pide el borrado del alumno del lado de Active-IA.
 
         **Todavía no existe el endpoint** (pedido 3.6 de
-        `activeia-cambios-pedidos.md`). Levanta `NotImplementedError` a
+        el pedido de cambios a Active-IA). Levanta `NotImplementedError` a
         propósito para que el informe quede en `borrado_externo_ok=None`, que
         significa "no se intentó" — y NO `False`, que significaría "se pidió y
         dijo que no". De esa distinción depende saber si queda una copia

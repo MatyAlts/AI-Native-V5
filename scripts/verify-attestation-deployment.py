@@ -1,6 +1,6 @@
 """Verificacion continua del deploy del integrity-attestation-service (A3 del plan-accion).
 
-Cierra parcialmente P0-3 del PlanMejora.md (la parte que SI es codigo: el
+Cierra parcialmente P0-3 del plan de mejora (la parte que SI es codigo: el
 checklist de deploy ya existe en docs/pilot/attestation-deploy-checklist.md
 para que DI UTN lo ejecute). Este script corre desde la maquina del doctorando
 contra el VPS UTN y verifica que el servicio sigue procesando attestations
@@ -45,10 +45,10 @@ Cuando correrlo
 - Semanal durante el piloto (script de cron del doctorando).
 - Despues de cada cierre de batch del piloto (~30 episodios cerrados).
 - Antes de la defensa doctoral para confirmar el estado del piloto.
-- En cualquier momento que `audi2.md §3.2` o `plan-accion.md A3` se discutan.
+- En cualquier momento que auditoria 2 §3.2 o plan de accion A3 se discutan.
 
 ADR de respaldo: ADR-021 (external integrity attestation), RN-128 (SLO 24h),
-PlanMejora.md P0-3, docs/pilot/attestation-deploy-checklist.md (deploy manual).
+plan de mejora P0-3, docs/pilot/attestation-deploy-checklist.md (deploy manual).
 """
 
 from __future__ import annotations

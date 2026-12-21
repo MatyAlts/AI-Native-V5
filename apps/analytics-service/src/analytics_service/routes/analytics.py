@@ -68,7 +68,7 @@ async def assert_comision_member(user_id: UUID, comision_id: UUID, tenant_id: UU
     El análisis se aísla por comisión: en prod todos los docentes comparten
     un tenant fijo, así que la RLS por tenant NO los separa — el aislamiento
     lo da la asignación `usuarios_comision` (academic_main). Sin academic_db
-    configurado (dev/stub) el guard es no-op. Ver docs/filtrado-teacher-plan.md.
+    configurado (dev/stub) el guard es no-op. Ver el plan de filtrado del panel docente (2026-06-01, retirado).
     """
     from platform_ops import set_tenant_rls
     from sqlalchemy import text
@@ -2387,7 +2387,7 @@ async def ab_test_profiles(
     en tabla `audit_log` — la decisión es interpretación de "Los resultados
     quedan en AuditLog" como log estructurado a Loki/Grafana, dado que el
     endpoint es infra de investigación, no CRUD académico bajo compliance
-    bit-exact. Ver entrada HU-088 en `BUGS-PILOTO.md`.
+    bit-exact. Ver entrada HU-088 en el registro de bugs del piloto.
     """
     # Idem /episode/{id}/n-level-distribution: el sys.path.insert que habia aca
     # era un no-op (editable install del workspace). NO se toca el codigo

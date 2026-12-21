@@ -2,7 +2,7 @@
  * Ruta /instrumentos-cohorte del web-teacher.
  *
  * Lectura agregada por cohorte de los 3 instrumentos del diseno cuasi-
- * experimental (P2-1/2/3 del PlanMejora.md). Aplica k-anonymity gate
+ * experimental (P2-1/2/3 del plan de mejora). Aplica k-anonymity gate
  * (MIN_STUDENTS_FOR_COHORT_SUMMARY=5) — degrada gracilmente a
  * "Datos insuficientes" cuando hay <5 respondientes.
  *

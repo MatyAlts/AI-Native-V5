@@ -4,7 +4,7 @@
 Compara, episodio por episodio, la **etiqueta actual** del clasificador en
 producción (importando la lógica REAL de classifier-service, sin reimplementar)
 contra el **subgrupo nuevo** (4 dimensiones / 7 subgrupos) definido en
-`docs/NUEVA-MEDICION-SUBGRUPOS.md`.
+`docs/servicios/classifier-service.md` (seccion subgrupos).
 
 NO toca nada vivo: solo lee. Dos fuentes de datos:
   --self-test   episodios canónicos sintéticos (incluye el autónomo que el motor
@@ -38,7 +38,7 @@ from classifier_service.services.cii import compute_cii
 from classifier_service.services.ct import ct_features
 from classifier_service.services.tree import classify
 
-# ── Constantes (🔧 calibrables — ver docs/NUEVA-MEDICION-SUBGRUPOS.md) ──
+# ── Constantes (🔧 calibrables — ver `docs/servicios/classifier-service.md` (seccion subgrupos)) ──
 PROMPT_SCALE = 6
 EXEC_SCALE = 8
 FOCUS_SCALE = 3

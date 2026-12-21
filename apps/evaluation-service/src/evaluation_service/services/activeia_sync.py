@@ -3,7 +3,7 @@
 La corrección es POR EJERCICIO (design D1), así que del otro lado hace falta
 una rúbrica por ejercicio. Se empuja **el TP entero con sus ejercicios
 anidados**, no N rúbricas sueltas: es el contrato de
-`docs/research/activeia-cambios-pedidos.md` 3.3, y sin el TP que los agrupe
+el pedido de cambios a Active-IA 3.3, y sin el TP que los agrupe
 los ejercicios quedarían huérfanos del otro lado.
 
 `rubrica_hash` guarda el hash de **todo lo que se envió** de ese ejercicio —
@@ -269,7 +269,7 @@ def _payload_ejercicio(ej: dict[str, Any]) -> dict[str, Any]:
 def _payload_tp(tp: dict[str, Any], ejercicios: list[dict[str, Any]]) -> dict[str, Any]:
     """El TP entero con sus ejercicios ANIDADOS.
 
-    Uno solo y no N sueltos, como pide `activeia-cambios-pedidos.md` 3.3. Un
+    Uno solo y no N sueltos, como pide el pedido de cambios a Active-IA 3.3. Un
     push por ejercicio dejaría los ejercicios sin TP que los agrupe, y del
     otro lado la corrección no sabría que son partes de una misma entrega.
 

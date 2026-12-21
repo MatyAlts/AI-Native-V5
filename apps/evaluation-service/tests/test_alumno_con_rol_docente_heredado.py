@@ -36,7 +36,7 @@ LO QUE NO ARREGLA
 -------------------
 La raiz. El rol sigue mintiendo para todos, y el mismo defecto produjo hoy un
 403 en `cii-evolution-longitudinal` y, segun
-`docs/RUNBOOK-DEPLOY-2026-08-28.md`, abre de mas en
+el runbook de deploy del 2026-08-28 (retirado), abre de mas en
 `GET /api/v1/audit/episodes/{id}`. Arreglarlo de verdad pide que el gateway
 derive el rol de las tablas, y el api-gateway hoy **no se conecta a ninguna
 base**: es un cambio de arquitectura, no un parche.

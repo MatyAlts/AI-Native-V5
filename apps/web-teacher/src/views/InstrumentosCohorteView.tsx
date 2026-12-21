@@ -5,7 +5,7 @@
  * Si la cohorte tiene <5 respondientes, el endpoint devuelve `insufficient_data:true`
  * y esta vista renderiza un empty state con CTA al docente.
  *
- * Cierra P2-1/2/3 del PlanMejora.md (esqueleto frontend para docente).
+ * Cierra P2-1/2/3 del plan de mejora (esqueleto frontend para docente).
  * ADR de respaldo: ADR-053.
  */
 

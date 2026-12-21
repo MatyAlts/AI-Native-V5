@@ -312,7 +312,7 @@ jobs:
         # (tutor/ctr/classifier) per CLAUDE.md > "Convenciones".
         # Current measured floor (sesión 2026-04-21): tutor=60%, ctr=63%,
         # classifier=85%. Gate is set at the global floor of 60% so CI is
-        # actually enforced today; ratchet plan documented in BUGS-PILOTO.md
+        # actually enforced today; ratchet plan documented in the pilot bug log (retired)
         # (GAP-9). If CI fails here, ADD TESTS — do NOT lower this number.
         # PATHS EXPLICITOS, no `-m "not integration"` a secas: pyproject.toml
         # tiene `testpaths = ["tests"]`, que apunta SOLO a tests/e2e/smoke/.
