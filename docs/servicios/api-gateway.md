@@ -81,7 +81,7 @@ Validadores ([`services/jwt_validator.py`](../../apps/api-gateway/src/api_gatewa
 
 El validador solo se construye si `JWT_ISSUER` no está vacío. JWKS en memoria con TTL `JWT_JWKS_CACHE_TTL`.
 
-**Firma HMAC de headers** (defensa en profundidad): si `GATEWAY_SHARED_SECRET` está seteado, el gateway agrega `X-Gateway-Signature` = HMAC-SHA256 de `"{user_id}\n{tenant_id}\n{roles}\n{ts}"` y `X-Gateway-Ts`. Los servicios la exigen solo con su propio `REQUIRE_GATEWAY_SIGNATURE=true` (ventana anti-replay de 300 s). Implementación compartida en [`platform_observability/gateway_trust.py`](../../packages/observability/src/platform_observability/gateway_trust.py). Orden seguro de activación: primero el secreto en el gateway, después el flag en los servicios. En el camino `DEV_TRUST_HEADERS` **no se firma**.
+**Firma HMAC de headers** (defensa en profundidad): si `GATEWAY_SHARED_SECRET` está seteado, el gateway agrega `X-Gateway-Signature` = HMAC-SHA256 de `"{user_id}\n{tenant_id}\n{roles}\n{ts}"` y `X-Gateway-Ts`. Los servicios la exigen solo con su propio `REQUIRE_GATEWAY_SIGNATURE=true` (ventana anti-replay de 300 s). Implementación compartida en [`platform_observability/gateway_trust.py`](../../packages/observability/src/platform_observability/gateway_trust.py). Orden seguro de activación: primero el secreto en el gateway, después el flag en los servicios. En el camino `DEV_TRUST_HEADERS` **no se firma**. El proxy descarta un `X-Internal-Service-Token` que mande el cliente: ese header solo lo ponen los servicios en sus llamadas directas.
 
 ## 5. Rate limit
 

@@ -44,6 +44,11 @@ class Settings(BaseSettings):
     # compartido seteado) y RECIÉN DESPUÉS prender este flag, o se cae todo.
     require_gateway_signature: bool = Field(default=False)
     gateway_shared_secret: str = Field(default="")
+    # Token de service-account (`INTERNAL_SERVICE_TOKEN`, mismo valor en todos
+    # los servicios). Con `require_gateway_signature` ON, las llamadas directas
+    # de otros servicios (sin firma del gateway) se aceptan si lo traen; y este
+    # servicio lo manda en las que hace. Vacío => ese camino queda apagado.
+    internal_service_token: str = Field(default="")
 
     # Database
     academic_db_url: str = Field(

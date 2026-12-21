@@ -13,6 +13,9 @@ from dataclasses import dataclass
 from uuid import UUID
 
 import httpx
+from platform_observability import service_token_headers
+
+from classifier_service.config import settings
 
 logger = logging.getLogger(__name__)
 
@@ -50,6 +53,7 @@ class AIGatewayClient:
             "X-Tenant-Id": str(tenant_id),
             "X-Caller": "classifier-service",
             "Content-Type": "application/json",
+            **service_token_headers(settings.internal_service_token),
         }
         body: dict = {
             "messages": messages,

@@ -104,7 +104,8 @@ Variables de [`config.py`](../../apps/evaluation-service/src/evaluation_service/
 | `ENVIRONMENT` | `development` | Con `production`, el servicio no arranca si `ACTIVEIA_MOCK_ESCRITURA=true`. |
 | `CORS_ORIGINS`, `OTEL_ENDPOINT`, `SENTRY_DSN` | vacío, `http://127.0.0.1:4317`, vacío | Varios. |
 | `KEYCLOAK_URL`, `KEYCLOAK_REALM` | `http://127.0.0.1:8180`, `demo_uni` | Declaradas; la identidad llega por headers. |
-| `REQUIRE_GATEWAY_SIGNATURE`, `GATEWAY_SHARED_SECRET` | `false`, vacío | Exigir la firma HMAC del api-gateway. |
+| `REQUIRE_GATEWAY_SIGNATURE`, `GATEWAY_SHARED_SECRET` | `false`, vacío | Con `true`, exige la firma HMAC del api-gateway o un `X-Internal-Service-Token` válido (llamadas directas de otros servicios); si no, 401. |
+| `INTERNAL_SERVICE_TOKEN` | vacío | Se envía como `X-Internal-Service-Token` al ai-gateway, al governance-service y al execution-service, y es el que este servicio acepta de las llamadas directas (el tutor). |
 | `ACADEMIC_DB_URL` | `postgresql+asyncpg://academic_user:...@127.0.0.1:5432/academic_main` | Base. |
 | `CTR_SERVICE_URL` | `http://127.0.0.1:8007` | Declarada; hoy no se usa en el código. |
 | `CORRECCION_MOTOR` | `activeia` | `nativa` enciende el motor propio (ai-gateway); `activeia`, la integración externa. |

@@ -34,6 +34,11 @@ class Settings(BaseSettings):
     # compartido seteado) y RECIÉN DESPUÉS prender este flag, o se cae todo.
     require_gateway_signature: bool = False
     gateway_shared_secret: str = ""
+    # Token de service-account (`INTERNAL_SERVICE_TOKEN`, mismo valor en todos
+    # los servicios). Con `require_gateway_signature` ON, las llamadas directas
+    # de otros servicios (sin firma del gateway) se aceptan si lo traen; y este
+    # servicio lo manda en las que hace. Vacío => ese camino queda apagado.
+    internal_service_token: str = ""
 
     # Base dedicada: content_db (ADR-003). La tabla `materiales` + `chunks` viven acá,
     # NO en academic_main (el comentario anterior apuntaba a una decisión stale —

@@ -34,6 +34,11 @@ class Settings(BaseSettings):
     # compartido seteado) y RECIÉN DESPUÉS prender este flag, o se cae todo.
     require_gateway_signature: bool = False
     gateway_shared_secret: str = ""
+    # Token de service-account (`INTERNAL_SERVICE_TOKEN`, mismo valor en todos
+    # los servicios). Con `require_gateway_signature` ON, las llamadas directas
+    # de otros servicios (sin firma del gateway) se aceptan si lo traen; y este
+    # servicio lo manda en las que hace. Vacío => ese camino queda apagado.
+    internal_service_token: str = ""
 
     ctr_db_url: str = Field(
         default="postgresql+asyncpg://ctr_user:ctr_pass@127.0.0.1:5432/ctr_store"

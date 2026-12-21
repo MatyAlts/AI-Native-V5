@@ -79,8 +79,9 @@ Variables de `src/ctr_service/config.py` (pydantic-settings, lee `.env` del CWD)
 | `OTEL_ENDPOINT` | `http://127.0.0.1:4317` | Exportador OTLP. |
 | `SENTRY_DSN` | vacío | Error reporting opcional. |
 | `KEYCLOAK_URL` / `KEYCLOAK_REALM` | `http://127.0.0.1:8180` / `demo_uni` | Heredados; el servicio no valida JWT. |
-| `REQUIRE_GATEWAY_SIGNATURE` | `false` | Exige firma HMAC del gateway sobre los headers X-*. Prenderlo recién después de que el gateway firme. |
+| `REQUIRE_GATEWAY_SIGNATURE` | `false` | Con `true`, exige la firma HMAC del api-gateway o un `X-Internal-Service-Token` válido (llamadas directas de otros servicios); si no, 401. El tutor y el classifier llaman directo: sin el token, con el flag prendido no se escribe el CTR. |
 | `GATEWAY_SHARED_SECRET` | vacío | Secreto de esa firma. |
+| `INTERNAL_SERVICE_TOKEN` | vacío | Token que aceptan las llamadas directas de otros servicios. Mismo valor en todos. |
 | `CTR_DB_URL` | `postgresql+asyncpg://ctr_user:…@127.0.0.1:5432/ctr_store` | Base del CTR. El entrypoint acepta también `CTR_STORE_URL` como alias. |
 | `DB_ECHO` | `false` | Log de SQL. |
 | `ACADEMIC_DB_URL` | vacío | Lectura de `usuarios_comision` para el gate. Vacío + gate prendido = 503. |

@@ -86,8 +86,8 @@ Variables de [`config.py`](../../apps/execution-service/src/execution_service/co
 | `EXECUTION_QUOTA_MAX_PER_WINDOW` | `30` | Corridas por usuario por ventana. |
 | `EXECUTION_QUOTA_WINDOW_SECONDS` | `600` | Ventana de la cuota. |
 | `EXECUTION_QUOTA_CORRECCION_MAX_PER_WINDOW` | `150` | Cupo propio de la corrección con IA (HU-108). |
-| `REQUIRE_GATEWAY_SIGNATURE`, `GATEWAY_SHARED_SECRET` | `false`, vacío | Exigir la firma HMAC del api-gateway. |
-| `INTERNAL_SERVICE_TOKEN` | vacío | Se manda al academic-service y al tutor-service. Tiene que coincidir con el del tutor: sin él, los `tests_ejecutados` de ejercicios con casos ocultos se rechazan (el arranque lo loguea como error). |
+| `REQUIRE_GATEWAY_SIGNATURE`, `GATEWAY_SHARED_SECRET` | `false`, vacío | Con `true`, exige la firma HMAC del api-gateway o un `X-Internal-Service-Token` válido (llamadas directas de otros servicios); si no, 401. La corrección con IA del evaluation-service llega por el token. |
+| `INTERNAL_SERVICE_TOKEN` | vacío | Se manda al academic-service y al tutor-service, y se acepta de las llamadas directas del evaluation-service. Tiene que coincidir con el del tutor: sin él, los `tests_ejecutados` de ejercicios con casos ocultos se rechazan (el arranque lo loguea como error). |
 | `ACADEMIC_SERVICE_URL`, `TUTOR_SERVICE_URL` | `http://127.0.0.1:8002`, `http://127.0.0.1:8006` | Servicios llamados. |
 
 ## 6. Invariantes y gotchas

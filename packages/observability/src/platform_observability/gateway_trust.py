@@ -31,9 +31,20 @@ import hmac
 import time
 
 __all__ = [
+    "SERVICE_TOKEN_HEADER",
+    "service_token_headers",
     "sign_headers",
+    "valid_service_token",
     "verify_gateway_signature",
 ]
+
+# Header del token de service-account para las llamadas DIRECTAS entre
+# servicios (las que no pasan por el api-gateway y por eso no llevan su firma).
+# Con ``REQUIRE_GATEWAY_SIGNATURE`` prendido, cada servicio acepta como
+# procedencia la firma del gateway O este token (``INTERNAL_SERVICE_TOKEN``,
+# mismo valor en todos los servicios). El api-gateway lo descarta de las
+# requests de los clientes: solo lo ponen los servicios.
+SERVICE_TOKEN_HEADER = "X-Internal-Service-Token"
 
 
 def _canonical_message(user_id: str, tenant_id: str, roles: str, ts: int) -> bytes:
@@ -114,3 +125,25 @@ def verify_gateway_signature(
         return hmac.compare_digest(expected, signature)
     except (TypeError, ValueError):
         return False
+
+
+def valid_service_token(expected: str, received: str | None) -> bool:
+    """True si ``received`` coincide con el token de service-account configurado.
+
+    Comparación constant-time. Con ``expected`` vacío el camino queda
+    deshabilitado (siempre False), para que un token vacío no sea un bypass.
+    """
+    if not expected or not received:
+        return False
+    try:
+        return hmac.compare_digest(expected.encode("utf-8"), received.encode("utf-8"))
+    except (TypeError, ValueError, AttributeError):
+        return False
+
+
+def service_token_headers(token: str) -> dict[str, str]:
+    """Header de procedencia para una llamada directa entre servicios.
+
+    Token vacío => ``{}``: la request queda igual que sin token configurado.
+    """
+    return {SERVICE_TOKEN_HEADER: token} if token else {}

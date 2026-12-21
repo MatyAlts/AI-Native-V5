@@ -27,6 +27,7 @@ from uuid import UUID
 
 import httpx
 import structlog
+from platform_observability import service_token_headers
 
 from evaluation_service.config import settings
 
@@ -106,6 +107,9 @@ async def correr_tests(
     traza cognitiva con un evento que el alumno no produjo.
     """
     base = settings.execution_service_url.rstrip("/")
+    # Llamada directa (no pasa por el gateway): sin el token de service-account,
+    # un execution-service con `REQUIRE_GATEWAY_SIGNATURE` prendido la rechaza.
+    headers = {**headers, **service_token_headers(settings.internal_service_token)}
     try:
         async with httpx.AsyncClient(timeout=30.0) as http:
             resp = await http.post(

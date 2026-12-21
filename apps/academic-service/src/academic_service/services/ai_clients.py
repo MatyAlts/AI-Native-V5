@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from uuid import UUID
 
 import httpx
+from platform_observability import service_token_headers
 
 logger = logging.getLogger(__name__)
 
@@ -77,6 +78,17 @@ class RetrievalResult:
     chunks_used_hash: str
 
 
+def _token_de_servicio() -> dict[str, str]:
+    """`X-Internal-Service-Token` para las llamadas directas a otros servicios.
+
+    Sin él, un servicio con `REQUIRE_GATEWAY_SIGNATURE` prendido rechaza la
+    llamada con 401 (no lleva la firma del gateway). Token vacío => `{}`.
+    """
+    from academic_service.config import settings
+
+    return service_token_headers(settings.internal_service_token)
+
+
 class ContentClient:
     def __init__(self, base_url: str, timeout: float = 10.0) -> None:
         self.base_url = base_url.rstrip("/")
@@ -97,6 +109,7 @@ class ContentClient:
             "X-User-Email": "academic-service@internal",
             "X-User-Roles": "docente",
             "X-Caller": "academic-service",
+            **_token_de_servicio(),
         }
         payload: dict[str, object] = {
             "query": query,
@@ -136,7 +149,10 @@ class GovernanceClient:
 
     async def get_prompt(self, name: str, version: str) -> PromptConfig:
         async with httpx.AsyncClient(timeout=self.timeout) as client:
-            r = await client.get(f"{self.base_url}/api/v1/prompts/{name}/{version}")
+            r = await client.get(
+                f"{self.base_url}/api/v1/prompts/{name}/{version}",
+                headers=_token_de_servicio(),
+            )
             r.raise_for_status()
             data = r.json()
         return PromptConfig(

@@ -102,8 +102,9 @@ Declaradas en `config.py` (`Settings`, leen `.env`):
 | `CORS_ORIGINS` | `[]` | Orígenes permitidos (vacío: solo server-to-server). |
 | `OTEL_ENDPOINT` | `http://127.0.0.1:4317` | OpenTelemetry. |
 | `SENTRY_DSN` | vacío | Sentry. |
-| `REQUIRE_GATEWAY_SIGNATURE` | `false` | Exige firma HMAC del gateway (`X-Gateway-Signature` + `X-Gateway-Ts`); sin firma válida, 401. Prenderlo recién cuando el gateway ya firma. |
+| `REQUIRE_GATEWAY_SIGNATURE` | `false` | Con `true`, exige la firma HMAC del api-gateway o un `X-Internal-Service-Token` válido (llamadas directas de otros servicios); si no, 401. |
 | `GATEWAY_SHARED_SECRET` | vacío | Secreto de esa firma. |
+| `INTERNAL_SERVICE_TOKEN` | vacío | Token que aceptan las llamadas directas (tutor, academic). Mismo valor en todos. |
 | `KEYCLOAK_URL` / `KEYCLOAK_REALM` | `http://127.0.0.1:8180` / `demo_uni` | Declaradas; el servicio no valida JWT. |
 
 Leídas con `os.environ` (no están en `Settings`: tenerlas en `.env` **no alcanza**, hay que exportarlas o pasarlas al contenedor):
