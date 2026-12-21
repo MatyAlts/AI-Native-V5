@@ -31,8 +31,7 @@ import { cn } from "../utils/cn"
 
 const CSP =
   "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; " +
-  "img-src https: data:; font-src https: data:; media-src https:; frame-src https:; " +
-  "connect-src 'none'"
+  "img-src https: data:; font-src data:; connect-src 'none'"
 
 // Estilo base minimo para que un HTML sin estilos propios se lea bien; el
 // docente lo puede pisar con su propio <style>.
@@ -101,7 +100,9 @@ export function HtmlAislado({ html, titulo, className }: HtmlAisladoProps) {
   }, [])
 
   return (
-    <iframe
+    <div>
+      <p className="mb-1 text-xs text-ink-muted">Contenido del docente</p>
+      <iframe
       ref={iframeRef}
       title={titulo}
       srcDoc={documentoAislado(html)}
@@ -111,6 +112,7 @@ export function HtmlAislado({ html, titulo, className }: HtmlAisladoProps) {
       // documento tendria 2 px menos que el alto avisado y quedaria scrolleando.
       style={{ height: `${alto}px` }}
       className={cn("block w-full rounded-lg border-0 ring-1 ring-border bg-surface", className)}
-    />
+      />
+    </div>
   )
 }

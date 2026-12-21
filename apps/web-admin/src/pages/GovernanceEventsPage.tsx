@@ -459,7 +459,9 @@ function buildCsv(events: GovernanceEvent[]): string {
   return lines.join("\r\n")
 }
 
-function escapeCsvCell(value: string): string {
+export function escapeCsvCell(raw: string): string {
+  // Celdas que una planilla leeria como formula: se prefijan con comilla simple.
+  const value = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw
   // Si contiene coma, comilla o newline => envolver en comillas dobles + escape
   if (/[",\r\n]/.test(value)) {
     return `"${value.replace(/"/g, '""')}"`

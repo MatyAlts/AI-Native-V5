@@ -3,6 +3,7 @@
 // -> main.tsx, que causaba "Cannot access 'routeTree' before initialization" al
 // re-evaluar el entry via HMR.
 import { v5 as uuidv5 } from "uuid"
+import { limpiarArtefactos } from "./lib/artefactos"
 
 const CLERK_PUBLISHABLE_KEY = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY as string
 // Dev sin Clerk: si no hay publishable key, hardcodeamos un alumno del seed.
@@ -80,6 +81,7 @@ export function clearClerkUserId() {
   _currentUserUuid = null
   localStorage.removeItem(CLERK_PSEUDONYM_STORAGE_KEY)
   localStorage.removeItem(LEGACY_PSEUDONYM_VERSION_KEY)
+  limpiarArtefactos()
 }
 
 // Dev sin Clerk: fija el UUID del alumno hardcodeado SIN pasar por
