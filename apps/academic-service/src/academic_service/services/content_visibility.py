@@ -1,4 +1,4 @@
-"""Filtrado por rol del contenido sensible de ejercicios / TPs (A0.3).
+"""Filtrado del contenido sensible de ejercicios / TPs (A0.3).
 
 Los ejercicios y las TPs monolíticas guardan, además del enunciado que ve
 el alumno, material de SOLUCIÓN y de conducción del tutor: test cases
@@ -9,11 +9,13 @@ pregunta diagnóstica, heurística de cierre, anti-patrones y `tutor_rules`.
 Ese material NO debe viajar al ALUMNO (rompe la evaluación honesta y el
 "probar código"): un estudiante podía leer la solución vía
 `GET /tareas-practicas/{id}/ejercicios`, `GET /ejercicios/{id}` o el detalle
-de la TP monolítica. Los roles de autoría/corrección/tutoría siguen viendo
-todo (el docente para corregir, el tutor-service para inyectar contexto
-socrático al LLM — ADR-048/049).
+de la TP monolítica. El staff y las cuentas de servicio siguen viendo todo (el
+docente para corregir, el tutor-service para inyectar contexto socrático al
+LLM — ADR-048/049).
 
-Este módulo centraliza el criterio de rol y el saneo para que ambos routers
+Quién es staff lo decide la membresía en `usuarios_comision`, no el rol.
+
+Este módulo centraliza el criterio y el saneo para que ambos routers
 (`tareas_practicas.py`, `ejercicios.py`) apliquen exactamente la misma
 política.
 """
@@ -21,15 +23,22 @@ política.
 from __future__ import annotations
 
 from platform_contracts.academic.ejercicio import EjercicioRead
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from academic_service.auth.dependencies import User
 from academic_service.schemas.tarea_practica import TareaPracticaOut
+from academic_service.services.comision_service import comisiones_del_usuario
 
-# Roles que ven el contenido pedagógico COMPLETO (con datos de solución).
-# `tutor_service` va incluido: el tutor-service inyecta pistas / misconceptions /
-# tests ocultos al system message del LLM (ADR-048/049), por eso necesita el
-# objeto entero aunque no sea docente ni alumno de la comisión. El resto de los
-# roles (estudiante) recibe la vista saneada.
+# Roles que ven el contenido pedagógico COMPLETO (con datos de solución) sin
+# que se les pida membresía: la supervisión del tenant y las cuentas de
+# servicio. El rol `docente` NO está: con Clerk lo trae toda cuenta, así que no
+# distingue a un docente de un alumno (ANV5-AUTHZ-002). Un docente ve el
+# contenido completo por ser staff de una comisión, no por el rol; eso lo
+# decide `puede_ver_contenido_completo`.
+#
+# `tutor_service`: el tutor-service inyecta pistas / misconceptions / tests
+# ocultos al system message del LLM (ADR-048/049), por eso necesita el objeto
+# entero aunque no sea docente ni alumno de la comisión.
 #
 # `execution_service` (ADR-059, epic java-execution-engine): mismo caso que
 # `tutor_service`. Necesita los test cases OCULTOS para ejecutarlos server-side
@@ -40,20 +49,26 @@ from academic_service.schemas.tarea_practica import TareaPracticaOut
 # seguridad: el que entra ve las soluciones de todo el banco.
 FULL_CONTENT_ROLES: frozenset[str] = frozenset(
     {
-        "docente",
         "docente_admin",
         "superadmin",
-        "jtp",
-        "auxiliar",
         "tutor_service",
         "execution_service",
     }
 )
 
 
-def is_full_content_role(user: User) -> bool:
-    """True si el caller puede ver el contenido con datos de solución."""
-    return bool(user.roles & FULL_CONTENT_ROLES)
+async def puede_ver_contenido_completo(session: AsyncSession, user: User) -> bool:
+    """True si el caller puede ver el banco con datos de solución.
+
+    Pasa quien trae un rol de `FULL_CONTENT_ROLES` o es staff de alguna
+    comisión (`usuarios_comision`). El banco de ejercicios cuelga de la materia
+    y lo comparten las comisiones, por eso alcanza con ser staff de una
+    cualquiera. Para lo que pertenece a una comisión (una TP y sus casos de
+    prueba) el criterio es `assert_comision_access` sobre esa comisión.
+    """
+    if user.roles & FULL_CONTENT_ROLES:
+        return True
+    return bool(await comisiones_del_usuario(session, user.id))
 
 
 def sanitize_ejercicio_for_student(ej: EjercicioRead) -> EjercicioRead:

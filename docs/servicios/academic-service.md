@@ -66,17 +66,17 @@ Todas las rutas (salvo health) leen la identidad de los headers del [api-gateway
 | `POST` | `/{id}/publish`, `/{id}/archive` | `tarea_practica:update` + membresía de la comisión | Transiciones de estado. |
 | `POST` | `/{id}/new-version` | `tarea_practica:create` + membresía de la comisión | Clona y enlaza por `parent_tarea_id`. |
 | `GET` | `/{id}/versions` | `tarea_practica:read` | Cadena de versiones con `is_current`. |
-| `GET` | `/{id}/test-cases?include_hidden=` | `tarea_practica:read` | Casos de prueba; los ocultos solo para roles privilegiados ([ADR-034](../adr/034-test-cases-jsonb-en-tp.md)). |
+| `GET` | `/{id}/test-cases?include_hidden=` | `tarea_practica:read` | Casos de prueba. Exige acceso a la comisión del TP (`assert_comision_access`): el alumno inscripto ve los públicos de un TP publicado; los ocultos (`include_hidden=true`) son para el staff de esa comisión o supervisión ([ADR-034](../adr/034-test-cases-jsonb-en-tp.md)). |
 | `GET`, `POST`, `PATCH`, `DELETE` | `/{id}/ejercicios[/{ejercicio_id}]` | `tarea_practica:read/update`; las escrituras + membresía de la comisión | Ejercicios del TP (tabla `tp_ejercicios`), saneados para el alumno. |
 | `POST` | `/api/v1/tareas-practicas/generate` | `tarea_practica:create` | Borrador de TP con IA ([ADR-036](../adr/036-tp-gen-caller-academic-service.md)): prompt de governance + contexto RAG + ai-gateway. |
 
 ### Plantillas de TP (`routes/tareas_practicas_templates.py`, [ADR-016](../adr/016-tp-template-instance.md))
 
-`/api/v1/tareas-practicas-templates`: CRUD, `POST /{id}/publish`, `/{id}/archive`, `/{id}/new-version`, `GET /{id}/instances`, `GET /{id}/prompt`, `GET /{id}/versions`. Permiso `tarea_practica_template:*`; las escrituras exigen además ser staff de alguna comisión de la materia de la plantilla (`assert_staff_de_materia`), o supervisión. Crear una plantilla **no** crea instancias: el TP se crea en cada comisión y, si sale de una plantilla, queda con `template_id` y `has_drift=false`.
+`/api/v1/tareas-practicas-templates`: CRUD, `POST /{id}/publish`, `/{id}/archive`, `/{id}/new-version`, `GET /{id}/instances`, `GET /{id}/prompt`, `GET /{id}/versions`. Permiso `tarea_practica_template:*`; las escrituras exigen además ser staff de alguna comisión de la materia de la plantilla (`assert_staff_de_materia`), o supervisión. `GET /{id}/instances` exige lo mismo, porque devuelve los TPs con sus casos de prueba completos. Crear una plantilla **no** crea instancias: el TP se crea en cada comisión y, si sale de una plantilla, queda con `template_id` y `has_drift=false`.
 
 ### Banco de ejercicios (`routes/ejercicios.py`, [ADR-047](../adr/047-ejercicio-primera-clase-reusable.md)/[048](../adr/048-ejercicio-schema-pedagogico.md))
 
-`/api/v1/ejercicios`: CRUD con permiso `ejercicio:*`. Crear, editar y borrar exigen además ser staff de alguna comisión de la materia del ejercicio, o supervisión; un ejercicio sin materia pide ser staff de alguna comisión, y mudarlo de materia pide serlo en la de origen y en la de destino. `POST /generate` (`ejercicio:create`) genera un borrador completo con una sola llamada al LLM. Tiene presupuesto de `EJERCICIO_GENERATOR_BUDGET_SECONDS` (240 s) y el api-gateway le da un timeout largo (270 s).
+`/api/v1/ejercicios`: CRUD con permiso `ejercicio:*`. Crear, editar y borrar exigen además ser staff de alguna comisión de la materia del ejercicio, o supervisión; un ejercicio sin materia pide ser staff de alguna comisión, y mudarlo de materia pide serlo en la de origen y en la de destino. El listado y el detalle devuelven el ejercicio completo (casos ocultos, pistas, banco socrático) solo a quien es staff de alguna comisión, a supervisión y a las cuentas de servicio; el resto recibe la vista saneada. `POST /generate` (`ejercicio:create`) genera un borrador completo con una sola llamada al LLM. Tiene presupuesto de `EJERCICIO_GENERATOR_BUDGET_SECONDS` (240 s) y el api-gateway le da un timeout largo (270 s).
 
 ### Campus (`routes/unidades.py`, `routes/plantillas_campus.py`)
 
@@ -139,7 +139,7 @@ Variables de [`config.py`](../../apps/academic-service/src/academic_service/conf
 ## 6. Invariantes y gotchas
 
 - **Identidad por headers**: `get_current_user` exige `X-User-Id`, `X-Tenant-Id` **y** `X-User-Email`; sin ellos responde 401. No valida JWT.
-- **Con Clerk toda cuenta trae `estudiante,docente`**: el control real entre alumno y docente es por membresía (`assert_comision_member`), no por rol. El filtro de contenido sensible de `services/content_visibility.py` (`FULL_CONTENT_ROLES`: tests ocultos, pistas, banco socrático) es por rol e incluye `docente`.
+- **Con Clerk toda cuenta trae `estudiante,docente`**: el control real entre alumno y docente es por membresía (`assert_comision_member`), no por rol. El filtro de contenido sensible de `services/content_visibility.py` (tests ocultos, pistas, banco socrático) sigue la misma regla: `puede_ver_contenido_completo` deja pasar al staff de alguna comisión y a los roles de `FULL_CONTENT_ROLES`, que son solo supervisión (`superadmin`, `docente_admin`) y cuentas de servicio (`tutor_service`, `execution_service`). El rol `docente` no está en esa lista.
 - **Bulk-import centralizado acá** ([ADR-029](../adr/029-bulk-import-inscripciones.md), [ADR-030](../adr/030-deprecate-enrollment-service.md)): una entidad nueva va a `SUPPORTED_ENTITIES` de `services/bulk_import.py` y a `_RESOURCE_BY_ENTITY` de `routes/bulk.py`.
 - **CTR apunta a la instancia, nunca a la plantilla** ([ADR-016](../adr/016-tp-template-instance.md)): `Episode.problema_id = TareaPractica.id`. Editar una instancia que sale de una plantilla la marca `has_drift=true`.
 - **Versionado inmutable**: un TP `published` no se edita; se crea otra versión con `new-version`.
