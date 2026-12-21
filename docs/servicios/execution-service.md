@@ -36,7 +36,7 @@ Roles aceptados: `estudiante`, `docente`, `docente_admin`, `jtp`, `auxiliar`, `s
 |---|---|---|
 | `POST` | `/api/v1/executions` | Encola una ejecución y responde 202 `{execution_id, state, quota_remaining}`. Body: `ejercicio_id`, `source_code` (≤ 100 000), `comision_id?`, `episode_id?`, `modo` (`tests` corre los casos, `libre` corre una vez con `stdin`), `stdin` (≤ 10 000). 503 si la ejecución está apagada o la comisión no está habilitada, 503 si no se puede contar la cuota, 429 si se agotó. |
 | `GET` | `/api/v1/executions/{id}` | Estado y resultado. Solo el dueño (mismo usuario y tenant); un id ajeno da 404. |
-| `GET` | `/health`, `/health/ready` | `redis` y `docker` (ambos críticos). |
+| `GET` | `/health`, `/health/ready` | `redis` y `runner` (ambos críticos). `runner` consulta el `/health/live` del execution-runner. |
 | `GET` | `/health/live`, `/` | Liveness. |
 
 Orden en el `POST`: interruptor general y habilitación por comisión (el staff no pasa por el filtro de comisión, sí por el interruptor) → cuota → encolado. La corrida corre en un `BackgroundTask`.
@@ -98,7 +98,7 @@ Variables de [`config.py`](../../apps/execution-service/src/execution_service/co
 - **El cupo de la corrección lo elige el rol `correccion_ia`**, que solo agrega el evaluation-service. No el rol de staff: con Clerk toda cuenta trae `docente`, y el api-gateway pisa `X-User-Roles`.
 - **Un fallo de infraestructura o una corrida vacía no emiten evento CTR** (`ctr_emitter.should_emit`): el labeler lee `failed == 0` como "pasó todo" y etiquetaría N4 un episodio donde no corrió nada.
 - **Sin `episode_id` no hay evento**: el panel de prueba del docente corre fuera de todo episodio.
-- **Readiness del execution-service**: el check `docker` corre `docker version` en el proceso del execution-service, cuya imagen no instala el cliente de Docker ni monta el socket. Revisar qué reporta en el despliegue antes de usarlo como probe.
+- **Readiness del execution-service**: chequea Redis y el `/health/live` del execution-runner, no Docker: este proceso no tiene el cliente ni el socket. El liveness del runner dice que el proceso responde, no que el daemon de Docker esté sano; una falla de Docker se ve en las corridas (503).
 
 ## 7. Correr y testear
 

@@ -51,7 +51,7 @@ Control de acceso, en [`routes/analytics.py`](../../apps/analytics-service/src/a
 | `GET` | `/cohort/{comision_id}/adversarial-events` | comisión | `intento_adverso_detectado` de la cohorte ([ADR-019](../adr/019-guardrails-fase-a.md)). |
 | `GET` | `/cohort/{comision_id}/integrity-events` | comisión | Pestaña perdida, copia y pega intentadas (HU-090). |
 | `POST` | `/ab-test-profiles` | headers | A/B testing de profiles del clasificador contra un gold standard (ver sección 4). |
-| `GET` | `/governance/events` | headers | Eventos adversos cross-cohorte con filtros y cursor. |
+| `GET` | `/governance/events` | headers + `superadmin`/`docente_admin` | Eventos adversos cross-cohorte con filtros y cursor. 403 sin rol de administración. |
 | `GET` | `/student/me/reflections` | headers | Reflexiones propias. |
 
 ### `/api/v1/analytics/pedagogia` (`routes/pedagogia.py`)

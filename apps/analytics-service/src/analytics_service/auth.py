@@ -94,3 +94,24 @@ async def require_gateway_auth(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Firma del gateway ausente o invalida y token de servicio ausente o invalido",
         )
+
+
+# Roles de administración del tenant. Con Clerk toda cuenta trae `docente`, así
+# que el rol `docente` NO alcanza para las vistas institucionales: hace falta
+# uno de estos dos, que el gateway solo asigna a los admins configurados.
+ADMIN_ROLES = frozenset({"superadmin", "docente_admin"})
+
+
+async def require_admin(x_user_roles: str | None = Header(default=None)) -> None:
+    """Exige rol de administración (superadmin o docente_admin).
+
+    Para vistas que abarcan TODO el tenant (panel pedagógico, eventos de
+    governance): no se aíslan por membresía de comisión. El gateway ya validó
+    el JWT y escribió ``X-User-Roles``; acá solo se chequea el rol.
+    """
+    roles = {r.strip() for r in (x_user_roles or "").split(",") if r.strip()}
+    if not (roles & ADMIN_ROLES):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Requiere rol de administración (superadmin o docente_admin).",
+        )

@@ -32,9 +32,10 @@ from collections.abc import Sequence
 from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
 
+from analytics_service.auth import require_admin
 from analytics_service.db import get_academic_engine, get_classifier_engine, get_ctr_engine
 from analytics_service.routes.analytics import get_tenant_id
 
@@ -63,21 +64,6 @@ _APROPIACION_ORTOGONAL: frozenset[str] = frozenset({"autonomo"})
 _APROPIACION_SIN_CLASIFICAR: frozenset[str] = frozenset({"sin_clasificar"})
 # Orden canónico de presentación de los perfiles.
 _APROPIACION_ORDER = ["apropiacion_reflexiva", "apropiacion_superficial", "delegacion_pasiva"]
-
-_ADMIN_ROLES = frozenset({"superadmin", "docente_admin"})
-
-
-async def require_admin(x_user_roles: str | None = Header(default=None)) -> None:
-    """Exige rol de administración. El panel admin ve TODAS las comisiones del
-    tenant, así que no se aísla por membresía de comisión (a diferencia de los
-    endpoints de cohorte). El gateway ya valida el JWT; acá solo chequeamos rol."""
-    roles = {r.strip() for r in (x_user_roles or "").split(",") if r.strip()}
-    if not (roles & _ADMIN_ROLES):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Requiere rol de administración (superadmin o docente_admin).",
-        )
-
 
 # ── Schemas de salida ────────────────────────────────────────────────────
 
