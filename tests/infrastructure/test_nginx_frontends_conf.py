@@ -29,9 +29,7 @@ def test_no_hay_valores_fijos_de_usuario() -> None:
     for h in HEADERS:
         for m in re.finditer(rf"proxy_set_header\s+{h}\s+(\S+);", t):
             assert m.group(1) == '""', f"{h} se fija a un valor: {m.group(1)}"
-    assert not re.search(
-        r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", t, re.I
-    )
+    assert not re.search(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", t, re.I)
 
 
 def test_proxy_api_vacia_encabezados_de_usuario() -> None:
