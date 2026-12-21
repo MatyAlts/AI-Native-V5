@@ -88,7 +88,7 @@ perfiles.
 | `/api/` | proxy al api-gateway por la red interna |
 
 Variables de Vite: se cargan como **Build Args**, no como variables de runtime
-(Vite las incrusta al compilar). El Dockerfile declara solo estas:
+(Vite las incrusta al compilar). El Dockerfile declara estas:
 
 | Build Arg | Para qué |
 |---|---|
@@ -98,10 +98,14 @@ Variables de Vite: se cargan como **Build Args**, no como variables de runtime
 | `SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, `SENTRY_PROJECT` | Subida de sourcemaps. Si se cargan y la subida falla, falla el build. Los `.map` se borran de la imagen igual. |
 | `FRONTEND_CACHEBUST` | Cambiar su valor fuerza a recompilar si EasyPanel sirve un bundle viejo por caché de build. |
 
-`VITE_STUDENT_APP_URL` (web-teacher) y `VITE_INSTRUMENTOS_HABILITADOS`
-(web-student) existen en el código pero **no son ARG del Dockerfile**: cargarlas
-como Build Arg en EasyPanel no llega al bundle. Para usarlas hay que agregar el
-`ARG`/`ENV` en `infrastructure/frontends.Dockerfile`.
+Dos Build Args más, opcionales:
+
+- `VITE_INSTRUMENTOS_HABILITADOS` (web-student): solo `true` muestra los
+  cuestionarios de investigación (ADR-053); vacía o ausente, quedan ocultos.
+- `VITE_STUDENT_APP_URL` (web-teacher): URL pública del web-student, para el
+  link a los instrumentos que copia el docente. Vacía o ausente, el bundle usa
+  el origen del propio web-teacher, que solo sirve si el web-student se sirve
+  en el mismo dominio.
 
 Dos detalles del nginx de la imagen:
 

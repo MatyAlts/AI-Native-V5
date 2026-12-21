@@ -32,6 +32,15 @@ ENV VITE_SENTRY_ENVIRONMENT=$VITE_SENTRY_ENVIRONMENT
 # Hash del commit desplegado.
 ARG VITE_SENTRY_RELEASE=
 ENV VITE_SENTRY_RELEASE=$VITE_SENTRY_RELEASE
+# Cuestionarios de investigacion del web-student (ADR-053): solo `true` los
+# muestra; vacio o ausente los deja ocultos.
+ARG VITE_INSTRUMENTOS_HABILITADOS=
+ENV VITE_INSTRUMENTOS_HABILITADOS=$VITE_INSTRUMENTOS_HABILITADOS
+# URL publica del web-student, para el link de instrumentos que arma el
+# web-teacher. ARG sin ENV ni default: el web-teacher usa `??`, asi que un
+# string vacio daria un link relativo al dominio del docente. El RUN del build
+# la borra del entorno si llega vacia, y el bundle cae al fallback.
+ARG VITE_STUDENT_APP_URL
 # Subida de sourcemaps. ARG sin ENV: solo existen en la etapa builder.
 ARG SENTRY_AUTH_TOKEN=
 ARG SENTRY_ORG=
@@ -86,7 +95,8 @@ COPY apps/web-landing/ apps/web-landing/
 COPY tests/fixtures/ tests/fixtures/
 
 # Build de los 4 frontends. Cada uno produce apps/<name>/dist/.
-RUN pnpm --filter @platform/web-admin   build \
+RUN if [ -z "${VITE_STUDENT_APP_URL:-}" ]; then unset VITE_STUDENT_APP_URL; else export VITE_STUDENT_APP_URL; fi \
+ && pnpm --filter @platform/web-admin   build \
  && pnpm --filter @platform/web-teacher build \
  && pnpm --filter @platform/web-student build \
  && pnpm --filter @platform/web-landing build
