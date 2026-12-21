@@ -33,6 +33,8 @@ from academic_service.schemas.tarea_practica import (
 from academic_service.services.comision_service import (
     OVERSIGHT_ROLES,
     assert_comision_access,
+    assert_comision_member,
+    assert_staff_de_materia,
 )
 from academic_service.services.content_visibility import (
     sanitize_ejercicio_for_student,
@@ -287,7 +289,8 @@ async def generate_tarea_practica(  # noqa: PLR0912, PLR0915
     Errores:
       - 400 si materia_id no existe o no pertenece al tenant.
       - 502 si el ai-gateway falla o el LLM devuelve JSON invalido.
-      - 403 (Casbin) si el caller es estudiante.
+      - 403 si el caller no es staff de una comisión de la materia (ni
+        supervisión), o si manda un `comision_id` del que no es staff.
 
     Manejo del pool (P-9 / A2.4): NO tomamos la sesión DB por `Depends(get_db)`
     (que la retendría durante los hasta 3×90s del LLM, agotando el pool bajo
@@ -315,6 +318,11 @@ async def generate_tarea_practica(  # noqa: PLR0912, PLR0915
     # hacía tras el RAG) para consolidar todo el uso de DB en una sola ventana.
     consigna_plantilla: str | None = None
     async with tenant_session(user.tenant_id) as db:
+        # Primero la membresía: el rol `docente` lo trae toda cuenta, y generar
+        # gasta LLM con la clave de la materia y usa su material de cátedra.
+        await assert_staff_de_materia(db, user, req.materia_id)
+        if req.comision_id is not None:
+            await assert_comision_member(db, user, req.comision_id)
         stmt = select(Materia).where(Materia.id == req.materia_id)
         materia = (await db.execute(stmt)).scalar_one_or_none()
         if materia is None:
@@ -329,6 +337,9 @@ async def generate_tarea_practica(  # noqa: PLR0912, PLR0915
             stmt_t = select(TareaPracticaTemplate).where(
                 TareaPracticaTemplate.id == req.template_id,
                 TareaPracticaTemplate.tenant_id == user.tenant_id,
+                # Solo un template de la materia del pedido: la consigna de
+                # otra materia no entra al prompt.
+                TareaPracticaTemplate.materia_id == req.materia_id,
                 TareaPracticaTemplate.deleted_at.is_(None),
             )
             template_obj = (await db.execute(stmt_t)).scalar_one_or_none()
