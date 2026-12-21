@@ -1,47 +1,31 @@
 # evaluation-service
 
-Rúbricas, corrección asistida, calificaciones finales
+Ciclo de las entregas de trabajos prácticos (crear, marcar ejercicios, entregar, calificar, devolver), corrección asistida por IA, propuesta de devolución, Excel de estado académico para Moodle y pedidos de ayuda por errores de la plataforma.
 
-**Puerto**: 8004
-**Features**: db, events
+**Puerto**: 8004 · **Base**: `academic_main` (compartida, con `alembic_version_evaluation` propia)
 
-## Desarrollo local
+## Correr en local
+
+Desde la raíz del repo:
 
 ```bash
-# Desde la raíz del monorepo
-cd apps/evaluation-service
-uv run uvicorn evaluation_service.main:app --reload --port 8004
+uv run uvicorn evaluation_service.main:app --host 127.0.0.1 --port 8004 --reload
+curl http://127.0.0.1:8004/health/live
+```
 
-# Chequear que responde
-curl http://localhost:8004/health
+Migraciones (los cambios a `entregas`/`calificaciones` van por este Alembic, no por el del academic-service):
+
+```bash
+ACADEMIC_DB_URL=postgresql+asyncpg://postgres:postgres@localhost:5432/academic_main \
+  uv run alembic -c apps/evaluation-service/alembic.ini upgrade head
 ```
 
 ## Tests
 
 ```bash
-uv run pytest
+uv run pytest apps/evaluation-service/tests -v
 ```
 
-## Estructura
+## Documentación
 
-```
-evaluation-service/
-├── src/evaluation_service/
-│   ├── __init__.py
-│   ├── main.py           # FastAPI app + lifespan
-│   ├── config.py         # Settings Pydantic
-│   ├── observability.py  # OpenTelemetry + structlog
-│   └── routes/
-│       ├── __init__.py
-│       └── health.py     # /health endpoints
-├── tests/
-│   └── test_health.py
-├── pyproject.toml
-├── Dockerfile
-└── README.md
-```
-
-## Próximas fases
-
-Esta es la versión F0 (esqueleto). La lógica se desarrolla en fases siguientes
-según [docs/plan-detallado-fases.md](../../docs/plan-detallado-fases.md).
+Ver [docs/servicios/evaluation-service.md](../../docs/servicios/evaluation-service.md).

@@ -1,167 +1,128 @@
-# Systemd timers — backup automatico para VPS sin Kubernetes
+# Units de systemd para el backup diario
 
-Estos archivos reemplazan al `ops/k8s/backup-cronjob.yaml` (que requiere
-Kubernetes) cuando la stack corre en un VPS con `docker-compose.prod.yml`.
+`platform-backup.service` y `platform-backup.timer` programan
+`scripts/backup.sh` en un host Linux con systemd: todos los días a las 03:00
+(con hasta 5 minutos de demora aleatoria; si el host estaba apagado, corre al
+volver), retención de 30 días y un tope de 30 minutos por corrida.
 
-## Instalacion en el VPS UTN
+## Estado
+
+Son plantillas. Nada en el repositorio indica que estén instaladas en el host
+de producción: verificarlo con `systemctl list-timers platform-backup.timer`
+antes de contar con el backup. Hay que ajustarlas antes de instalarlas:
+
+- `WorkingDirectory` y `ExecStart` apuntan a un directorio de checkout que ya
+  no corresponde a la estructura del repositorio. Cambiarlos por la ruta real
+  del checkout en el host.
+- `User=ops` / `Group=ops`: el usuario tiene que existir y poder escribir en
+  `/var/backups/platform` y leer `ATTESTATIONS_DIR`.
+- `PG_HOST=127.0.0.1` supone que Postgres publica el puerto en el host. Si
+  corre solo en la red interna de los contenedores, el unit no llega.
+- La línea `Documentation=` apunta a una ruta del host que puede no existir;
+  es solo informativa.
+
+Para un despliegue en EasyPanel sin acceso al systemd del host, ver la
+alternativa con contenedor al final.
+
+## Qué respalda `scripts/backup.sh`
+
+| Qué | Cómo | Requisito |
+|---|---|---|
+| `academic_main`, `ctr_store`, `classifier_db`, `content_db` | `pg_dump` formato custom, compresión 9 | Usuario `backup_user` (abajo) y `PG_BACKUP_PASSWORD`. |
+| Redis | `BGSAVE` y copia de `dump.rdb` | `REDIS_DUMP_PATH` apuntando al archivo; sin eso solo pide el snapshot. |
+| MinIO | `mc mirror` de `MINIO_BUCKETS` y `tar` | Binario `mc` en el PATH y credenciales. El default de `MINIO_BUCKETS` es `materiales,ctr-archive`; los servicios usan por default `materials` (content) y `correcciones` (evaluation): revisarlo. |
+| Attestations Ed25519 | `tar` de `attestations-*.jsonl` | `ATTESTATIONS_DIR` existente. Solo aplica si el servicio de attestation corre en el mismo host, cosa que el ADR-021 no prevé. |
+| Manifiesto | SHA-256 de todo lo anterior | — |
+| Copia remota | `aws s3 sync` (`s3://...`) o `rclone copy` | `REMOTE_BACKUP_URL` y la herramienta instalada. Si falta la herramienta, el script imprime `ERROR` pero termina bien: el backup queda solo local. |
+
+Los dumps se llaman `.sql.gz` pero son formato custom: se restauran con
+`pg_restore` directo, sin `zcat`.
+
+## Instalación
 
 ```bash
-# 1. Copiar los archivos al systemd del sistema
-sudo cp infrastructure/systemd/platform-backup.service /etc/systemd/system/
-sudo cp infrastructure/systemd/platform-backup.timer /etc/systemd/system/
+# 1. Copiar y ajustar las rutas (ver "Estado")
+sudo cp infrastructure/systemd/platform-backup.{service,timer} /etc/systemd/system/
 
-# 2. Crear el archivo de env vars protegido (modo 600)
+# 2. Secretos, modo 600
 sudo mkdir -p /etc/platform
-sudo tee /etc/platform/backup.env >/dev/null <<EOF
-PG_BACKUP_PASSWORD=poner_la_password_del_user_backup_user_aca
+sudo tee /etc/platform/backup.env >/dev/null <<'EOF'
+PG_BACKUP_PASSWORD=<password-de-backup_user>
+REMOTE_BACKUP_URL=<s3://bucket/prefijo o rclone:remoto:bucket/prefijo>
 EOF
 sudo chmod 600 /etc/platform/backup.env
-sudo chown root:root /etc/platform/backup.env
 
-# 3. Crear el user backup_user en Postgres con permisos solo de READ
-docker exec -it platform-prod-postgres psql -U postgres -c "
-CREATE USER backup_user WITH PASSWORD 'CAMBIAR';
+# 3. Usuario de solo lectura en Postgres (no lo crea init-dbs.sql)
+psql -h <host-postgres> -U postgres <<'SQL'
+CREATE USER backup_user WITH PASSWORD '<password-de-backup_user>';
 GRANT CONNECT ON DATABASE academic_main, ctr_store, classifier_db, content_db TO backup_user;
-\\c academic_main; GRANT pg_read_all_data TO backup_user;
-\\c ctr_store; GRANT pg_read_all_data TO backup_user;
-\\c classifier_db; GRANT pg_read_all_data TO backup_user;
-\\c content_db; GRANT pg_read_all_data TO backup_user;
-"
+GRANT pg_read_all_data TO backup_user;
+SQL
 
-# 4. Habilitar y arrancar el timer
+# 4. Activar
 sudo systemctl daemon-reload
 sudo systemctl enable --now platform-backup.timer
-
-# 5. Verificar
 sudo systemctl list-timers platform-backup.timer
-sudo systemctl status platform-backup.timer
 ```
 
-## Operacion
+`pg_read_all_data` es un rol predefinido de Postgres 14 o posterior y vale
+para todas las bases del clúster.
+
+## Operación
 
 ```bash
-# Disparar manualmente (sin esperar al timer)
-sudo systemctl start platform-backup.service
-
-# Ver logs del backup
-sudo journalctl -u platform-backup.service -n 100
-
-# Ver proxima ejecucion
-sudo systemctl list-timers platform-backup.timer
-
-# Pausar (no ejecuta mas backups hasta re-enable)
-sudo systemctl disable --now platform-backup.timer
-```
-
-## Verificar que el backup funciono
-
-```bash
-# Hoy
-ls -lh /var/backups/platform/$(date +%Y-%m-%d)/
-
-# Verificar manifest
+sudo systemctl start platform-backup.service       # correrlo ahora
+sudo journalctl -u platform-backup.service -n 100  # logs
+ls -lh /var/backups/platform/$(date +%Y-%m-%d)/    # resultado del día
 cat /var/backups/platform/$(date +%Y-%m-%d)/manifest-*.txt
 ```
 
-Deberias ver 4 archivos `.sql.gz` (una por base) + `attestations-*.tar.gz` (si
-hubo episodios cerrados) + `manifest-*.txt`.
+El unit no tiene `OnFailure=`: una corrida fallida queda en el journal y nadie
+se entera. Revisarlo a diario o agregar un aviso.
 
-## Restore (DR drill)
+## Restore de prueba
 
-**HACER ESTO ANTES DEL PRIMER DIA DEL PILOTO**. Un backup sin restore probado no
-es un backup.
-
-```bash
-# Stage 1: probar restore en una base temporaria
-docker exec -it platform-prod-postgres psql -U postgres -c "CREATE DATABASE academic_main_restore_test;"
-
-zcat /var/backups/platform/YYYY-MM-DD/academic_main-*.sql.gz \
-  | docker exec -i platform-prod-postgres pg_restore \
-    -U postgres \
-    -d academic_main_restore_test \
-    --no-owner --no-privileges
-
-# Stage 2: verificar conteos
-docker exec -it platform-prod-postgres psql -U postgres -d academic_main_restore_test \
-  -c "SELECT count(*) FROM episodes;"
-
-# Stage 3: limpiar
-docker exec -it platform-prod-postgres psql -U postgres -c "DROP DATABASE academic_main_restore_test;"
-```
-
-## Que se guarda
-
-1. **4 bases Postgres** (custom format, compress=9):
-   - `academic_main` — comisiones, usuarios, episodes, tareas-practicas
-   - `ctr_store` — eventos CTR append-only (cadena criptografica)
-   - `classifier_db` — clasificaciones N4 con classifier_config_hash
-   - `content_db` — materiales + chunks pgvector (RAG)
-
-2. **Redis** — RDB snapshot via BGSAVE. Cubre streams `ctr.p0..ctr.p7`,
-   `attestation.requests`, sesiones de tutor, y rate-limit counters.
-   Configurar `REDIS_DUMP_PATH` apuntando al `dump.rdb` montado del container.
-
-3. **MinIO** — `mc mirror` de los buckets configurados en `MINIO_BUCKETS`
-   (default `materiales,ctr-archive`). Requiere `MINIO_ACCESS_KEY` +
-   `MINIO_SECRET_KEY` y el binario `mc` en PATH.
-
-4. **`/var/lib/platform/attestations/attestations-*.jsonl`** — firmas Ed25519
-   del integrity-attestation-service. **Evidencia criptografica de la tesis**
-   — perderlos invalida la cadena de custodia.
-
-5. **`manifest-*.txt`** — checksums SHA-256 de todos los archivos.
-
-## Upload off-site (CRITICO)
-
-Sin upload off-site, los backups viven en el mismo VPS que la prod. Un crash
-del VPS = piloto perdido. Setear `REMOTE_BACKUP_URL` en `/etc/platform/backup.env`:
+Antes del primer día del piloto:
 
 ```bash
-# Opcion 1: S3 (AWS) — requiere aws-cli instalado
-REMOTE_BACKUP_URL=s3://mi-bucket-backups/ai-native-n4
-
-# Opcion 2: Backblaze B2 / Google Cloud / Azure — via rclone
-REMOTE_BACKUP_URL=rclone:b2-remote:mi-bucket/ai-native-n4
+psql -h <host-postgres> -U postgres -c "CREATE DATABASE academic_main_restore_test;"
+pg_restore -h <host-postgres> -U postgres -d academic_main_restore_test \
+  --no-owner --no-privileges /var/backups/platform/AAAA-MM-DD/academic_main-*.sql.gz
+psql -h <host-postgres> -U postgres -d academic_main_restore_test -c "SELECT count(*) FROM comisiones;"
+psql -h <host-postgres> -U postgres -c "DROP DATABASE academic_main_restore_test;"
 ```
 
-El script hace `aws s3 sync` o `rclone copy` despues del manifest.
+`scripts/restore.sh` no sirve para `classifier_db` ni `content_db` (su lista
+de bases está desactualizada); para esas, `pg_restore` como arriba.
 
-## Deploy en EasyPanel (sin acceso a systemd del host)
+## Alternativa sin systemd: contenedor con cron
 
-Si el VPS corre `docker-compose.prod.yml` via EasyPanel y no tenes acceso al
-systemd del host, en lugar de los timers podes correr el backup como container
-sidecar con cron. Sumar al compose:
+Si no hay acceso al systemd del host, el script puede correr en un contenedor
+con cron dentro de la red de la plataforma. Esta plantilla **no está probada**
+ni incluida en ningún compose:
 
 ```yaml
 backup:
   image: postgres:16-alpine
-  container_name: platform-prod-backup
   restart: unless-stopped
   command: >
-    sh -c "apk add --no-cache redis minio-client bash dcron &&
-           echo '0 3 * * * /opt/scripts/backup.sh' > /etc/crontabs/root &&
+    sh -c "apk add --no-cache bash redis dcron &&
+           echo '0 3 * * * /bin/bash /opt/scripts/backup.sh' > /etc/crontabs/root &&
            crond -f"
   environment:
     PG_HOST: postgres
     PG_BACKUP_PASSWORD: ${PG_BACKUP_PASSWORD:?}
     REDIS_HOST: redis
+    REDIS_PASSWORD: ${REDIS_PASSWORD:?}
     REDIS_DUMP_PATH: /backup-src/redis/dump.rdb
-    MINIO_HOST: minio:9000
-    MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:?}
-    MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:?}
-    REMOTE_BACKUP_URL: ${REMOTE_BACKUP_URL:?}
   volumes:
     - ./scripts:/opt/scripts:ro
     - redis_data:/backup-src/redis:ro
     - /var/backups/platform:/var/backups/platform
-  depends_on:
-    - postgres
-    - redis
-    - minio
 ```
 
-## Retencion
-
-El `ExecStartPost` del service borra backups mas viejos a 30 dias. Si necesitas
-retencion mas larga (ej. archive trimestral en storage externo), agregar un
-segundo paso que copie selectivamente.
+Para respaldar MinIO hace falta además el cliente `mc` de MinIO en el
+contenedor (el paquete de Alpine no garantiza instalarlo con ese nombre), y
+para la copia remota, `aws` o `rclone`. Comprobar con una corrida manual
+(`docker exec <contenedor> bash /opt/scripts/backup.sh`) antes de confiar en
+el cron.

@@ -1,0 +1,129 @@
+# execution-service (y execution-runner)
+
+## 1. Qué hace
+
+Ejecuta código de alumnos del lado del servidor, en contenedores Docker efímeros y sin privilegios ([ADR-060](../adr/060-ejecucion-java-docker-directo-sin-judge0.md), que reemplazó a Judge0 y al [ADR-059](../adr/059-aislamiento-ejecucion-java-judge0-gestionado.md)). Es el intermediario entre el navegador y el sandbox: lee el ejercicio con sus casos ocultos, aplica cuotas por usuario, manda el código al runner, traduce el resultado a casos de prueba y, si la corrida pertenece a un episodio, registra `tests_ejecutados` en el CTR a través del tutor-service.
+
+Lenguajes: **Java** en todos los casos. **Python y PSeInt** solo para la corrección con IA (HU-015, HU-030): el alumno los ejecuta y prueba en el navegador (Pyodide y el intérprete de [`packages/pseint`](../../packages/pseint/), [ADR-064](../adr/064-pseint-interprete-propio.md)).
+
+Plano: **pedagógico-evaluativo** (alimenta el CTR). El **execution-runner** vive en el mismo paquete (`runner_main.py`) y es el único componente con acceso al socket de Docker.
+
+## 2. Puerto, base de datos y dependencias
+
+| Componente | Puerto | Imagen | Acceso |
+|---|---|---|---|
+| execution-service | `8013` | [`Dockerfile`](../../apps/execution-service/Dockerfile) (`execution_service.main:app`) | Expuesto por el api-gateway en `/api/v1/executions`. **Sin** socket de Docker. |
+| execution-runner | `8015` | [`Dockerfile.runner`](../../apps/execution-service/Dockerfile.runner) (`execution_service.runner_main:app`, instala `docker-cli`) | Solo red interna. Con `/var/run/docker.sock` montado. |
+
+| Dependencia | Para qué |
+|---|---|
+| Redis (`REDIS_URL`, DB 0) | Cuotas (`exec:quota:*`, `exec:quota-correccion:*`) y estado de cada ejecución (`exec:run:*`, TTL 600 s). |
+| [academic-service](./academic-service.md) | `GET /api/v1/ejercicios/{id}` con la cuenta de servicio `execution_service` (rol en `FULL_CONTENT_ROLES`), para leer los casos ocultos. |
+| [tutor-service](./tutor-service.md) | `POST /api/v1/episodes/{id}/run-tests` para emitir `tests_ejecutados` con el `user_id` del alumno y un `Idempotency-Key` derivado del `execution_id`. |
+| execution-runner | `POST /run` con `X-Runner-Token`. |
+
+No tiene base de datos.
+
+Lo llaman el editor del alumno ([web-student](./web-student.md)), el panel de prueba del docente ([web-teacher](./web-teacher.md)) y el [evaluation-service](./evaluation-service.md) (corrección con IA, rol interno `correccion_ia`).
+
+## 3. Endpoints
+
+### execution-service ([`routes/executions.py`](../../apps/execution-service/src/execution_service/routes/executions.py))
+
+Roles aceptados: `estudiante`, `docente`, `docente_admin`, `jtp`, `auxiliar`, `superadmin`.
+
+| Método | Ruta | Qué hace |
+|---|---|---|
+| `POST` | `/api/v1/executions` | Encola una ejecución y responde 202 `{execution_id, state, quota_remaining}`. Body: `ejercicio_id`, `source_code` (≤ 100 000), `comision_id?`, `episode_id?`, `modo` (`tests` corre los casos, `libre` corre una vez con `stdin`), `stdin` (≤ 10 000). 503 si la ejecución está apagada o la comisión no está habilitada, 503 si no se puede contar la cuota, 429 si se agotó. |
+| `GET` | `/api/v1/executions/{id}` | Estado y resultado. Solo el dueño (mismo usuario y tenant); un id ajeno da 404. |
+| `GET` | `/health`, `/health/ready` | `redis` y `docker` (ambos críticos). |
+| `GET` | `/health/live`, `/` | Liveness. |
+
+Orden en el `POST`: interruptor general y habilitación por comisión (el staff no pasa por el filtro de comisión, sí por el interruptor) → cuota → encolado. La corrida corre en un `BackgroundTask`.
+
+### execution-runner ([`runner_main.py`](../../apps/execution-service/src/execution_service/runner_main.py))
+
+| Método | Ruta | Qué hace |
+|---|---|---|
+| `POST` | `/run` | Body **solo** `{source_code, stdin, language}`, con `language` ∈ `java`/`python`/`pseint`. Header `X-Runner-Token`. Devuelve `exit_code`, `stdout`, `stderr`, `timed_out`, `compile_failed`. 503 `lenguaje_no_disponible` si se pide PSeInt sin `PSEINT_IMAGE`. |
+| `GET` | `/health/live` | `{"status": "alive", "lenguajes": [...]}`. |
+
+El caller no puede elegir imagen, banderas, límites ni montajes: todo está fijo en [`services/docker_runner.py`](../../apps/execution-service/src/execution_service/services/docker_runner.py).
+
+## 4. Sandbox
+
+Cada corrida es un `docker run --rm` con:
+
+- `--network=none`, `--read-only` con `--tmpfs=/work` (64 MB), `--cap-drop=ALL`, `--security-opt=no-new-privileges`, `--user` no root, `--log-driver=none`;
+- `--memory`, `--cpus` y `--pids-limit` desde la configuración;
+- `--name=exec-<uuid>`: al vencer el wall time se hace `docker kill` del **contenedor** por nombre, no solo del CLI (con `--rm`, matar el CLI dejaba el contenedor vivo).
+
+Con `episode_id`, los lenguajes de `executor.LENGUAJES_DE_NAVEGADOR` (`python`, `pseint`) **no se ejecutan**: todos los casos salen `skipped` (`executor.sin_ejecutar`) y no se emite evento. La salida se compara con `normalize_output`/`outputs_match` de `docker_runner.py`, que tiene que dar el mismo veredicto que [`packages/contracts/src/comparacionSalida.ts`](../../packages/contracts/src/comparacionSalida.ts); los ata [`tests/fixtures/paridad-salida.json`](../../tests/fixtures/paridad-salida.json). La excepción por caso es `ignorar_tildes`.
+
+## 5. Configuración
+
+Variables de [`config.py`](../../apps/execution-service/src/execution_service/config.py). El runner usa el mismo módulo.
+
+| Variable | Default | Para qué |
+|---|---|---|
+| `SERVICE_PORT` | `8013` | Puerto declarado (las imágenes fijan 8013 y 8015). |
+| `ENVIRONMENT` | `development` | Fuera de `development`/`dev`/`test`/`testing`, el runner exige configuración segura y no arranca sin ella. |
+| `CORS_ORIGINS`, `OTEL_ENDPOINT`, `SENTRY_DSN` | vacío, `http://127.0.0.1:4317`, vacío | Varios. |
+| `JAVA_IMAGE` | `eclipse-temurin:21-jdk` | Imagen de Java (en producción, por digest). |
+| `PYTHON_IMAGE` | `python:3.12-slim` | Imagen de Python (en producción, por digest). |
+| `PSEINT_IMAGE` | vacío | Opcional. Vacía: PSeInt responde `lenguaje_no_disponible` y la corrección PSeInt sale sin ejecutar. Se publica con [`.github/workflows/pseint-sandbox.yml`](../../.github/workflows/pseint-sandbox.yml). |
+| `RUNNER_URL`, `RUNNER_TOKEN` | `http://127.0.0.1:8015`, vacío | Conexión con el runner. En producción el token es obligatorio (≥ 32 caracteres). |
+| `EXECUTION_CPU_TIME_LIMIT_SECONDS` | `5.0` | Tiempo de CPU por corrida. |
+| `EXECUTION_WALL_TIME_LIMIT_SECONDS` | `10.0` | Tiempo de reloj; al vencer se mata el contenedor. |
+| `EXECUTION_MEMORY_LIMIT_KB` | `256000` | `--memory`. |
+| `EXECUTION_MAX_CONCURRENT_RUNS` | `8` | Techo de corridas simultáneas. |
+| `EXECUTION_MAX_PROCESSES` | `60` | `--pids-limit`. |
+| `EXECUTION_MAX_OUTPUT_BYTES` | `262144` | Salida máxima que se conserva. |
+| `EXECUTION_CPU_SHARES` | `1.0` | `--cpus`. |
+| `EXECUTION_ENABLED` | `false` | Interruptor general. Apagado, nadie ejecuta. |
+| `EXECUTION_ENABLED_COMISIONES` | vacío | CSV de comisiones habilitadas para alumnos. Vacío = todas. |
+| `REDIS_URL` | `redis://127.0.0.1:6379/0` | Cuotas y estado. |
+| `EXECUTION_QUOTA_MAX_PER_WINDOW` | `30` | Corridas por usuario por ventana. |
+| `EXECUTION_QUOTA_WINDOW_SECONDS` | `600` | Ventana de la cuota. |
+| `EXECUTION_QUOTA_CORRECCION_MAX_PER_WINDOW` | `150` | Cupo propio de la corrección con IA (HU-108). |
+| `REQUIRE_GATEWAY_SIGNATURE`, `GATEWAY_SHARED_SECRET` | `false`, vacío | Exigir la firma HMAC del api-gateway. |
+| `INTERNAL_SERVICE_TOKEN` | vacío | Se manda al academic-service y al tutor-service. Tiene que coincidir con el del tutor: sin él, los `tests_ejecutados` de ejercicios con casos ocultos se rechazan (el arranque lo loguea como error). |
+| `ACADEMIC_SERVICE_URL`, `TUTOR_SERVICE_URL` | `http://127.0.0.1:8002`, `http://127.0.0.1:8006` | Servicios llamados. |
+
+## 6. Invariantes y gotchas
+
+- **El navegador nunca habla con el sandbox**: solo con este servicio, que inyecta los casos ocultos y nunca los devuelve (`tests/unit/test_hidden_cases_no_leak.py`).
+- **El socket de Docker vive solo en el runner.** Un socket-proxy no sirve: permitir `POST /containers/create` es permitir un contenedor privilegiado con `/` montado. Que el runner no sea alcanzable desde afuera no lo garantiza el código: se verifica sobre el despliegue con [`scripts/verificar-despliegue-ejecucion.sh`](../../scripts/verificar-despliegue-ejecucion.sh). Despliegue: [`docs/EASYPANEL-DEPLOY.md`](../EASYPANEL-DEPLOY.md).
+- **Las cuotas fallan cerradas**: sin contador no se ejecuta (503), al revés que el resto de los límites del sistema.
+- **El cupo de la corrección lo elige el rol `correccion_ia`**, que solo agrega el evaluation-service. No el rol de staff: con Clerk toda cuenta trae `docente`, y el api-gateway pisa `X-User-Roles`.
+- **Un fallo de infraestructura o una corrida vacía no emiten evento CTR** (`ctr_emitter.should_emit`): el labeler lee `failed == 0` como "pasó todo" y etiquetaría N4 un episodio donde no corrió nada.
+- **Sin `episode_id` no hay evento**: el panel de prueba del docente corre fuera de todo episodio.
+- **Readiness del execution-service**: el check `docker` corre `docker version` en el proceso del execution-service, cuya imagen no instala el cliente de Docker ni monta el socket. Revisar qué reporta en el despliegue antes de usarlo como probe.
+
+## 7. Correr y testear
+
+Necesita Docker en la máquina. Desde la raíz del repo:
+
+```bash
+# Runner (único con acceso al daemon local). Sin RUNNER_TOKEN solo vale en development.
+uv run uvicorn execution_service.runner_main:app --host 127.0.0.1 --port 8015
+
+# Servicio
+EXECUTION_ENABLED=true uv run uvicorn execution_service.main:app --host 127.0.0.1 --port 8013 --reload
+curl http://127.0.0.1:8015/health/live
+
+uv run pytest apps/execution-service/tests/unit -v
+uv run pytest apps/execution-service/tests/integration -v   # contra Docker real
+```
+
+Tests: [`tests/unit/`](../../apps/execution-service/tests/unit/) (cuotas y cupo de corrección, no fuga de casos ocultos, emisión del CTR, paridad de comparación, PSeInt, arranque seguro del runner, techo de concurrencia), [`tests/integration/`](../../apps/execution-service/tests/integration/) (Docker real) y [`tests/hu079/`](../../apps/execution-service/tests/hu079/).
+
+## 8. Archivos clave
+
+- [`apps/execution-service/src/execution_service/routes/executions.py`](../../apps/execution-service/src/execution_service/routes/executions.py): API pública.
+- [`apps/execution-service/src/execution_service/runner_main.py`](../../apps/execution-service/src/execution_service/runner_main.py): runner y `verificar_configuracion_segura`.
+- [`apps/execution-service/src/execution_service/services/docker_runner.py`](../../apps/execution-service/src/execution_service/services/docker_runner.py): comando `docker run` y comparación de salida.
+- [`apps/execution-service/src/execution_service/services/executor.py`](../../apps/execution-service/src/execution_service/services/executor.py): casos, `LENGUAJES_DE_NAVEGADOR`, `sin_ejecutar`.
+- [`apps/execution-service/src/execution_service/services/quotas.py`](../../apps/execution-service/src/execution_service/services/quotas.py): cuotas.
+- [`apps/execution-service/src/execution_service/services/ctr_emitter.py`](../../apps/execution-service/src/execution_service/services/ctr_emitter.py) y [`tutor_client.py`](../../apps/execution-service/src/execution_service/services/tutor_client.py): emisión de `tests_ejecutados`.
+- [`apps/execution-service/src/execution_service/services/academic_client.py`](../../apps/execution-service/src/execution_service/services/academic_client.py): lectura del ejercicio.

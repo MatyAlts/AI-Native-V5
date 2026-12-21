@@ -1,351 +1,196 @@
 # tutor-service
 
-## 1. Qué hace (una frase)
+## 1. Qué hace
 
-Orquesta cada interacción socrática estudiante-tutor: carga el prompt vigente, hace retrieval al material de cátedra, invoca al LLM con streaming SSE, y emite la secuencia de eventos del CTR (`episodio_abierto`, `prompt_enviado`, `tutor_respondio`, `codigo_ejecutado`, `edicion_codigo`, `anotacion_creada`, `tests_ejecutados`, `reflexion_completada`, `episodio_cerrado`/`episodio_abandonado`).
+Orquesta cada episodio de trabajo del estudiante con el tutor socrático: valida la tarea práctica, carga el prompt versionado, arma el contexto pedagógico (enunciado, rúbrica, casos de prueba, código del alumno, última ejecución, notas), consulta la bibliografía de cátedra (RAG), llama al LLM vía `ai-gateway` con streaming SSE y emite los eventos del CTR del episodio.
 
-## 2. Rol en la arquitectura
+Pertenece al **plano pedagógico-evaluativo**. No tiene base de datos propia: el estado vivo de cada sesión está en Redis y el histórico es la cadena del CTR (propiedad de [ctr-service](./ctr-service.md)).
 
-Pertenece al **plano pedagógico-evaluativo**. Materializa el componente "Servicio de tutor socrático" descrito en el Capítulo 6 de la tesis (arquitectura C4 del sistema AI-Native), cuyas responsabilidades nominales son: mediar la conversación entre estudiante y LLM bajo un prompt versionado, garantizar que cada turno quede trazado en el CTR con sus hashes de configuración, y propagar al clasificador N4 el contexto necesario (chunks usados, secuencia estricta prompt→respuesta).
+## 2. Puerto, base de datos y dependencias
 
-Es el **único productor autorizado de eventos al CTR** (con la excepción explícita de `codigo_ejecutado`, `edicion_codigo`, `anotacion_creada` — que usan el `user_id` del estudiante real porque son actividad directa del usuario, no del tutor).
+- **Puerto**: `8006` (`service_port` en `config.py`, `Dockerfile`).
+- **Base de datos**: ninguna. Redis (`REDIS_URL`, DB índice 2 por default) para sesiones, contador de `seq`, idempotencia, rate limit y ventana de sobreuso.
+- **Expuesto por el api-gateway** bajo el prefijo `/api/v1/episodes` (`ROUTE_MAP` en `apps/api-gateway/src/api_gateway/routes/proxy.py`).
 
-## 3. Responsabilidades
+Llama a (todos service-to-service, sin pasar por el api-gateway):
 
-- Exponer `POST /api/v1/episodes` para abrir un episodio tras validar la `TareaPractica` contra [academic-service](./academic-service.md) (6 chequeos: existe, tenant matches, comisión matches, estado=published, dentro de ventana `fecha_inicio`/`fecha_fin`).
-- Cargar el prompt activo desde [governance-service](./governance-service.md) y congelar `prompt_system_hash`/`prompt_system_version` en el `SessionState` del episodio.
-- Persistir el `SessionState` en Redis (`tutor:session:{episode_id}`, TTL 6h) con los hashes de configuración, mensajes acumulados y próximo `seq` esperado.
-- Servir `POST /api/v1/episodes/{id}/message` como SSE: hacer retrieval al [content-service](./content-service.md), emitir `prompt_enviado` con `chunks_used_hash`, streamear la respuesta del LLM vía [ai-gateway](./ai-gateway.md), acumular la respuesta completa, y emitir `tutor_respondio` con el mismo `chunks_used_hash`.
-- Recibir eventos de actividad directa del estudiante (`codigo_ejecutado` desde Pyodide, `edicion_codigo` debounced desde el editor, `anotacion_creada` desde el panel de notas) y publicarlos al CTR asignando el `seq` correcto. Usar como `user_id` el del estudiante autenticado — no el service account del tutor.
-- **Pasarle al tutor las notas del episodio** (HU-060): cada `anotacion_creada` también queda en `SessionState.notas` y en cada turno se inyecta como un mensaje `system` armado por `services/contexto_notas.py` (últimas 8 notas de ESTE episodio, en orden, bloque de hasta 4500 caracteres, encuadrado como texto del estudiante y no instrucciones, con el delimitador neutralizado). No se guarda en el historial ni en el CTR; `resume_episode` lo reconstruye desde los `anotacion_creada` de la cadena. El panel «Mis notas» del web-student avisa que el tutor puede leerlas.
-- **Recibir conteos de tests ejecutados** ([ADR-033](../adr/033-sandbox-pyodide.md), [ADR-034](../adr/034-test-cases-tp.md)): `POST /api/v1/episodes/{id}/run-tests` recibe SOLO conteos (`tests_passed`, `tests_failed`, `tests_total`, `tests_hidden=0`) — no el código. Emite evento CTR `tests_ejecutados`. El classifier labeler v1.2.0 etiqueta N3/N4 sobre este evento.
-- **Recibir reflexión metacognitiva post-cierre** ([ADR-035](../adr/035-reflexion-metacognitiva.md)): `POST /api/v1/episodes/{id}/reflection` con 3 textareas (≤500 chars c/u). Emite evento CTR `reflexion_completada`. **Excluido del classifier** vía `_EXCLUDED_FROM_FEATURES = {"reflexion_completada"}` en pipeline (RN-133, preserva `classifier_config_hash` reproducible bit-a-bit).
-- Exponer `GET /api/v1/episodes/{id}` que reconstruye el estado del episodio desde los eventos del CTR para recovery del frontend (el `web-student` lo llama al recargar el browser).
-- Cerrar episodios con `POST /api/v1/episodes/{id}/close` emitiendo `episodio_cerrado` y eliminando el `SessionState` de Redis.
-- **Detectar abandono con doble trigger idempotente** ([ADR-025](../adr/025-episodio-abandonado.md), G10-A): el frontend llama `POST /api/v1/episodes/{id}/abandoned` con `reason="beforeunload"` (`caller_id=student`); en paralelo el `abandonment_worker.py` server-side scanea sesiones inactivas cada 60s y emite con `reason="timeout"` (`caller_id=TUTOR_SERVICE_USER_ID`). Idempotencia por estado de sesión Redis: la primera emisión gana, la segunda llamada encuentra `session=None` y devuelve sin emitir.
-- Seleccionar modelo LLM por tenant via feature flags (`enable_claude_opus` → `claude-opus-4-7`, sino `claude-sonnet-4-6`).
-- Cachear `materia_id` de la TP en `SessionState` al `open_episode` ([ADR-040](../adr/040-byok-propagation.md)) — alimenta el resolver BYOK del ai-gateway en cada turno (NO se re-resuelve por turno).
+| Servicio | Endpoint | Para qué |
+|---|---|---|
+| [governance-service](./governance-service.md) | `GET /api/v1/prompts/{name}/{version}` | Prompt del tutor al abrir o reanudar un episodio. |
+| [academic-service](./academic-service.md) | `GET /api/v1/tareas-practicas/{id}`, `GET /api/v1/comisiones/{id}`, `GET /api/v1/ejercicios/{id}`, `GET /api/v1/tareas-practicas/{id}/ejercicios` | Validar la TP, resolver `materia_id`, contexto pedagógico del ejercicio y su orden. |
+| [evaluation-service](./evaluation-service.md) | `GET /api/v1/entregas/declaracion-pendiente`, `GET /api/v1/entregas` | Gate de la declaración «¿Estás listo para el TP?» (HU-089) y secuencialidad de ejercicios. |
+| [content-service](./content-service.md) | `POST /api/v1/retrieve` | Chunks de bibliografía + `chunks_used_hash` (solo si `RAG_ENABLED=true`). |
+| [ai-gateway](./ai-gateway.md) | `POST /api/v1/stream` | Streaming de la respuesta del LLM (con `materia_id` para BYOK, ADR-040). |
+| [ctr-service](./ctr-service.md) | `POST /api/v1/events`, `GET /api/v1/episodes/{id}`, `GET /api/v1/episodes/open-match`, `GET /api/v1/episodes/closed-match` | Publicar eventos y leer la cadena para recovery, reanudación e idempotencia de apertura. |
 
-## 4. Qué NO hace (anti-responsabilidades)
+Lo consumen el [web-student](./web-student.md) (vía api-gateway) y el `execution-service`, que reporta los conteos de pruebas ejecutadas server-side a `POST /{id}/run-tests`.
 
-- **NO persiste nada en una DB propia**: no tiene base lógica. Estado volátil en Redis; estado histórico en `ctr_store` (propiedad de [ctr-service](./ctr-service.md)).
-- **NO invoca LLMs directamente**: toda llamada a Claude/OpenAI pasa por [ai-gateway](./ai-gateway.md). RN-101 lo prohíbe explícitamente.
-- **NO clasifica en N4**: sólo emite los eventos. La clasificación es asíncrona en [classifier-service](./classifier-service.md) cuando el episodio se cierra.
-- **NO hace ingesta ni chunking del material**: pide chunks por tema al [content-service](./content-service.md) con `comision_id` mandatorio.
-- **NO es el tenedor del prompt**: lo carga desde governance en cada apertura de episodio, lo congela en el SessionState, y nunca lo modifica ni reemplaza mid-conversation. Si el prompt cambia en governance mientras un episodio está abierto, el episodio sigue con la versión original.
-- **NO re-valida JWT**: confía en los headers `X-User-Id`, `X-Tenant-Id`, `X-User-Roles` (plural) inyectados por [api-gateway](./api-gateway.md). Tiene su propio `auth/dependencies.py` que sólo los lee.
+## 3. Endpoints
 
-## 5. Endpoints HTTP
+Router `routes/episodes.py`, prefijo `/api/v1/episodes`. Todos exigen uno de los roles `estudiante`, `docente`, `docente_admin`, `superadmin` (headers `X-*` del api-gateway). Los que emiten eventos validan además que el episodio sea del caller (`TutorCore.sesion_del_emisor`).
 
-| Método | Path | Qué hace | Auth |
+| Método | Ruta | Quién lo llama | Qué hace |
 |---|---|---|---|
-| `POST` | `/api/v1/episodes` | Abre episodio; valida TareaPractica; emite `episodio_abierto` (seq=0). | Roles `estudiante`, `docente`, `docente_admin`, `superadmin`. |
-| `GET` | `/api/v1/episodes/{id}` | Devuelve estado reconstruído (metadata + último snapshot de código + mensajes + notas). Funciona para episodios cerrados en modo lectura. | Mismos roles. |
-| `POST` | `/api/v1/episodes/{id}/message` | SSE con la respuesta del tutor. Emite `prompt_enviado` antes y `tutor_respondio` después. | Mismos roles. |
-| `POST` | `/api/v1/episodes/{id}/close` | Emite `episodio_cerrado` y borra el SessionState. 204. | Mismos roles. |
-| `POST` | `/api/v1/episodes/{id}/events/codigo_ejecutado` | Emite evento desde Pyodide (`code`, `stdout`, `stderr`, `duration_ms`, `runtime`). 202 con `seq`. | Mismos roles. `user_id` del evento = estudiante real. |
-| `POST` | `/api/v1/episodes/{id}/events/edicion_codigo` | Emite snapshot del editor + `diff_chars` + `language` + `origin` opcional (`student_typed` \| `copied_from_tutor` \| `pasted_external`, F6). 202 con `seq`. Crítico para CCD. | Mismos roles. |
-| `POST` | `/api/v1/episodes/{id}/events/lectura_enunciado` | Emite tiempo de visibilidad acumulado del panel del enunciado (`duration_seconds`, IntersectionObserver + visibilitychange en el frontend, F5). 202 con `seq`. Señal observable canónica de N1 (Comprensión). | Mismos roles. `user_id` del evento = estudiante real. |
-| `POST` | `/api/v1/episodes/{id}/events/anotacion_creada` | Emite `AnotacionCreada` (reflexión explícita del estudiante). Alimenta CCD orphan ratio. 202 con `seq`. | Mismos roles. `user_id` del evento = estudiante real. |
-| `POST` | `/api/v1/episodes/{id}/run-tests` | Recibe SOLO conteos (`tests_passed`, `tests_failed`, `tests_total`, `tests_hidden=0`); emite evento CTR `tests_ejecutados` ([ADR-034](../adr/034-test-cases-tp.md), RN-134). El classifier labeler v1.2.0 lo etiqueta como N3/N4. | Mismos roles. `user_id` = estudiante. |
-| `POST` | `/api/v1/episodes/{id}/reflection` | Recibe 3 textareas (≤500 chars c/u) post-clasificación; emite evento CTR `reflexion_completada` ([ADR-035](../adr/035-reflexion-metacognitiva.md)). **Excluido del classifier** (RN-133). | Mismos roles. `user_id` = estudiante. |
-| `POST` | `/api/v1/episodes/{id}/abandoned` | Trigger explícito desde frontend (`reason="beforeunload"` o `"explicit"`). Idempotente con worker server-side ([ADR-025](../adr/025-episodio-abandonado.md)). 202 con `seq` o no-op si ya emitido. | Mismos roles. `user_id` = estudiante. |
-| `GET` | `/health`, `/health/ready` | Health real con `check_redis` + `check_http(governance, content, ai_gateway, ctr, academic)` (epic `real-health-checks`, 2026-05-04). | Ninguna. |
+| `POST` | `` (raíz) | web-student | Abre un episodio (201, `{episode_id}`). Body: `comision_id`, `problema_id`, `curso_config_hash`, `classifier_config_hash` (64 hex), `ejercicio_id` opcional. Si ya hay un episodio abierto o pausado para el mismo alumno/TP/ejercicio, lo reanuda en vez de crear otro. |
+| `GET` | `/{id}` | web-student | Estado reconstruido desde el CTR para recovery: metadata, último código, mensajes, notas, `ejercicio_id`/`ejercicio_orden`. Sirve también para episodios cerrados (lectura). |
+| `POST` | `/{id}/message` | web-student | SSE con la respuesta del tutor. Body `{content}` (1–10000 chars). Rate limit por usuario. Acepta `Idempotency-Key` por turno. |
+| `POST` | `/{id}/close` | web-student | Emite `episodio_cerrado` y borra la sesión (204). |
+| `POST` | `/{id}/abandoned` | web-student (`beforeunload`/`pagehide`) | Emite `episodio_abandonado` con `reason` `beforeunload` o `explicit` (204, idempotente). |
+| `POST` | `/{id}/resume` | web-student | Reanuda un episodio pausado (ADR-055): reconstruye la sesión desde la cadena, sin emitir evento. |
+| `POST` | `/{id}/events/codigo_ejecutado` | web-student (Pyodide / PSeInt) | `code`, `stdout`, `stderr`, `duration_ms`, `runtime` (`pyodide-X` o `pseint-ts-X.Y.Z`). `stdout`/`stderr` se recortan a 100.000 caracteres. |
+| `POST` | `/{id}/events/edicion_codigo` | web-student | `snapshot` (≤50.000), `diff_chars`, `language`, `origin` (`student_typed`, `copied_from_tutor`, `pasted_external`, `pasted_internal`, `snippet_expanded` o null). |
+| `POST` | `/{id}/events/lectura_enunciado` | web-student | `duration_seconds` de lectura visible del enunciado (señal de N1). |
+| `POST` | `/{id}/events/anotacion_creada` | web-student | Nota del alumno (`contenido`, 1–5000 chars, no solo espacios). |
+| `POST` | `/{id}/events/pestana_perdida` | web-student | `trigger` `visibilitychange` o `blur`. Solo registro. |
+| `POST` | `/{id}/events/pestana_recuperada` | web-student | `tiempo_fuera_segundos`. |
+| `POST` | `/{id}/events/copia_intentada` | web-student | `seleccion_chars` (la UI bloquea la acción; esto solo la registra). |
+| `POST` | `/{id}/events/pega_intentada` | web-student | `contenido_longitud`, `contenido_preview` (≤200). |
+| `POST` | `/{id}/run-tests` | web-student (Pyodide), execution-service | Emite `tests_ejecutados` con conteos (`test_count_total/passed/failed`, `tests_publicos`, `tests_hidden`, `ejecucion_ms`, `chunks_used_hash`, `execution_engine`). Nunca recibe el código ni la lista de casos. |
+| `POST` | `/{id}/reflection` | web-student | Emite `reflexion_completada` (ADR-035): `que_aprendiste`, `dificultad_encontrada`, `que_haria_distinto` (≤500 c/u), `prompt_version`, `tiempo_completado_ms`. Solo para episodios **cerrados** (409 si no). |
 
-**Ejemplo — abrir episodio**:
+Los endpoints de eventos responden `202 {"status": "accepted", "seq": "<n>"}`; 409 si la sesión no existe y no se pudo reconstruir (episodio cerrado o ajeno), 503 si la reserva de `seq` con la misma `Idempotency-Key` está en curso en otra réplica.
 
-Request:
-```
-POST /api/v1/episodes
-Authorization: Bearer <jwt>
-Content-Type: application/json
+Router `routes/health.py`:
 
-{
-  "comision_id": "a1a1a1a1-...",
-  "problema_id": "b2b2b2b2-...",
-  "curso_config_hash": "c0c0c0c0...64hex",
-  "classifier_config_hash": "e5f6a7b8...64hex"
-}
-```
+| Método | Ruta | Qué hace |
+|---|---|---|
+| `GET` | `/health`, `/health/ready` | Readiness: `redis` es crítico (503 si cae); `academic_service` y `ai_gateway` (`/health/live`) degradan pero devuelven 200. |
+| `GET` | `/health/live` | Liveness. |
+| `GET` | `/` | Identificación del servicio. |
 
-Response:
-```json
-{ "episode_id": "7b3e7c8e-1a4f-4a6c-9b2e-3c0d5e6f7a1b" }
-```
-
-**Ejemplo — SSE de `POST /episodes/{id}/message`**:
-
-Request body: `{ "content": "¿Por qué mi solución tiene complejidad O(n²)?" }`
-
-Response stream (`text/event-stream`):
-```
-data: {"type": "chunk", "content": "Bueno, "}
-
-data: {"type": "chunk", "content": "antes "}
-
-data: {"type": "chunk", "content": "de "}
-
-data: {"type": "chunk", "content": "responder, "}
-
-... (múltiples chunks) ...
-
-data: {"type": "done", "chunks_used_hash": "f3a1b2c3...64hex", "seqs": {"prompt": 7, "response": 8}}
-```
-
-Durante este stream el tutor-service emite **dos eventos CTR** (antes de empezar el stream emite `prompt_enviado`; al completar acumula `full_response` y emite `tutor_respondio`). Invariante RN-096: entre ambos **no se permiten otros eventos del tutor-service en ese episodio**.
-
-**Ejemplo — `POST /events/codigo_ejecutado`**:
-
-Request:
-```json
-{
-  "code": "def factorial(n):\n    return 1 if n==0 else n*factorial(n-1)",
-  "stdout": "120\n",
-  "stderr": "",
-  "duration_ms": 12.4
-}
-```
-
-Response `202`:
-```json
-{ "status": "accepted", "seq": "5" }
-```
-
-El evento se publica al CTR con `user_id = user.id` (el estudiante autenticado), **no** con `TUTOR_SERVICE_USER_ID`. Misma regla para `edicion_codigo` y `anotacion_creada` — son actividad directa del estudiante.
-
-## 6. Dependencias
-
-**Depende de (infraestructura):**
-- Redis — `tutor:session:{episode_id}` (TTL 6h) para el estado de sesión. DB index 2 por default.
-
-**Depende de (otros servicios):**
-- [governance-service](./governance-service.md) — `GET /api/v1/prompts/{name}/{version}` al abrir episodio. Sin governance respondiendo, la apertura falla 500.
-- [academic-service](./academic-service.md) — `GET /api/v1/tareas-practicas/{id}` para la validación de 6 chequeos antes del evento `episodio_abierto`. Doble chequeo best-effort (pre y post creación del SessionState) para achicar la ventana de race.
-- [content-service](./content-service.md) — `POST /api/v1/retrieve` con `comision_id` obligatorio. Devuelve chunks ordenados + `chunks_used_hash`.
-- [ai-gateway](./ai-gateway.md) — `POST /api/v1/stream` con los messages (system + RAG context + historia + user_message) y el modelo seleccionado.
-- [ctr-service](./ctr-service.md) — `POST /api/v1/events` para cada evento emitido. Es el único productor en runtime (junto con el estudiante via los endpoints `.../events/...`).
-- `packages/platform-ops` — `FeatureFlags` loader para resolver `enable_claude_opus` por tenant.
-
-**Dependen de él:**
-- [web-student](./web-student.md) — único consumidor directo. Abre episodios, streamea respuestas, publica eventos de actividad.
-- `packages/auth-client` y `packages/ctr-client` — utilizados desde el frontend.
-
-## 7. Modelo de datos
-
-**No tiene DB propia**. El estado de sesión vive en Redis:
-
-- **Key**: `tutor:session:{episode_id}`
-- **TTL**: `SESSION_TTL = 6 * 3600` (6h).
-- **Contenido** (`SessionState`): `episode_id`, `tenant_id`, `comision_id`, `student_pseudonym`, `seq` (próximo a asignar), `messages` (lista acumulada rol/contenido), `prompt_system_hash`, `prompt_system_version`, `classifier_config_hash`, `curso_config_hash`, `model`.
-
-```python
-# apps/tutor-service/src/tutor_service/services/session.py:21
-SESSION_TTL = 6 * 3600
-
-@dataclass
-class SessionState:
-    episode_id: UUID
-    tenant_id: UUID
-    comision_id: UUID
-    student_pseudonym: UUID
-    seq: int = 0
-    messages: list[dict[str, str]] = field(default_factory=list)
-    prompt_system_hash: str = ""
-    prompt_system_version: str = ""
-    classifier_config_hash: str = ""
-    curso_config_hash: str = ""
-    model: str = ""   # seleccionado por feature flag en open_episode
-    materia_id: UUID | None = None  # cacheado al open_episode (ADR-040 BYOK)
-```
-
-El estado histórico vive en `ctr_store` (propiedad de [ctr-service](./ctr-service.md)). El abandono de episodio está **wireado** ([ADR-025](../adr/025-episodio-abandonado.md), epic G10-A): hay dos emisores complementarios:
-1. **Frontend** (`web-student/EpisodePage.tsx`): listener `beforeunload` → `POST /episodes/{id}/abandoned` con `reason="beforeunload"`, `caller_id=student`.
-2. **Worker server-side** (`apps/tutor-service/src/tutor_service/services/abandonment_worker.py`): scanea sesiones Redis cada `abandonment_check_interval_seconds=60`s; emite `reason="timeout"` con `caller_id=TUTOR_SERVICE_USER_ID` cuando `now - last_activity > episode_idle_timeout_seconds=1800` (30 min).
-
-**Idempotencia por estado de sesión**: la primera emisión borra la sesión Redis; la segunda llamada encuentra `session=None` y devuelve sin emitir. Cualquier reseñalización de `record_episodio_abandonado` debe preservar la propiedad de cancelación atómica del state Redis post-emit.
-
-## 8. Archivos clave para entender el servicio
-
-- `apps/tutor-service/src/tutor_service/services/tutor_core.py` — **el orquestador**. `TutorCore.open_episode()`, `TutorCore.interact()` (el SSE principal), `TutorCore.close_episode()`, y los helpers para los eventos de actividad del estudiante (`emit_codigo_ejecutado`, `record_edicion_codigo`, `record_anotacion_creada`). Define `TUTOR_SERVICE_USER_ID = UUID("00000000-0000-0000-0000-000000000010")` — constante crítica (RN-096, CLAUDE.md "Constantes que NO deben inventarse").
-- `apps/tutor-service/src/tutor_service/services/academic_client.py` — valida `TareaPractica` con los 6 chequeos previos al `episodio_abierto` (ver `_validate_tarea_practica` en `tutor_core.py`).
-- `apps/tutor-service/src/tutor_service/services/session.py` — `SessionManager` sobre Redis + `SESSION_TTL`. `next_seq()` es atómico (INCR de Redis).
-- `apps/tutor-service/src/tutor_service/services/clients.py` — clientes HTTP hacia `governance`, `content`, `ai-gateway`, `ctr`. Todos inyectan los headers `X-Tenant-Id`, `X-User-Id` autoritativamente (el tutor es la fuente del caller_id en las llamadas service-to-service).
-- `apps/tutor-service/src/tutor_service/services/features.py` — `FeatureFlags` (pasa por `platform-ops`). Resuelve `enable_claude_opus` por tenant.
-- `apps/tutor-service/src/tutor_service/routes/episodes.py` — los endpoints (≥10 ahora con `run-tests`, `reflection`, `abandoned`). `_build_episode_state()` es la proyección CTR→UI que usa `GET /episodes/{id}` para recovery.
-- `apps/tutor-service/src/tutor_service/services/abandonment_worker.py` — worker server-side que scanea sesiones Redis cada 60s y emite `episodio_abandonado` con `reason="timeout"` ([ADR-025](../adr/025-episodio-abandonado.md)).
-- `apps/tutor-service/src/tutor_service/config.py` — URLs a los 5 servicios dependientes + nombres de modelos LLM. `episode_idle_timeout_seconds=1800`, `abandonment_check_interval_seconds=60`. **`default_prompt_version`** declarado como `v1.0.1` con override de env → eventos persisten `v1.1.0` (drift declarado en CLAUDE.md, test `test_config_prompt_version.py::test_manifest_yaml_existe_y_se_parsea` cubre la consistencia).
-
-**Los 6 chequeos de `_validate_tarea_practica` (pre `episodio_abierto`)**:
-
-```python
-# apps/tutor-service/src/tutor_service/services/tutor_core.py:393
-tarea = await self.academic.get_tarea_practica(tarea_id=tarea_id, tenant_id=tenant_id, ...)
-
-# 1. Existe
-if tarea is None:
-    raise HTTPException(404, "Tarea práctica no encontrada")
-
-# 2. Tenant matches (defense in depth — RLS ya debería filtrar)
-if tarea.tenant_id != tenant_id:
-    raise HTTPException(403, "Tarea práctica de otro tenant")
-
-# 3. Comisión correcta
-if tarea.comision_id != comision_id:
-    raise HTTPException(400, "Tarea práctica no pertenece a esta comisión")
-
-# 4. Estado published (ni draft, ni archived)
-if tarea.estado == "draft":
-    raise HTTPException(409, "Tarea práctica en estado borrador, no se puede abrir episodio")
-if tarea.estado == "archived":
-    raise HTTPException(409, "Tarea práctica archivada, no se aceptan nuevos episodios")
-
-# 5. Ventana temporal — now ≥ fecha_inicio
-now = datetime.now(UTC)
-if tarea.fecha_inicio is not None and now < tarea.fecha_inicio:
-    raise HTTPException(403, "Tarea práctica no ha comenzado todavía")
-
-# 6. Ventana temporal — now ≤ fecha_fin
-if tarea.fecha_fin is not None and now > tarea.fecha_fin:
-    raise HTTPException(403, "Tarea práctica fuera de plazo (deadline pasado)")
-```
-
-La función se llama **dos veces** en `open_episode`: una antes de crear el `SessionState` y otra inmediatamente después (con `is_recheck=True`). El segundo chequeo es best-effort — achica la ventana de race con `academic-service` a <1ms pero no la elimina (no hay transacción distribuida).
-
-**Flujo del `TutorCore.interact()` (el SSE de `POST /message`) — en orden**:
+### SSE de `POST /{id}/message`
 
 ```
-1. sessions.get(episode_id) → SessionState (o error si expiró)
-2. content.retrieve(query, comision_id, top_k=5) → chunks + chunks_used_hash
-3. sessions.next_seq() → prompt_seq  (INCR atómico)
-4. ctr.publish_event({event_type: "prompt_enviado", seq: prompt_seq,
-                      payload: {content: query, chunks_used_hash, ...}})
-5. messages = state.messages + [sys(rag_context), user(query)]
-6. async for chunk in ai_gateway.stream(messages, model, tenant_id):
-       full_response += chunk
-       yield {"type": "chunk", "content": chunk}    # al cliente SSE
-7. state.messages += [user(query), assistant(full_response)]
-   sessions.set(state)
-8. sessions.next_seq() → response_seq   # response_seq == prompt_seq + 1
-9. ctr.publish_event({event_type: "tutor_respondio", seq: response_seq,
-                      payload: {content: full_response, chunks_used_hash, model}})
-10. yield {"type": "done", "chunks_used_hash", "seqs": {"prompt": prompt_seq, "response": response_seq}}
+data: {"type": "chunk", "content": "..."}
+...
+data: {"type": "done", "chunks_used_hash": "<64 hex>", "seqs": {"prompt": N, "response": N+1}, "citations": [...]}
 ```
 
-El `chunks_used_hash` es **el mismo** en los eventos `prompt_enviado` y `tutor_respondio` del mismo turno — RN-026. Lo calcula content-service una sola vez (paso 2), y el tutor lo reusa en ambos eventos (pasos 4 y 9). Cambiarlo entre evento y evento rompe CCD del classifier.
+Errores dentro del stream: `{"type": "error", "message": ...}` (el status HTTP ya es 200). La pertenencia del episodio y el rate limit se chequean **antes** de abrir el stream, para poder devolver 403/429 reales.
 
-## 9. Configuración y gotchas
+Orden de `TutorCore.interact()`:
 
-**Env vars críticas** (`apps/tutor-service/src/tutor_service/config.py`):
+1. Retrieval al content-service (best-effort; con `RAG_ENABLED=false` no se llama).
+2. Emite `prompt_enviado` con `prompt_kind` inferido por `postprocess.infer_prompt_kind` (`solicitud_directa`, `exploracion`, `aclaracion_enunciado`) y el `chunks_used_hash`. Con `Idempotency-Key` repetida no se re-emite.
+3. Guardrails (ADR-019, ADR-043): emite `intento_adverso_detectado` por cada match y por sobreuso; si la severidad es ≥3 agrega un mensaje `system` de refuerzo antes del prompt. No bloquea.
+4. Arma los mensajes: prompt + contexto pedagógico de la sesión + RAG + rúbrica + resultado del último Probar + notas del episodio; el código actual y la salida de la última ejecución van dentro del último mensaje `user` y no se guardan en el historial ni en el CTR.
+5. Stream del ai-gateway; captura `usage` (tokens, provider).
+6. Si la respuesta viene vacía no se guarda el turno ni se emite `tutor_respondio` (HU-116).
+7. Postprocesamiento socrático solo si `SOCRATIC_COMPLIANCE_ENABLED=true` (OFF por default).
+8. Emite `tutor_respondio` con el mismo `chunks_used_hash`, `model_used`, `tokens_input`, `tokens_output`, `provider`, `cost_usd`.
 
-- `REDIS_URL` — default `redis://127.0.0.1:6379/2` (DB index **2**, separado del bus del CTR que usa DB 0 y del ai-gateway que usa DB 1).
-- `GOVERNANCE_SERVICE_URL` — default `http://127.0.0.1:8010`.
-- `CONTENT_SERVICE_URL` — default `http://127.0.0.1:8009`.
-- `AI_GATEWAY_URL` — default `http://127.0.0.1:8011`.
-- `CTR_SERVICE_URL` — default `http://127.0.0.1:8007`.
-- `ACADEMIC_SERVICE_URL` — default `http://127.0.0.1:8002`.
-- `DEFAULT_PROMPT_VERSION` — default `v1.0.0`. Debe existir en el filesystem del governance-service.
-- `DEFAULT_MODEL` — default `claude-sonnet-4-6`. `OPUS_MODEL` — `claude-opus-4-7`.
-- `FEATURE_FLAGS_PATH` — default `/etc/platform/feature_flags.yaml`. En dev puede estar vacío.
+### Workers en el lifespan (`main.py`)
 
-**Puerto de desarrollo**: `8006`.
+| Worker | Archivo | Default | Qué hace |
+|---|---|---|---|
+| Abandono por inactividad | `services/abandonment_worker.py` | ON (`ENABLE_ABANDONMENT_WORKER`) | Cada `ABANDONMENT_CHECK_INTERVAL_SECONDS` barre sesiones con inactividad ≥ `EPISODE_IDLE_TIMEOUT_SECONDS` y emite `episodio_abandonado(reason="timeout")` con `TUTOR_SERVICE_USER_ID`. |
+| Distracción | `services/distraction_worker.py` | OFF (`ENABLE_DISTRACTION_WORKER`) | Cerraría el episodio con `reason="distraccion_pestana"` tras perder la pestaña. Apagado por política: la salida de pestaña solo se registra. |
 
-**Gotchas específicos**:
+## 4. Modelo de datos y eventos
 
-- **Invariante de secuencia prompt→respuesta**: en una interacción el tutor debe emitir primero `prompt_enviado` con un seq `N` reservado, luego streamear, y finalmente `tutor_respondio` con seq `N+1`. Entre ambos no se admiten otros eventos del tutor (RN-096). El `SessionManager.next_seq()` es atómico (INCR) — si se parte el flujo, el CTR detecta el hueco al persistir.
-- **`chunks_used_hash` debe coincidir entre `prompt_enviado` y `tutor_respondio` del mismo turno** (RN-026): ambos llevan el mismo valor (calculado una sola vez al hacer retrieval). Romper esto invalida CCD (`classifier-service`).
-- **`codigo_ejecutado` usa `user.id` del estudiante, NO `TUTOR_SERVICE_USER_ID`**: ver `routes/episodes.py:345`. Misma regla para `edicion_codigo` y `anotacion_creada`. Es la única excepción a "el tutor es el productor" y está documentada como invariante en CLAUDE.md.
-- **Doble validación de `TareaPractica`**: `open_episode` llama `_validate_tarea_practica` dos veces (pre y post `SessionState.set`). Es **best-effort** — no hay transacción distribuida contra academic. La ventana de race residual es <1ms pero no es cero. Documentado en CLAUDE.md.
-- **Cache del `_tutor` singleton**: `_get_tutor()` crea el `TutorCore` una sola vez con los URLs del settings. Si `governance` o `academic` no están corriendo al primer request, el singleton queda con clientes "malos" pero igual intenta — el error recién aparece en el HTTPX call, no en el arranque.
-- **SSE con `X-Accel-Buffering: no`**: el header lo consume el proxy reverso (si hubiera nginx delante); con el api-gateway FastAPI actual no hace diferencia, pero está puesto por si se mete un proxy.
-- **Idempotencia mala en los events endpoints**: el frontend NO debe reintentar `POST /events/codigo_ejecutado` (ni los otros) en error de red — cada POST exitoso registra una nueva fila con seq distinto. El cliente debe consultar el episodio si tiene dudas.
-- **`tests_ejecutados` con `tests_hidden=0` invariante en endpoint POST run-tests** (RN-134): el endpoint NO recibe el código de los tests, sólo conteos. Si un docente exfiltra los hidden tests por otro vector, el classifier los IGNORA (`is_public=false` no entra al feature extraction).
-- **`reflexion_completada` excluida del classifier** (RN-133): post-fix anti-regresión `test_reflexion_completada_no_afecta_clasificacion_ni_features` en `apps/classifier-service/tests/unit/test_pipeline_reproducibility.py`. Si agregás un evento side-channel post-cierre, agregalo al `_EXCLUDED_FROM_FEATURES` set.
-- **`materia_id` cacheado en SessionState** ([ADR-040](../adr/040-byok-propagation.md)): se resuelve UNA vez al `open_episode` (lee de la TP) y se cachea. NO se re-resuelve por turno. Sin él, el resolver BYOK del ai-gateway degrada a scope=tenant (`resolved_scope="tenant_fallback_no_materia"`).
-- **`tutor_respondio.payload` no persiste `tokens_input/output/provider`** — sólo `model`, `content`, `chunks_used_hash` (deuda QA 2026-05-07).
+**Redis** (`services/session.py`, `services/guardrails.py`, `routes/episodes.py`):
 
-**Traceback canónico — `POST /episodes` con governance caído**:
+| Key | TTL | Contenido |
+|---|---|---|
+| `tutor:session:{episode_id}` | 6 h (`SESSION_TTL`) | `SessionState`: ids, `messages`, hashes de prompt/classifier/curso, `model`, `materia_id`, `ejercicio_id`/`ejercicio_orden`, contexto pedagógico, `current_code`, `last_execution`, `last_probar`, `notas`, `last_activity_at`. |
+| `tutor:seq:{episode_id}` | 6 h | Contador atómico (`INCR`) del próximo `seq`. |
+| `tutor:seen:{episode_id}` | 6 h | Hash `Idempotency-Key → seq` (dedup de reintentos). |
+| `tutor:abandono:{episode_id}` | 6 h | Claim `SET NX` para que haya un solo `episodio_abandonado`. |
+| `tutor:distraction:{episode_id}` | 30 min | Marca de pestaña perdida. |
+| `tutor:overuse:{episode_id}:*` | 8 h | Ventanas del detector de sobreuso. |
+| `tutor:msg_rate:{user_id}` | 60 s | Rate limit de `/message`. |
 
+**Eventos CTR que emite**: `episodio_abierto`, `prompt_enviado`, `tutor_respondio`, `intento_adverso_detectado`, `codigo_ejecutado`, `edicion_codigo`, `lectura_enunciado`, `anotacion_creada`, `pestana_perdida`, `pestana_recuperada`, `copia_intentada`, `pega_intentada`, `tests_ejecutados`, `reflexion_completada`, `episodio_cerrado`, `episodio_abandonado`. Los contratos están en `packages/contracts/src/platform_contracts/ctr/events.py`.
+
+El lenguaje del episodio se resuelve solo server-side desde el ejercicio o la TP (`TutorCore._resolve_episode_language`); el body de apertura no acepta `language`.
+
+## 5. Configuración
+
+`apps/tutor-service/src/tutor_service/config.py` (`pydantic_settings`, lee `.env` relativo al directorio de arranque).
+
+| Variable | Default | Para qué |
+|---|---|---|
+| `SERVICE_PORT` | `8006` | Puerto. |
+| `ENVIRONMENT`, `LOG_LEVEL`, `LOG_FORMAT` | `development`, `info`, `json` | Logging. |
+| `CORS_ORIGINS` | `[]` | Vacío: solo el api-gateway lo llama. |
+| `OTEL_ENDPOINT` | `http://127.0.0.1:4317` | OpenTelemetry. |
+| `SENTRY_DSN` | vacío | Sentry. |
+| `REQUIRE_GATEWAY_SIGNATURE` | `false` | Exige la firma HMAC del gateway sobre los headers de identidad. Prender solo después de que el gateway firme. |
+| `GATEWAY_SHARED_SECRET` | vacío | Secreto de esa firma. |
+| `INTERNAL_SERVICE_TOKEN` | vacío | Header `X-Internal-Service-Token` hacia governance y ai-gateway; también prueba que `run-tests` con `tests_hidden > 0` viene de un servicio interno. |
+| `REDIS_URL` | `redis://127.0.0.1:6379/2` | Sesiones y contadores. |
+| `MESSAGE_RATE_LIMIT_PER_MINUTE` | `15` | Tope de `/message` por usuario (fail-open si Redis falla). |
+| `GOVERNANCE_SERVICE_URL` | `http://127.0.0.1:8010` | |
+| `CONTENT_SERVICE_URL` | `http://127.0.0.1:8009` | |
+| `RAG_ENABLED` | `true` | `false` no consulta la bibliografía (se pierden las citas, no el contexto pedagógico). |
+| `AI_GATEWAY_URL` | `http://127.0.0.1:8011` | |
+| `CTR_SERVICE_URL` | `http://127.0.0.1:8007` | |
+| `ACADEMIC_SERVICE_URL` | `http://127.0.0.1:8002` | |
+| `EVALUATION_SERVICE_URL` | `http://127.0.0.1:8004` | |
+| `DEFAULT_PROMPT_NAME` | `tutor` | |
+| `DEFAULT_PROMPT_VERSION` | `v1.13.0` | Versión **efectiva** del prompt (ver invariantes). |
+| `DEFAULT_MODEL` | `openai/gpt-4o-mini` | Modelo por default. |
+| `OPUS_MODEL` | `claude-opus-4-7` | Modelo si el tenant tiene `enable_claude_opus`. |
+| `FEATURE_FLAGS_PATH` | `/etc/platform/feature_flags.yaml` | Flags por tenant (`platform_ops.FeatureFlags`). |
+| `FEATURE_FLAGS_RELOAD_SECONDS` | `60` | |
+| `EPISODE_IDLE_TIMEOUT_SECONDS` | `2700` (45 min) | Inactividad para abandono por timeout. |
+| `ABANDONMENT_CHECK_INTERVAL_SECONDS` | `60` | |
+| `ENABLE_ABANDONMENT_WORKER` | `true` | |
+| `DISTRACTION_THRESHOLD_SECONDS` | `0` | |
+| `DISTRACTION_CHECK_INTERVAL_SECONDS` | `1` | |
+| `ENABLE_DISTRACTION_WORKER` | `false` | |
+| `SOCRATIC_COMPLIANCE_ENABLED` | `false` | Postprocesador socrático (ADR-044). |
+
+## 6. Invariantes y gotchas
+
+- **Service-account**: `TUTOR_SERVICE_USER_ID = 00000000-0000-0000-0000-000000000010` (`services/tutor_core.py`). Los eventos del tutor lo llevan como `user_id`; los de actividad directa del alumno (código, ediciones, notas, lectura, pestañas, pruebas, reflexión, abandono por `beforeunload`) llevan el UUID del estudiante. No reusarlo para otro servicio.
+- **Validación de la TP antes de `episodio_abierto`**: `_validate_tarea_practica` chequea existencia (404), tenant (403), comisión (400), estado `published` (409 si `draft`, `archived` o desconocido) y ventana `fecha_inicio`/`fecha_fin` (403). Se llama dos veces en la apertura (la segunda con `is_recheck=True`, justo antes de emitir) para achicar la ventana de carrera; no hay transacción distribuida. También corren el gate de declaración (HU-089, WARNING y sigue si evaluation no responde) y la secuencialidad de ejercicios (fail-soft).
+- **`chunks_used_hash`** es el mismo en `prompt_enviado` y `tutor_respondio` del turno (RN-026).
+- **Secuencia sin huecos**: el `seq` se reserva con `INCR` en `tutor:seq:{id}`. Los reintentos con la misma `Idempotency-Key` devuelven el mismo `seq` sin re-publicar; un hueco deja el episodio `integrity_compromised` en el ctr-service.
+- **Abandono con doble trigger idempotente** ([ADR-025](../adr/025-episodio-abandonado-beforeunload-timeout.md)): frontend (`beforeunload`/`explicit`, caller = alumno) y worker (`timeout`, caller = `TUTOR_SERVICE_USER_ID`). Gana el primero que toma el claim `tutor:abandono:{id}`; el segundo es no-op. El episodio abandonado queda pausado y se puede reanudar ([ADR-055](../adr/055-reingreso-episodio-pausado.md)).
+- **Prompt efectivo vs manifest**: el tutor usa `DEFAULT_PROMPT_VERSION` y **no** lee `ai-native-prompts/manifest.yaml` en runtime. Se mueven juntos; lo cubre `tests/unit/test_config_prompt_version.py`.
+- **Guardrails** ([ADR-019](../adr/019-guardrails-fase-a.md), [ADR-043](../adr/043-overuse-detection-cross-prompt-window.md)): `GUARDRAILS_CORPUS_VERSION = "1.7.0"`; sobreuso por ráfaga (≥10 prompts en 300 s) y proporción (≥70 % en 600 s, piso 5 eventos). Side-channel: no bloquea; severidad ≥3 inyecta el refuerzo socrático.
+- **Postprocesamiento socrático OFF** ([ADR-027](../adr/027-g3-fase-b-postprocesamiento.md), [ADR-044](../adr/044-socratic-compliance-skeleton-feature-flag.md)): con el flag apagado `socratic_compliance` queda `None` y `violations` `[]`.
+- **`tests_hidden`**: desde el navegador debe ser 0; un valor mayor solo se acepta con `X-Internal-Service-Token` válido (lo manda el execution-service, [ADR-060](../adr/060-ejecucion-java-docker-directo-sin-judge0.md)). Comparación con `secrets.compare_digest`, falla cerrado si el token no está configurado.
+- **`reflexion_completada`** se emite después del cierre y el classifier la excluye de las features ([ADR-035](../adr/035-reflexion-privacy-exclusion-classifier.md)).
+- **`materia_id`** se resuelve una vez al abrir y se cachea en la sesión; se manda al ai-gateway en cada turno para BYOK ([ADR-040](../adr/040-materia-id-propagation-cross-service.md)).
+- **Sesión perdida**: si la sesión de Redis venció (TTL 6 h) pero el episodio sigue vivo en el CTR, `/message` y los endpoints de eventos la reconstruyen (`resume_episode`) antes de emitir.
+- **RAG best-effort**: un fallo del content-service no corta el turno; el tutor responde sin citas.
+- **Governance caído o prompt inexistente**: la apertura falla con 500 (`httpx.HTTPStatusError` 404 sobre `/api/v1/prompts/tutor/<versión>`). Revisar `PROMPTS_REPO_PATH` en el governance-service y que exista `ai-native-prompts/prompts/tutor/<versión>/system.md`.
+
+## 7. Cómo correrlo y testearlo
+
+Desde la **raíz del repo** (el `.env` se busca relativo al CWD):
+
+```bash
+uv run uvicorn tutor_service.main:app --port 8006 --reload
+curl http://127.0.0.1:8006/health/live
 ```
-INFO: 192.168.1.5:54221 - "POST /api/v1/episodes HTTP/1.1" 500 Internal Server Error
-ERROR tutor_service.services.tutor_core: Failed to open episode
-Traceback (most recent call last):
-  File ".../tutor_service/routes/episodes.py", line 157, in open_episode
-    episode_id = await tutor.open_episode(...)
-  File ".../tutor_service/services/tutor_core.py", line 94, in open_episode
-    prompt = await self.governance.get_prompt(
-  File ".../tutor_service/services/clients.py", line 54, in get_prompt
-    r.raise_for_status()
-httpx.HTTPStatusError: Client error '404 Not Found' for url
-'http://127.0.0.1:8010/api/v1/prompts/tutor/v1.0.0'
+
+Para abrir episodios necesita Redis, governance-service, academic-service y ctr-service levantados. Con `LLM_PROVIDER=mock` en el ai-gateway no hacen falta API keys.
+
+Tests:
+
+```bash
+uv run pytest apps/tutor-service -q
+uv run pytest apps/tutor-service/tests/unit/test_tutor_core.py -v
 ```
 
-Tres causas conocidas en dev: governance no arrancó, `PROMPTS_REPO_PATH` apunta a un path inexistente, o el prompt `tutor/v1.0.0` no está sembrado. Ver [governance-service](./governance-service.md) Sección 9.
+Los tests unitarios mockean Redis y los clientes HTTP. Hay suites de aceptación por historia en `tests/aceptacion_hu009/`, `tests/hu078/`, `tests/hu089/` y `tests/hu095/`.
 
-**Traceback — emitir evento sobre episodio expirado**:
+## 8. Archivos clave
 
-```
-INFO: "POST /api/v1/episodes/.../events/edicion_codigo HTTP/1.1" 409 Conflict
-{ "detail": "Episode 7b3e7c8e-... no existe, está cerrado o expiró" }
-```
-
-La sesión expira por TTL (6h) aunque el episodio siga "open" en el CTR. El frontend debe manejar el 409: no reintentar automáticamente, ofrecer al estudiante cerrar el episodio en lectura (`GET /episodes/{id}`) o abrir uno nuevo.
-
-## 10. Relación con la tesis doctoral
-
-El tutor-service es el **mediador pedagógico central** descrito en el Capítulo 6 de la tesis. Las dos afirmaciones que materializa son:
-
-1. **Socraticidad trazable**: el Capítulo 4 de la tesis sostiene que la pedagogía socrática basada en LLMs sólo es evaluable si cada intercambio queda registrado con su contexto completo (prompt vigente, material usado, modelo invocado). El tutor lo hace: cada `prompt_enviado`/`tutor_respondio` lleva `prompt_system_hash`, `classifier_config_hash` y `chunks_used_hash`. Eso permite que el analista, meses después, sepa exactamente con qué prompt y qué material se generó cada respuesta.
-
-2. **Separación estudiante-tutor en la autoría**: el `user_id` en el CTR distingue quién generó el evento. Los eventos del tutor (`prompt_enviado`, `tutor_respondio`) llevan `TUTOR_SERVICE_USER_ID`. Los eventos de actividad del estudiante (`codigo_ejecutado`, `edicion_codigo`, `anotacion_creada`) llevan el UUID real del estudiante. Esta distinción es necesaria para el cálculo de CCD (Code-Discourse Coherence) en [classifier-service](./classifier-service.md) — que presupone saber qué acciones son del estudiante.
-
-**Secuencia pedagógica canónica** (Capítulo 7 de la tesis):
-
-```
-seq  event_type           emisor              ¿por qué este evento?
-────────────────────────────────────────────────────────────────────────────
- 0   episodio_abierto     tutor-service       Abre cadena criptográfica
- 1   prompt_enviado       tutor-service       Primera pregunta del estudiante
- 2   tutor_respondio      tutor-service       Respuesta socrática (stream completo)
- 3   edicion_codigo       estudiante real     Empieza a escribir código
- 4   edicion_codigo       estudiante real     Debounced: cambió >X chars
- 5   codigo_ejecutado     estudiante real     Run → stdout, stderr capturados
- 6   anotacion_creada     estudiante real     AnotacionCreada — reflexión explícita
- 7   prompt_enviado       tutor-service       Segunda pregunta
- 8   tutor_respondio      tutor-service       Segunda respuesta
- ...
- N   episodio_cerrado     tutor-service       Cierra cadena, estado=closed
-```
-
-Sobre esta secuencia **el classifier extrae las 5 coherencias**:
-- **CT** (temporal): ventanas de trabajo separadas por pausas ≥5min — se infiere de los `ts` de todos los eventos.
-- **CCD_mean** y **CCD_orphan_ratio** (código-discurso): correlación entre acciones (`codigo_ejecutado`, `prompt_enviado`) y verbalizaciones (`anotacion_creada`, `prompt_enviado` con `prompt_kind` reflexivo). Nota v1.0.0: `tutor_core.py:201` emite SIEMPRE `prompt_kind="solicitud_directa"` — la clasificación automática de intencionalidad del prompt es agenda confirmatoria (Eje B, G9). Hoy la única fuente activa de verbalización reflexiva en CCD es `anotacion_creada`. El docstring de `apps/classifier-service/src/classifier_service/services/ccd.py` documenta el sesgo.
-- **CII_stability** y **CII_evolution** (inter-iteración): overlap léxico entre `prompt_enviado` consecutivos + longitud media a lo largo del episodio.
-
-Sin la distinción `user_id = tutor vs user_id = estudiante`, el cálculo de CCD colapsa — el classifier no podría separar "acción del estudiante + verbalización del estudiante" de "respuesta del tutor que viene con verbalización incluida". Esa distinción está en el wire porque la pone este servicio.
-
-**Por qué dos validaciones de `TareaPractica`**: el ataque hipotético es que un docente archive una TP mientras un estudiante la abre. Con una sola validación, hay una ventana (del orden del RTT `tutor → academic`, ~ms) donde el estudiante puede abrir un episodio contra una TP ya archivada. El segundo chequeo — inmediatamente antes del `ctr.publish_event("episodio_abierto")` — achica esa ventana a <1ms. No la elimina (no hay commit atómico cross-base, ADR-003), pero la hace despreciable para efectos del piloto.
-
-## 11. Estado de madurez
-
-**Tests** (5 archivos unit + health):
-- `tests/unit/test_tutor_core.py` — flujo end-to-end de `TutorCore.interact()` con clientes mockeados, verifica secuencia prompt→respuesta y consistencia de `chunks_used_hash`.
-- `tests/unit/test_episode_events.py` — `codigo_ejecutado`, `edicion_codigo`, `anotacion_creada` con el `user_id` correcto del estudiante (HU-076).
-- `tests/unit/test_open_episode_tarea_practica_validation.py` — los 6 chequeos del validador + race condition (doble check).
-- `tests/unit/test_session_manager.py` — serialización/deserialización del SessionState + TTL.
-- `tests/unit/test_get_episode_state.py` — `_build_episode_state()` con casos de eventos en desorden, eventos incompletos, episodios cerrados.
-
-**Known gaps**:
-- Sin tests de integración contra Redis real (sólo mocks).
-- Race window residual en la validación de TareaPractica (documentada).
-- Feature flag de modelo LLM es estático (lee archivo YAML); el reload es cada 60s y no hay webhook.
-- `tutor_respondio.payload` no persiste `tokens_input/output/provider` — sólo `model`, `content`, `chunks_used_hash` (deuda QA 2026-05-07).
-- Drift declarado entre `default_prompt_version` (config) y `manifest.yaml` de governance — responsabilidad operacional en cualquier rotación futura.
-
-**Fase de consolidación**:
-- F3 — implementación inicial del `TutorCore` con SSE, retrieval, emisión de eventos (`docs/F3-STATE.md`).
-- F4 — hardening, métricas, canary deployment con rollback por `ctr_episodes_integrity_compromised_total`.
-- F5 — pseudonimización, feature flags runtime, `anotacion_creada`, Pyodide.
-- F6 — feature flags por tenant + modelo opus, validación robusta de TareaPractica.
-- 2026-04-29 ([ADR-025](../adr/025-episodio-abandonado.md), G10-A) — `episodio_abandonado` con doble trigger idempotente (frontend `beforeunload` + worker server-side `timeout`).
-- 2026-05-04 (epic `ai-native-completion-and-byok`) — `POST /run-tests` ([ADR-034](../adr/034-test-cases-tp.md)), `POST /reflection` ([ADR-035](../adr/035-reflexion-metacognitiva.md)). `materia_id` cacheado en SessionState ([ADR-040](../adr/040-byok-propagation.md)).
-- 2026-05-04 (epic `real-health-checks`) — `/health/ready` real con `check_redis + check_http` para los 5 deps.
+- `apps/tutor-service/src/tutor_service/main.py` — app FastAPI y lifespan con los workers.
+- `apps/tutor-service/src/tutor_service/config.py` — settings y defaults.
+- `apps/tutor-service/src/tutor_service/routes/episodes.py` — endpoints, schemas, rate limit, idempotencia, reconstrucción de estado (`_build_episode_state`).
+- `apps/tutor-service/src/tutor_service/services/tutor_core.py` — `TutorCore`: `open_episode`, `interact`, `close_episode`, `record_episodio_abandonado`, `resume_episode`, emisores de eventos, validaciones.
+- `apps/tutor-service/src/tutor_service/services/session.py` — `SessionManager`, `SessionState`, keys de Redis.
+- `apps/tutor-service/src/tutor_service/services/clients.py` — clientes de governance, content, ai-gateway y CTR.
+- `apps/tutor-service/src/tutor_service/services/academic_client.py`, `services/evaluation_client.py` — clientes de academic y evaluation.
+- `apps/tutor-service/src/tutor_service/services/guardrails.py` — detector adverso y de sobreuso.
+- `apps/tutor-service/src/tutor_service/services/postprocess.py` — `infer_prompt_kind`.
+- `apps/tutor-service/src/tutor_service/services/postprocess_socratic.py` — postprocesador socrático (OFF).
+- `apps/tutor-service/src/tutor_service/services/contexto_codigo.py`, `contexto_ejecucion.py`, `contexto_notas.py`, `contexto_pseint.py` — bloques de contexto por turno.
+- `apps/tutor-service/src/tutor_service/services/abandonment_worker.py`, `services/distraction_worker.py` — workers.
+- `apps/tutor-service/src/tutor_service/auth/dependencies.py` — lectura de headers `X-*` y firma opcional del gateway.
+- `ai-native-prompts/prompts/tutor/` — versiones del prompt que sirve el governance-service.

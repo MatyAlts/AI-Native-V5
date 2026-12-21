@@ -1,401 +1,450 @@
-# Deploy limpio en EasyPanel (sin GPU y sin stack externo de observabilidad/Keycloak)
+# Deploy en EasyPanel
 
-## Objetivo
-Esta guía deja la plataforma lista para desplegar en EasyPanel evitando errores por:
-- dependencias GPU,
-- servicios externos removidos (Grafana/Keycloak/Otel/Jaeger/Prometheus/Loki/keycloak-db),
-- conflictos de proxy (EasyPanel ya incluye reverse proxy),
-- builds cruzados (un servicio instalando dependencias de todo el monorepo).
+Runbook del único método de despliegue vigente de la plataforma: servicios
+construidos desde los Dockerfiles del repo y orquestados por EasyPanel, que
+pone el reverse proxy y el TLS. El mapa de qué habla con qué está en
+[`MAPA-DEPLOY.md`](MAPA-DEPLOY.md).
 
-## 1) Servicios removidos del compose
-En `infrastructure/docker-compose.prod.yml` se removieron/comentaron:
-- `keycloak-db`
-- `keycloak`
-- `otel-collector`
-- `jaeger`
-- `prometheus`
-- `loki`
-- `grafana`
+Lo que **no** está en el repo: la configuración del proyecto en EasyPanel
+(servicios creados, dominios, variables cargadas). Este documento describe lo
+que el código espera; lo que efectivamente está cargado en el panel se
+verifica en el panel.
 
-No se tocaron los demás servicios de negocio.
+## 1. Qué hay en el repo y qué se usa
 
-## 2) GPU removida
-En `apps/content-service/src/content_service/embedding/embedder.py` se forzó `device = "cpu"` para evitar runtime CUDA/NVIDIA.
+| Archivo | Uso real |
+|---|---|
+| `apps/<servicio>/Dockerfile` | Imagen de cada servicio Python. Es lo que construye EasyPanel. |
+| `apps/execution-service/Dockerfile.runner` | Imagen del `execution-runner` (mismo paquete, otro entrypoint). |
+| `infrastructure/frontends.Dockerfile` + `infrastructure/nginx-frontends.conf` | Imagen única `frontends`: build de los 4 SPA y nginx que los sirve y proxea `/api/`. |
+| `infrastructure/docker-compose.prod.yml` | Referencia de cableado (variables, dependencias, workers del CTR). No incluye `execution-service`, `execution-runner` ni `integrity-attestation-service`. Tiene diferencias con lo que leen los servicios: ver §5.8. |
+| `infrastructure/env.prod.example` | Plantilla de secretos para el compose. Incluye secciones de Keycloak y Grafana que el despliegue actual no usa. |
+| `infrastructure/pseint-sandbox.Dockerfile` + `.github/workflows/pseint-sandbox.yml` | Imagen opcional del sandbox de PSeInt, publicada en GHCR (§6.3). |
+| `scripts/backup.sh`, `scripts/restore.sh`, `infrastructure/systemd/platform-backup.*` | Backups (§9). |
+| `.github/workflows/deploy.yml` | Camino Helm/Kubernetes **no usado**. Solo tiene `workflow_dispatch`; nunca desplegó nada. |
+| `infrastructure/helm/`, `infrastructure/terraform/`, `ops/k8s/` | Material de referencia no desplegado. Ver el README de cada carpeta. |
 
-## 3) Build individual por servicio (cambio clave para EasyPanel)
-Todos los Dockerfiles Python ahora instalan **solo su paquete** de workspace con `uv sync --package <nombre-paquete> --no-dev` (en lugar de `--all-packages`).
+## 2. Componentes
 
-Esto evita que al buildear `api-gateway` (o cualquier otro) se descarguen deps de servicios no relacionados (por ejemplo, stacks de IA/GPU).
+| Componente | Imagen / Dockerfile | Puerto interno | Dominio público |
+|---|---|---:|---|
+| `frontends` | `infrastructure/frontends.Dockerfile` | 80 | Sí |
+| `api-gateway` | `apps/api-gateway/Dockerfile` | 8000 | Solo si los frontends se construyen con `VITE_API_URL` (§4) |
+| `academic-service` | `apps/academic-service/Dockerfile` | 8002 | No |
+| `evaluation-service` | `apps/evaluation-service/Dockerfile` | 8004 | No |
+| `analytics-service` | `apps/analytics-service/Dockerfile` | 8005 | No |
+| `tutor-service` | `apps/tutor-service/Dockerfile` | 8006 | No |
+| `ctr-service` | `apps/ctr-service/Dockerfile` | 8007 | No |
+| `ctr-worker-0` a `ctr-worker-7` (si se separan, §5.4) | `apps/ctr-service/Dockerfile` con `CTR_MODE=worker` | sin HTTP | No |
+| `classifier-service` | `apps/classifier-service/Dockerfile` | 8008 | No |
+| `content-service` | `apps/content-service/Dockerfile` | 8009 | No |
+| `governance-service` | `apps/governance-service/Dockerfile` | 8010 | No |
+| `ai-gateway` | `apps/ai-gateway/Dockerfile` | 8011 | No |
+| `execution-service` | `apps/execution-service/Dockerfile` | 8013 | No |
+| `execution-runner` | `apps/execution-service/Dockerfile.runner` | 8015 | **Nunca** |
+| Postgres | `pgvector/pgvector:pg16` | 5432 | No |
+| Redis | `redis:7-alpine` | 6379 | No |
+| MinIO (S3) | `minio/minio` | 9000 | No |
 
-### Matrix de build (EasyPanel)
-Para cada servicio en EasyPanel (tipo **App > Dockerfile**):
+`integrity-attestation-service` (8012, ADR-021) no forma parte de este
+despliegue: es infraestructura institucional aparte y no tiene Dockerfile.
+Ver [`pilot/attestation-deploy-checklist.md`](pilot/attestation-deploy-checklist.md).
 
-- **Build context / Ruta de compilación**: `/` — la raíz del repo.
-  > ⚠️ **Cambio obligatorio al mergear el PR #33.** Hasta ese merge los servicios
-  > de EasyPanel apuntan a `/AI-NativeV3-main`, que era el wrapper del monorepo.
-  > El PR #33 colapsa ese wrapper a la raíz, así que ese directorio **deja de
-  > existir**. Hay que actualizar la Ruta de compilación de los **13 servicios +
-  > el de frontends** ANTES de deployar: el que quede apuntando a la ruta vieja
-  > falla el build.
-- **Dockerfile path**: `apps/<servicio>/Dockerfile`.
-- **Port interno**: el `SERVICE_PORT`/`ENTRYPOINT` de cada servicio.
+## 3. Build
 
-| Servicio | Dockerfile | Puerto |
-|---|---|---:|
-| api-gateway | `apps/api-gateway/Dockerfile` | 8000 |
-| academic-service | `apps/academic-service/Dockerfile` | 8002 |
-| evaluation-service | `apps/evaluation-service/Dockerfile` | 8004 |
-| analytics-service | `apps/analytics-service/Dockerfile` | 8005 |
-| tutor-service | `apps/tutor-service/Dockerfile` | 8006 |
-| ctr-service | `apps/ctr-service/Dockerfile` | 8007 |
-| classifier-service | `apps/classifier-service/Dockerfile` | 8008 |
-| content-service | `apps/content-service/Dockerfile` | 8009 |
-| governance-service | `apps/governance-service/Dockerfile` | 8010 |
-| ai-gateway | `apps/ai-gateway/Dockerfile` | 8011 |
-| **execution-service** | `apps/execution-service/Dockerfile` | 8013 |
-| **execution-runner** | `apps/execution-service/Dockerfile.runner` | 8015 |
+Para cada servicio, en EasyPanel (App con Dockerfile):
 
-### Ejecución server-side (ADR-060) — los dos servicios nuevos
+- **Contexto de build**: la raíz del repo (`/`).
+- **Dockerfile**: la ruta de la tabla de §2.
+- **Puerto**: el de la tabla. Cada `ENTRYPOINT` fija el puerto; no hay
+  variable `SERVICE_PORT` que lo cambie en el contenedor.
 
-`execution-service` y `execution-runner` **no existían antes**: hay que crearlos,
-no redeployarlos. De a uno por vez — el VPS tiene la RAM justa.
+Todas las imágenes Python copian el repo entero (`COPY . /app`) y corren
+`uv sync --all-packages --no-dev`: cada imagen trae el workspace completo. Por
+eso el `governance-service` tiene los prompts adentro de su imagen y el
+`analytics-service` puede importar el pipeline del classifier para el A/B de
+perfiles.
 
-**Variables obligatorias.** `RUNNER_TOKEN`, `JAVA_IMAGE` y `PYTHON_IMAGE` son las
-que hacen que el runner ni arranque si faltan o están mal; `INTERNAL_SERVICE_TOKEN`
-falla en silencio, que es peor:
+### Arranque y migraciones
 
-| Variable | Dónde | Por qué |
+| Servicio | Qué hace el entrypoint |
+|---|---|
+| `academic-service`, `classifier-service`, `content-service` | `alembic upgrade head` y después uvicorn. **Si alembic falla, arranca igual** (`|| echo WARN`). Verificar `alembic_version` después de cada deploy con migraciones. |
+| `evaluation-service` | `alembic upgrade head && uvicorn`: si alembic falla, el contenedor no arranca. |
+| `ctr-service` | `docker-entrypoint.sh`: espera Postgres (TCP) y Redis (PING real), corre alembic y falla duro si no migra; después arranca según `CTR_MODE` (§5.4). |
+| Resto | Solo uvicorn. No tienen migraciones propias (el `ai-gateway` usa tablas de `academic_main`). |
+
+### Frontends
+
+`infrastructure/frontends.Dockerfile` construye `web-admin`, `web-teacher`,
+`web-student` y `web-landing` y los sirve con nginx:
+
+| Ruta | App |
+|---|---|
+| `/` | web-student |
+| `/teacher/` | web-teacher |
+| `/admin/` | web-admin |
+| `/landing/` | web-landing |
+| `/api/` | proxy al api-gateway por la red interna |
+
+Variables de Vite: se cargan como **Build Args**, no como variables de runtime
+(Vite las incrusta al compilar). El Dockerfile declara solo estas:
+
+| Build Arg | Para qué |
+|---|---|
+| `VITE_API_URL` | Base de la API. Vacía: los frontends llaman `/api/*` relativo y nginx lo proxea al gateway (recomendado). Con valor: el navegador llama directo a esa URL, y el gateway necesita dominio público y `CORS_ORIGINS`. |
+| `VITE_CLERK_PUBLISHABLE_KEY` | Clave pública de Clerk. Sin ella los frontends arrancan sin pantalla de login. |
+| `VITE_SENTRY_DSN`, `VITE_SENTRY_ENVIRONMENT`, `VITE_SENTRY_RELEASE` | Sentry de los frontends (opcional; sin DSN no se envía nada). |
+| `SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, `SENTRY_PROJECT` | Subida de sourcemaps. Si se cargan y la subida falla, falla el build. Los `.map` se borran de la imagen igual. |
+| `FRONTEND_CACHEBUST` | Cambiar su valor fuerza a recompilar si EasyPanel sirve un bundle viejo por caché de build. |
+
+`VITE_STUDENT_APP_URL` (web-teacher) y `VITE_INSTRUMENTOS_HABILITADOS`
+(web-student) existen en el código pero **no son ARG del Dockerfile**: cargarlas
+como Build Arg en EasyPanel no llega al bundle. Para usarlas hay que agregar el
+`ARG`/`ENV` en `infrastructure/frontends.Dockerfile`.
+
+Dos detalles del nginx de la imagen:
+
+- El upstream del bloque `/api/` es el nombre interno del servicio
+  api-gateway en EasyPanel, escrito fijo en `infrastructure/nginx-frontends.conf`.
+  Si se renombra el servicio, hay que editar ese archivo y reconstruir.
+- La imagen espera un archivo montado en runtime que no está en el repo.
+  Revisar los comentarios de `infrastructure/frontends.Dockerfile` antes de
+  crear el servicio: sin ese montaje nginx no arranca.
+
+## 4. Dominios y red
+
+- Publicar `frontends` (puerto 80, HTTPS en EasyPanel). Es la única entrada
+  necesaria si `VITE_API_URL` queda vacía.
+- Publicar `api-gateway` (puerto 8000) solo si los frontends se construyen con
+  `VITE_API_URL`. En ese caso, `CORS_ORIGINS` del gateway tiene que incluir el
+  origen HTTPS del frontend.
+- Ningún otro servicio necesita dominio. Se hablan por la red interna con
+  `http://<nombre-interno>:<puerto>`.
+- El `execution-runner` no debe ser alcanzable fuera de la red interna: es el
+  único contenedor con el socket de Docker montado (ADR-060, D3).
+
+No usar un nginx adicional delante: el proxy y el TLS los pone EasyPanel.
+
+## 5. Variables por servicio
+
+Nombres en mayúsculas, exactamente como figuran acá; los leen
+`pydantic-settings` desde el entorno (o desde `.env` en el directorio de
+trabajo). Las variables que un servicio no declara se ignoran sin aviso.
+
+### 5.1 Comunes a todos los servicios Python
+
+| Variable | Nota |
+|---|---|
+| `ENVIRONMENT` | `production` en prod. Varios controles dependen de esto (el runner falla cerrado, el content-service rechaza embeddings falsos, el attestation rechaza la clave de dev). |
+| `LOG_LEVEL`, `LOG_FORMAT` | `info` / `json`. |
+| `SENTRY_DSN` | Opcional. |
+| `OTEL_ENDPOINT` | Las métricas y trazas salen por OTLP push. Sin collector desplegado no hay métricas en prod: se trabaja con logs y Sentry. |
+| `CORS_ORIGINS` | En el api-gateway es una cadena CSV. En los demás servicios es una lista y se carga como JSON (`["https://..."]`); como el navegador solo habla con el gateway, en los servicios internos puede quedar vacía. |
+
+### 5.2 Firma del gateway y token entre servicios
+
+El api-gateway es el único punto que valida identidad e inyecta `X-Tenant-Id`,
+`X-User-Id` y `X-User-Roles`. Hay dos mecanismos opcionales de defensa en
+profundidad para que un servicio interno pueda verificar de dónde vienen esos
+headers:
+
+| Variable | Dónde existe | Qué hace |
 |---|---|---|
-| `RUNNER_TOKEN` | ambos, **mismo valor** | Secreto compartido. Sin él el runner **no arranca** fuera de dev. `openssl rand -base64 32` |
-| `JAVA_IMAGE` | ambos | Pineada por **digest**, no por tag. Con tag mutable el runner **no arranca**. `docker inspect --format='{{index .RepoDigests 0}}' <imagen>` |
-| `PYTHON_IMAGE` | execution-runner | Desde HU-015. Imagen de Python (`python:3.12-slim`) pineada por **digest** de 64 hex, mismo control que `JAVA_IMAGE`: con tag el runner **no arranca**. Se usa SOLO para la corrección con IA; el Probar del alumno en Python sigue en Pyodide. `docker pull python:3.12-slim && docker inspect --format='{{index .RepoDigests 0}}' python:3.12-slim` |
-| `PSEINT_IMAGE` | execution-runner | Desde HU-030, **opcional**. Imagen del sandbox de PSeInt (`ghcr.io/<dueño>/pseint-sandbox`), pineada por **digest** de 64 hex si se carga: con tag el runner **no arranca**, igual que las otras. **Si falta**, el runner arranca igual, Java y Python siguen andando, y la corrección con IA de un ejercicio PSeInt sale **sin ejecutar** (el runner responde 503 `lenguaje_no_disponible`, todos los casos quedan `skipped` y no es fallo de infraestructura). El alumno no lo nota: ejecuta y prueba PSeInt en el navegador. Ver «Imagen de PSeInt» abajo. |
-| `RUNNER_URL` | execution-service | Apunta al runner por la red interna |
-| **`INTERNAL_SERVICE_TOKEN`** | execution-service y **tutor-service**, **mismo valor** | ⚠️ Si no coincide, los ejercicios **con casos ocultos** pierden su `tests_ejecutados`: el tutor los rechaza con 422 y la emisión falla soft. **No se cae nada** — queda un agujero en el corpus, justo en los ejercicios que sostienen el claim del ADR-060. Vigilar `execution_ctr_emissions_failed_total`. |
-| `EXECUTION_ENABLED` | execution-service | Default **`false`** (falla cerrado, como el resto del servicio): un deploy que no la toque deja la ejecución **apagada**, que es el estado seguro. Para encender hay que ponerla explícitamente en `true`, y recién después abrir de a una comisión con `EXECUTION_ENABLED_COMISIONES`. Hasta el 2026-08-03 el default era `true` y esta fila advertía lo contrario: era la única pieza del ADR-060 que fallaba abierto. |
+| `GATEWAY_SHARED_SECRET` | api-gateway y todos los servicios internos (academic, ai-gateway, analytics, classifier, content, ctr, evaluation, execution, governance, integrity-attestation, tutor) | El gateway firma con HMAC los headers de identidad si está seteada. Mismo valor en todos. |
+| `REQUIRE_GATEWAY_SIGNATURE` | todos los servicios internos de la fila anterior (no el gateway) | Default `false`. En `true`, el servicio exige la firma del gateway o un `X-Internal-Service-Token` válido; si no, 401. |
+| `INTERNAL_SERVICE_TOKEN` | academic, ai-gateway, analytics, classifier, execution, governance, integrity-attestation, tutor | Token de service-account para llamadas directas entre servicios que no pasan por el gateway. Mismo valor en todos. |
 
-**Orden del deploy de HU-015 (Python en el sandbox).** El runner que trae HU-015
-exige `PYTHON_IMAGE` por digest al arrancar, igual que `JAVA_IMAGE`. Si falta o
-va por tag, el runner **no arranca, y con él se cae también la ejecución de
-Java**: no es "Python apagado", es el sandbox entero abajo. Por eso:
+Orden de activación: primero cargar `GATEWAY_SHARED_SECRET` en el gateway y en
+los servicios y redeployar; recién después prender `REQUIRE_GATEWAY_SIGNATURE`
+servicio por servicio. Al revés se cae todo con 401.
 
-1. **Cargar `PYTHON_IMAGE` en el execution-runner**, por digest de 64 hex
-   (comando en la tabla de arriba), antes de tocar ningún build.
-2. **Redeployar el execution-runner** y comprobar que arrancó (`/health` 200 y,
-   en el host, `bash scripts/verificar-despliegue-ejecucion.sh`, que valida las
-   dos imágenes).
-3. **Recién después, redeployar el execution-service.** Al revés, el servicio
-   nuevo le pide `language=python` a un runner viejo que no lo entiende.
+`evaluation-service`, `content-service` y `ctr-service` no declaran
+`INTERNAL_SERVICE_TOKEN`. Antes de prender `REQUIRE_GATEWAY_SIGNATURE` en un
+servicio, revisar que sus llamadores directos (ver
+[`MAPA-DEPLOY.md`](MAPA-DEPLOY.md)) manden firma o token; eso no está
+verificado para todas las aristas.
 
-De a un servicio por vez, como siempre. El runner nuevo además mata el
-contenedor cuando un programa vence el wall time (`--name` + `docker kill`):
-antes moría solo el CLI de `docker run` y el contenedor seguía al 100% de CPU.
-Y con `episode_id` el servidor no ejecuta Python: el Probar del alumno sigue
-en Pyodide; server-side corre solo la corrección con IA, que llega sin episodio.
+`INTERNAL_SERVICE_TOKEN` tiene además un uso que no depende del flag: el
+`execution-service` lo manda al `tutor-service` al reportar `tests_ejecutados`,
+y el tutor solo acepta resultados de casos ocultos de un emisor interno
+verificado. Si no coincide entre los dos, esos eventos se pierden (falla
+soft, el execution-service lo loguea al arrancar y lo cuenta en
+`execution_ctr_emissions_failed_total`).
 
-**Imagen de PSeInt (HU-030, ADR-064).** La construye y publica GitHub, no
-EasyPanel: el workflow `.github/workflows/pseint-sandbox.yml` corre en cada push
-a `main` que toque `packages/pseint/**` o `infrastructure/pseint-sandbox.Dockerfile`
-(y a mano con *Run workflow*), la sube a `ghcr.io/<dueño>/pseint-sandbox`, le
-hace una prueba de humo con las banderas del runner y deja en el resumen del job
-una línea `PSEINT_IMAGE=ghcr.io/...@sha256:<64 hex>`. Para activarla:
+### 5.3 Tabla por servicio
 
-1. Copiar esa línea **entera** (el digest se corta fácil al pegarlo) a la
-   variable `PSEINT_IMAGE` del execution-runner. Si el paquete de GHCR es
-   privado, el host necesita `docker login ghcr.io` o hacerlo público.
-2. Redeployar **solo el execution-runner**. Al arrancar baja la imagen en segundo
-   plano (warmup) y su `GET /health/live` lista los lenguajes que puede correr:
-   `{"status":"alive","lenguajes":["java","python","pseint"]}`. Sin `pseint` en
-   esa lista, la imagen no está cargada.
-3. Comprobar en el host con `PSEINT_IMAGE=<valor> bash scripts/verificar-despliegue-ejecucion.sh`.
+Las URL de servicios internos tienen default `http://127.0.0.1:<puerto>`, que
+dentro de un contenedor apunta a sí mismo: el servicio arranca, responde
+`/health` y falla recién en la primera llamada. **Todas las URL de esta tabla
+hay que cargarlas** con el nombre interno de EasyPanel.
 
-Cada cambio del intérprete publica una imagen nueva con otro digest: hasta que
-no se copie el digest nuevo, el servidor sigue corrigiendo con el intérprete
-anterior mientras el navegador ya usa el nuevo. Mientras `PSEINT_IMAGE` esté
-vacía, el arranque del runner deja un aviso `runner_sin_pseint` en el log.
+| Servicio | Variables (además de las comunes y las de §5.2) |
+|---|---|
+| api-gateway | `ACADEMIC_SERVICE_URL`, `EVALUATION_SERVICE_URL`, `ANALYTICS_SERVICE_URL`, `TUTOR_SERVICE_URL`, `CTR_SERVICE_URL`, `CLASSIFIER_SERVICE_URL`, `CONTENT_SERVICE_URL`, `GOVERNANCE_SERVICE_URL`, `AI_GATEWAY_URL`, `EXECUTION_SERVICE_URL`; `RATE_LIMIT_REDIS_URL`, `RATE_LIMIT_ENABLED`, `RATE_LIMIT_DEFAULT`; `AUTH_PROVIDER` (`clerk`), `JWT_ISSUER`, `JWT_JWKS_URI`, `JWT_AUDIENCE`, `JWT_JWKS_CACHE_TTL`; `CLERK_BASE_ROLES`, `CLERK_ADMIN_EMAILS`; `DEMO_TENANT_ID` (con Clerk es el tenant que se asigna a todo usuario); `DEV_TRUST_HEADERS` (default `false`); `ENABLE_DOCS` (default `false`); `PROXY_CLIENT_TIMEOUT_SECONDS`, `PROXY_LONG_RUNNING_TIMEOUT_SECONDS`, `PROXY_MAX_CONNECTIONS`, `PROXY_MAX_KEEPALIVE_CONNECTIONS` |
+| academic-service | `ACADEMIC_DB_URL`; `GOVERNANCE_SERVICE_URL`, `AI_GATEWAY_URL`, `CONTENT_SERVICE_URL`, `CLASSIFIER_SERVICE_URL`; `RATE_LIMIT_REDIS_URL` (límite de intentos de código de invitación); opcionales: `TP_GENERATOR_*`, `EJERCICIO_GENERATOR_*`, `AI_GENERATION_MAX_CONCURRENCY`, `INVITE_JOIN_*` |
+| evaluation-service | `ACADEMIC_DB_URL`; `CTR_SERVICE_URL`, `ACADEMIC_SERVICE_URL`, `EXECUTION_SERVICE_URL`, `AI_GATEWAY_URL`, `GOVERNANCE_SERVICE_URL`; `CORRECCION_MOTOR`, `CORRECCION_MODEL`; `ACTIVEIA_ENABLED`, `ACTIVEIA_MASTER_KEY`, `ACTIVEIA_URL`, `ACTIVEIA_SYNC_RUBRICAS_ENABLED`, `ACTIVEIA_CUOTA_DIARIA_POR_DOCENTE`, `ACTIVEIA_RECONCILIADOR_INTERVALO_S`; storage de PDF de devoluciones: `STORAGE`, `S3_ENDPOINT`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_BUCKET_CORRECCIONES` |
+| analytics-service | `ACADEMIC_DB_URL`, `CTR_STORE_URL`, `CLASSIFIER_DB_URL` (sin las dos últimas el export cae a un origen de datos vacío); `ENFORCE_COMISION_ACCESS` (default `true`); `EXPORT_WORKER_SALT` (salt real de anonimización del export, §5.6) |
+| tutor-service | `REDIS_URL`; `GOVERNANCE_SERVICE_URL`, `CONTENT_SERVICE_URL`, `AI_GATEWAY_URL`, `CTR_SERVICE_URL`, `ACADEMIC_SERVICE_URL`, `EVALUATION_SERVICE_URL`; `DEFAULT_PROMPT_NAME`, `DEFAULT_PROMPT_VERSION`, `DEFAULT_MODEL`, `OPUS_MODEL`; `RAG_ENABLED`; `MESSAGE_RATE_LIMIT_PER_MINUTE`; `EPISODE_IDLE_TIMEOUT_SECONDS`, `ABANDONMENT_CHECK_INTERVAL_SECONDS`, `ENABLE_ABANDONMENT_WORKER`; `ENABLE_DISTRACTION_WORKER`, `DISTRACTION_THRESHOLD_SECONDS`, `DISTRACTION_CHECK_INTERVAL_SECONDS`; `SOCRATIC_COMPLIANCE_ENABLED` (debe quedar `false`, ADR-044); `FEATURE_FLAGS_PATH`, `FEATURE_FLAGS_RELOAD_SECONDS` |
+| ctr-service | `CTR_DB_URL` (ver §5.8); `REDIS_URL`; `ACADEMIC_DB_URL` (obligatoria, §5.5); `ENFORCE_COMISION_ACCESS`; `NUM_PARTITIONS` (no cambiar: 8); `CTR_MODE` (§5.4) |
+| ctr-worker-N | `CTR_DB_URL`, `REDIS_URL`, `CTR_MODE=worker`, `CTR_WORKER_PARTITION` (0 a 7) |
+| classifier-service | `CLASSIFIER_DB_URL`, `REDIS_URL`, `ACADEMIC_DB_URL` (obligatoria, §5.5); `CTR_SERVICE_URL`, `AI_GATEWAY_URL`; `EJE_FINO_LLM_ENABLED`, `EJE_FINO_MODEL`, `EJE_FINO_MAX_TOKENS`, `EJE_FINO_JUEZ_VERSION`, `EJE_FINO_JUEZ_V3_PROMPT`; `LEXICAL_ANOTACION_OVERRIDE_ENABLED` y `GUARDRAIL_MODIFIER_ENABLED` (deben quedar `false`); `BARRIDO_HABILITADO`, `BARRIDO_TENANT_IDS`, `BARRIDO_INTERVALO_SEGUNDOS`, `BARRIDO_PENDIENTE_MAX_DIAS`, `BARRIDO_LOTE_MAXIMO`, `BARRIDO_REVISAR_CADA_SEGUNDOS` |
+| content-service | `CONTENT_DB_URL`; `EMBEDDER` (`gemini` en prod) y `GEMINI_API_KEY`; `RERANKER`; `STORAGE`, `S3_ENDPOINT`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_BUCKET_MATERIALS` |
+| governance-service | `PROMPTS_REPO_PATH` (los prompts viajan en la imagen: `/app/ai-native-prompts`) |
+| ai-gateway | `REDIS_URL`, `ACADEMIC_DB_URL` (tabla `byok_keys`); `LLM_PROVIDER`; `OPENROUTER_API_KEY`, `OPENROUTER_PROVIDER_PREFS`, `OPENROUTER_BASE_URL`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `GEMINI_API_KEY`, `MISTRAL_API_KEY` (solo las del proveedor en uso); `LLM_STREAM_MAX_ATTEMPTS`, `LLM_FALLBACK_MODEL`; `DEFAULT_MONTHLY_BUDGET_USD`; `BYOK_ENABLED`, `BYOK_MASTER_KEY` |
+| execution-service | `RUNNER_URL`, `RUNNER_TOKEN`; `REDIS_URL` (cuotas); `ACADEMIC_SERVICE_URL`, `TUTOR_SERVICE_URL`; `EXECUTION_ENABLED` (default `false`), `EXECUTION_ENABLED_COMISIONES` (CSV de ids; vacía = todas); `EXECUTION_QUOTA_MAX_PER_WINDOW`, `EXECUTION_QUOTA_WINDOW_SECONDS`, `EXECUTION_QUOTA_CORRECCION_MAX_PER_WINDOW`; límites `EXECUTION_CPU_TIME_LIMIT_SECONDS`, `EXECUTION_WALL_TIME_LIMIT_SECONDS`, `EXECUTION_MEMORY_LIMIT_KB`, `EXECUTION_MAX_CONCURRENT_RUNS`, `EXECUTION_MAX_PROCESSES`, `EXECUTION_MAX_OUTPUT_BYTES`, `EXECUTION_CPU_SHARES` |
+| execution-runner | `RUNNER_TOKEN` (el mismo que el execution-service, 32 caracteres o más); `JAVA_IMAGE`, `PYTHON_IMAGE` (por digest, obligatorias); `PSEINT_IMAGE` (opcional, por digest); `ENVIRONMENT=production`; socket `/var/run/docker.sock` montado |
 
-**El runner NO debe ser alcanzable desde fuera de la red interna.** Su Dockerfile
-bindea `0.0.0.0`, así que esto depende de que EasyPanel no publique el puerto
-8015. Es el control D3 del ADR-060: el runner es el único con el socket de
-Docker, y permitir `POST /containers/create` es permitir crear un contenedor
-privilegiado con `/` montado.
+Las variables `*_ENABLED` de features en sombra (`SOCRATIC_COMPLIANCE_ENABLED`,
+`LEXICAL_ANOTACION_OVERRIDE_ENABLED`, `GUARDRAIL_MODIFIER_ENABLED`) existen
+para pruebas; prenderlas cambia el comportamiento que la tesis declara y exige
+el ADR correspondiente.
 
-Verificar sobre el host del runner, antes de habilitar:
+### 5.4 CTR: modo HTTP y workers
+
+El `ctr-service` tiene tres modos según `CTR_MODE`:
+
+| `CTR_MODE` | Qué corre |
+|---|---|
+| `server` (default) | HTTP en :8007 más los 8 workers de partición en el mismo contenedor, cada uno bajo un supervisor que lo relanza si muere. |
+| `http` | Solo HTTP, sin workers. |
+| `worker` | Un solo worker de la partición `CTR_WORKER_PARTITION`. |
+
+Dos despliegues válidos:
+
+1. Un `ctr-service` en `server`, con una sola réplica.
+2. Un `ctr-service` en `http` y ocho servicios `ctr-worker-0..7`, uno por
+   partición, cada uno con una sola réplica (es lo que describe el compose).
+
+Nunca los dos a la vez: dos procesos sobre la misma partición rompen el
+single-writer (ADR-010) y terminan en episodios con `integrity_compromised`.
+Con `server`, un worker que se cae se relanza solo; con contenedores
+separados, el relanzamiento depende de la política de reinicio de EasyPanel.
+
+### 5.5 `ACADEMIC_DB_URL` en ctr-service y classifier-service
+
+Con Clerk toda cuenta trae `estudiante,docente`, así que lo que separa a un
+docente de un alumno es la membresía en `usuarios_comision`, que vive en
+`academic_main`. Sin `ACADEMIC_DB_URL`, los dos servicios **fallan cerrado**:
+responden 503 a todo el que no sea `superadmin`/`docente_admin`/service-account
+ni dueño del episodio. `ENFORCE_COMISION_ACCESS=false` apaga el chequeo y es
+solo para desarrollo.
+
+### 5.6 Secretos que se generan
+
+| Secreto | Servicio | Generar con | Si se pierde |
+|---|---|---|---|
+| `BYOK_MASTER_KEY` | ai-gateway | `openssl rand -base64 32` | Las claves BYOK guardadas quedan inservibles; hay que rotarlas todas (ADR-038). |
+| `ACTIVEIA_MASTER_KEY` | evaluation-service | `openssl rand -base64 32` | Cada docente vuelve a conectar su cuenta de Active-IA. Distinta de `BYOK_MASTER_KEY` a propósito. |
+| `RUNNER_TOKEN` | execution-service y runner | `openssl rand -base64 32` | Se genera otro y se carga en los dos. |
+| `INTERNAL_SERVICE_TOKEN`, `GATEWAY_SHARED_SECRET` | ver §5.2 | `openssl rand -base64 32` | Se genera otro y se carga en todos. |
+| `EXPORT_WORKER_SALT` | analytics-service | `openssl rand -hex 32` | Los exports nuevos dejan de ser cruzables con los viejos. Guardarlo en el gestor del grupo de investigación. |
+
+Ninguno va en disco, en logs ni en el repo.
+
+### 5.7 Notas por servicio
+
+- **content-service**: no tiene `sentence-transformers` en sus dependencias.
+  Con `ENVIRONMENT=production`, si `EMBEDDER` no es `gemini` el servicio se
+  niega a indexar o consultar con embeddings falsos (error al resolver el
+  embedder). Los embeddings van directo a la API de Gemini con
+  `GEMINI_API_KEY`, no por el ai-gateway.
+- **ai-gateway**: el presupuesto es mensual por tenant y feature, en Redis
+  (`aigw:budget:{tenant}:{feature}:{YYYY-MM}`), con techo
+  `DEFAULT_MONTHLY_BUDGET_USD`. Al superarlo responde 429. No hay endpoint para
+  cambiarlo: se sube la variable y se reinicia.
+- **classifier-service, juez del eje fino**: `EJE_FINO_JUEZ_VERSION` elige
+  `v1` (default), `v2` o `v3`; `EJE_FINO_JUEZ_V3_PROMPT` elige el prompt del v3
+  (`mtac_v2_juez_v3.1.0` por default). Ninguna entra al
+  `classifier_config_hash`: cambiarlas no obliga a reclasificar, y cada
+  veredicto guarda `prompt_version` y `juez_version`. Si los veredictos salen
+  `error_parseo` con razón de respuesta truncada, subir `EJE_FINO_MAX_TOKENS`
+  (default 6000).
+- **classifier-service, barrido (HU-051)**: `BARRIDO_TENANT_IDS` es una lista
+  JSON de UUID (`'["<uuid-del-tenant>"]'`). Con RLS forzado no se pueden listar
+  tenants desde la base; sin la variable, un tenant entra al barrido recién con
+  su primer `POST /classify_episode` después de cada reinicio.
+- **governance-service**: si el prompt pedido no existe en `PROMPTS_REPO_PATH`,
+  el tutor devuelve 500 al abrir un episodio. Los prompts vigentes están en
+  `ai-native-prompts/` (los de `infrastructure/prompts/` son una copia vieja
+  que solo tiene el tutor v1.0.0).
+
+### 5.8 Diferencias del compose de referencia con el código
+
+`infrastructure/docker-compose.prod.yml` no coincide en todo con lo que leen
+los servicios. Si se toma como base, corregir:
+
+| En el compose | Lo que lee el código |
+|---|---|
+| `CTR_STORE_URL` en `ctr-service` y `ctr-worker-*` | `CTR_DB_URL` (el entrypoint acepta cualquiera de las dos para esperar a Postgres, pero la aplicación solo lee `CTR_DB_URL`). |
+| `MINIO_ENDPOINT`, `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD` en `content-service` | `S3_ENDPOINT` (con esquema, `http://minio:9000`), `S3_ACCESS_KEY`, `S3_SECRET_KEY`. |
+| `AI_GATEWAY_URL` en `content-service` | No la declara (no llama al ai-gateway). |
+| `CTR_STORE_URL` en `classifier-service` | No la declara (lee el CTR por HTTP del ctr-service). |
+| `PROMPTS_REPO_PATH` en `tutor-service` y volumen `./prompts` | El tutor no la lee; el governance sí, y `infrastructure/prompts` está desactualizado (§5.7). |
+| Falta `EXECUTION_SERVICE_URL` en el api-gateway y el bloque de ejecución completo | Ver §6. |
+
+## 6. Ejecución server-side (ADR-060)
+
+### 6.1 Qué ejecuta y dónde
+
+El `execution-service` ejecuta Java para el alumno y el docente, y Java,
+Python y PSeInt para la corrección con IA. Python y PSeInt los ejecuta el
+alumno en el navegador (Pyodide y `packages/pseint`); con `episode_id`, el
+servidor no los corre y devuelve los casos como `skipped`. El servicio no
+monta el socket de Docker: le pide la corrida al `execution-runner`, que solo
+acepta `{source_code, stdin, language}` y elige entre comandos fijos.
+
+### 6.2 Variables y controles
+
+- `RUNNER_TOKEN` igual en los dos y de 32 caracteres o más.
+- `JAVA_IMAGE` y `PYTHON_IMAGE` por digest completo (`imagen@sha256:<64 hex>`).
+  Obtenerlo con `docker inspect --format='{{index .RepoDigests 0}}' <imagen>`.
+- Con `ENVIRONMENT` distinto de `development`/`dev`/`test`/`testing`, el
+  runner **no arranca** si falta el token, si es corto, o si alguna imagen va
+  por tag o con un digest cortado. Si `JAVA_IMAGE` o `PYTHON_IMAGE` están mal,
+  se cae la ejecución entera, no solo ese lenguaje.
+- `EXECUTION_ENABLED` arranca en `false`: un deploy que no la toque deja la
+  ejecución apagada. Para encender: `true` y, si se quiere ir de a una
+  comisión, `EXECUTION_ENABLED_COMISIONES`.
+- Las cuotas fallan cerradas: sin Redis no se ejecuta.
+
+Orden de deploy cuando cambia el runner: primero cargar las variables del
+runner y redeployarlo, verificar que arrancó, y recién después redeployar el
+`execution-service`.
+
+Verificación sobre el host del runner (solo lee y reporta):
 
 ```bash
-bash scripts/verificar-despliegue-ejecucion.sh
+JAVA_IMAGE=<valor> PYTHON_IMAGE=<valor> PSEINT_IMAGE=<valor> \
+  bash scripts/verificar-despliegue-ejecucion.sh
 ```
 
-Su paso 0 avisa si Docker corre **rootless** — en ese caso el runner sobra.
+Su paso 0 detecta Docker rootless: en ese caso el runner sobra (ADR-060).
 
----
+### 6.3 Imagen de PSeInt (opcional, ADR-064)
 
-## 4) Variables `.env` por servicio (EasyPanel > Environment)
+La construye GitHub, no EasyPanel. `.github/workflows/pseint-sandbox.yml` corre
+en cada push a `main` que toque `packages/pseint/**`,
+`infrastructure/pseint-sandbox.Dockerfile` o el propio workflow (y a mano con
+*Run workflow*), publica `ghcr.io/<dueño>/pseint-sandbox`, le hace una prueba
+de humo con las banderas del runner y deja en el resumen del job la línea
+`PSEINT_IMAGE=...@sha256:<64 hex>`.
 
-> Regla: usar los nombres en MAYÚSCULAS exactamente como abajo. Valores por ambiente (`dev/stage/prod`) y URLs internas de EasyPanel (`http://<service-name>:<port>`).
+Para activarla:
 
-### api-gateway
-`SERVICE_NAME, SERVICE_PORT, ENVIRONMENT, LOG_LEVEL, LOG_FORMAT, CORS_ORIGINS, OTEL_ENDPOINT, SENTRY_DSN, KEYCLOAK_URL, KEYCLOAK_REALM, ACADEMIC_SERVICE_URL, EVALUATION_SERVICE_URL, ANALYTICS_SERVICE_URL, TUTOR_SERVICE_URL, CTR_SERVICE_URL, CLASSIFIER_SERVICE_URL, CONTENT_SERVICE_URL, GOVERNANCE_SERVICE_URL, AI_GATEWAY_URL, RATE_LIMIT_REDIS_URL, RATE_LIMIT_DEFAULT, RATE_LIMIT_ENABLED, JWT_ISSUER, JWT_AUDIENCE, JWT_JWKS_URI, JWT_JWKS_CACHE_TTL, DEV_TRUST_HEADERS, DEMO_USER_ID, DEMO_TENANT_ID, DEMO_USER_EMAIL, DEMO_USER_ROLES, DEMO_USER_REALM`
+1. Copiar esa línea entera a `PSEINT_IMAGE` del runner. Si el paquete de GHCR
+   es privado, el host necesita credenciales para bajarlo.
+2. Redeployar solo el runner. `GET /health/live` devuelve
+   `{"status":"alive","lenguajes":[...]}`; sin `pseint` en la lista, la imagen
+   no está cargada.
+3. Verificar con `scripts/verificar-despliegue-ejecucion.sh`.
 
-### academic-service
-`SERVICE_NAME, SERVICE_PORT, ENVIRONMENT, LOG_LEVEL, LOG_FORMAT, CORS_ORIGINS, OTEL_ENDPOINT, SENTRY_DSN, KEYCLOAK_URL, KEYCLOAK_REALM, ACADEMIC_DB_URL, DB_ECHO, GOVERNANCE_SERVICE_URL, AI_GATEWAY_URL, CONTENT_SERVICE_URL, CLASSIFIER_SERVICE_URL, TP_GENERATOR_PROMPT_VERSION, TP_GENERATOR_DEFAULT_MODEL, EJERCICIO_GENERATOR_PROMPT_VERSION, EJERCICIO_GENERATOR_DEFAULT_MODEL`
+Sin `PSEINT_IMAGE` el runner arranca igual (deja `runner_sin_pseint` en el log)
+y la corrección de un ejercicio PSeInt sale sin ejecutar (503
+`lenguaje_no_disponible`, casos `skipped`). Cada cambio del intérprete publica
+otro digest; hasta copiarlo, el servidor corrige con el intérprete anterior
+mientras el navegador ya usa el nuevo.
 
-### evaluation-service
-`SERVICE_NAME, SERVICE_PORT, ENVIRONMENT, LOG_LEVEL, LOG_FORMAT, CORS_ORIGINS, OTEL_ENDPOINT, SENTRY_DSN, KEYCLOAK_URL, KEYCLOAK_REALM, ACADEMIC_DB_URL, CTR_SERVICE_URL, ACADEMIC_SERVICE_URL, EXECUTION_SERVICE_URL, AI_GATEWAY_URL, GOVERNANCE_SERVICE_URL, CORRECCION_MOTOR, CORRECCION_MODEL, ACTIVEIA_ENABLED, ACTIVEIA_MASTER_KEY, ACTIVEIA_URL, ACTIVEIA_SYNC_RUBRICAS_ENABLED`
+## 7. Corrección con IA
 
-> **Las tres URL de servicios internos NO son opcionales, aunque el codigo tenga default.**
-> `EXECUTION_SERVICE_URL`, `AI_GATEWAY_URL` y `GOVERNANCE_SERVICE_URL` defaultean a
-> `http://127.0.0.1:<puerto>` — que **adentro del contenedor apunta a si mismo**. El servicio
-> arranca igual, contesta `/health` igual, y falla recien cuando alguien dispara una correccion.
->
-> Es el mismo modo de falla que costo el incidente del 2026-08-03 con el api-gateway (sin
-> `EXECUTION_SERVICE_URL` apuntaba a `127.0.0.1:8013`, o sea a si mismo) y se repitio en
-> septiembre con el evaluation-service. **Copiar los valores del `tutor-service`**, que ya los
-> tiene resueltos contra la red interna. No inventarlos.
+`CORRECCION_MOTOR` elige el motor:
 
-> **`CORRECCION_MOTOR` elige quien corrige, y el valor es `nativa` — con A.**
-> Default `activeia` (el camino de siempre). `nativa` corrige contra `Ejercicio.rubrica`, la que
-> el docente escribio, pasando por el ai-gateway.
->
-> Un valor que el codigo no reconoce **cae a `activeia` en silencio**: `pydantic-settings` ignora
-> las extras y la comparacion es por igualdad exacta. Un `CORRECCION_MOTOR=nativo` mal tipeado no
-> da error — corrige con el motor equivocado.
->
-> Y para que `nativa` funcione hacen falta DOS deploys, no uno: el `evaluation-service` (el
-> codigo) y el `governance-service` (el prompt `correccion/v1.0.0` viaja **adentro de su imagen**,
-> via `COPY . /app`). Sin el segundo, toda correccion cierra con `SIN_PROMPT`.
+- `nativa`: corrige contra la rúbrica del ejercicio pasando por el ai-gateway,
+  con el prompt `correccion/<versión>` que sirve el governance-service.
+- `activeia` (default del código): usa el servicio externo Active-IA, y solo
+  funciona con `ACTIVEIA_ENABLED=true` y `ACTIVEIA_MASTER_KEY` cargada.
 
-> **Corrección asistida por Active-IA — leer antes del primer deploy con esto adentro.**
->
-> **`ACTIVEIA_ENABLED` va en `false`.** Mergear ≠ encender, igual que con `EXECUTION_ENABLED` en
-> la epic de Java. El código sube apagado y prenderlo es una decisión aparte, después de los
-> gates.
->
-> **`ACTIVEIA_MASTER_KEY` hay que generarla y no puede quedar vacía**: `openssl rand -base64 32`.
-> Es la clave con la que se cifran las credenciales de Active-IA de cada docente (AES-256-GCM).
-> Sin ella el docente no puede conectar su cuenta, y el modo de falla es confuso — no explota al
-> arrancar, explota recién cuando alguien intenta guardar una credencial.
->
-> Es **propia y distinta de `BYOK_MASTER_KEY`**, a propósito (design D5): compartirlas ampliaría
-> el blast radius de una superficie a dos. Nunca en disco ni en logs. Rotación: incidente I13 del
-> runbook.
->
-> **La migración `20260818_0002_activeia_credenciales` NO está aplicada en producción**
-> (verificado el 2026-08-27: la tabla `activeia_rubrica_ejercicio` no existe). El deploy tiene
-> que correr las migraciones del evaluation-service o el servicio levanta y falla al primer
-> query. Consecuencia útil del mismo hecho: **nunca se sincronizó una rúbrica con Active-IA**, así
-> que la primera sincronización arranca limpia.
+Un valor que no sea exactamente `nativa` cae a `activeia`. Con `activeia` y
+`ACTIVEIA_ENABLED=false`, los endpoints de corrección responden 503: es el
+interruptor de apagado de los dos motores.
 
-### analytics-service
-`SERVICE_NAME, SERVICE_PORT, ENVIRONMENT, LOG_LEVEL, LOG_FORMAT, CORS_ORIGINS, OTEL_ENDPOINT, SENTRY_DSN, KEYCLOAK_URL, KEYCLOAK_REALM, CTR_STORE_URL, CLASSIFIER_DB_URL, ACADEMIC_DB_URL`
+El reconciliador que cierra correcciones colgadas en `running` solo arranca con
+`ACTIVEIA_ENABLED=true`. Con el motor `nativa` y Active-IA apagado, las filas
+colgadas por un reinicio hay que cerrarlas a mano (runbook del piloto, I12).
 
-### tutor-service
-`SERVICE_NAME, SERVICE_PORT, ENVIRONMENT, LOG_LEVEL, LOG_FORMAT, CORS_ORIGINS, OTEL_ENDPOINT, SENTRY_DSN, REDIS_URL, GOVERNANCE_SERVICE_URL, CONTENT_SERVICE_URL, AI_GATEWAY_URL, CTR_SERVICE_URL, ACADEMIC_SERVICE_URL, EVALUATION_SERVICE_URL, DEFAULT_PROMPT_NAME, DEFAULT_PROMPT_VERSION, DEFAULT_MODEL, OPUS_MODEL, FEATURE_FLAGS_PATH, FEATURE_FLAGS_RELOAD_SECONDS, EPISODE_IDLE_TIMEOUT_SECONDS, ABANDONMENT_CHECK_INTERVAL_SECONDS, ENABLE_ABANDONMENT_WORKER, DISTRACTION_THRESHOLD_SECONDS, DISTRACTION_CHECK_INTERVAL_SECONDS, ENABLE_DISTRACTION_WORKER, SOCRATIC_COMPLIANCE_ENABLED`
+## 8. Orden de deploy y reglas
 
-### ctr-service
-`SERVICE_NAME, SERVICE_PORT, ENVIRONMENT, LOG_LEVEL, LOG_FORMAT, CORS_ORIGINS, OTEL_ENDPOINT, SENTRY_DSN, KEYCLOAK_URL, KEYCLOAK_REALM, CTR_DB_URL, DB_ECHO, REDIS_URL, NUM_PARTITIONS, ACADEMIC_DB_URL`
+- No redeployar en caliente con alumnos activos `ctr-service` (y workers),
+  `tutor-service` ni `evaluation-service`: las correcciones corren en
+  `BackgroundTasks` del proceso y un reinicio las deja en `running`.
+- De a un servicio por vez.
+- Cuando un cambio trae migraciones, verificar `SELECT version_num FROM
+  alembic_version` en la base correspondiente después del deploy (en
+  academic, classifier y content el entrypoint sigue aunque alembic falle).
+- Variables antes que código: si una versión nueva exige una variable (por
+  ejemplo `ACADEMIC_DB_URL` en ctr/classifier, o una imagen en el runner),
+  cargarla antes de redeployar.
+- `ACADEMIC_DB_URL` se carga primero; después ctr-service, después
+  classifier-service.
 
-> **`ACADEMIC_DB_URL` es obligatoria en el ctr-service y en el classifier-service (HU-017).**
-> Con Clerk toda cuenta trae `estudiante,docente`, así que el rol no separa a un alumno de un
-> docente: lo que separa es la membresía en `usuarios_comision` (academic_main), y para leerla
-> hace falta esta variable. **Copiar el valor del academic-service** (mismo
-> `postgresql+asyncpg://...academic_main`, solo se usa para leer).
->
-> Sin ella, los dos servicios **fallan cerrado**: responden **503** a todo el que no sea
-> oversight (`superadmin`, `docente_admin`, service-accounts) ni dueño del episodio. El alumno
-> sigue viendo su propio CTR y su clasificación; el docente pierde la auditoría, la cola de
-> revisión y el detalle de clasificaciones hasta que se cargue. Antes de HU-017 la falta era
-> silenciosa y dejaba que cualquiera leyera el CTR de otro alumno.
->
-> `ENFORCE_COMISION_ACCESS=false` apaga el chequeo: es **solo para dev** sin base académica.
-> Nunca en producción.
->
-> **El redeploy del ctr-service va en una ventana sin alumnos** (regla de siempre: nunca en
-> caliente con usuarios activos). Orden: cargar `ACADEMIC_DB_URL` primero, redeployar el
-> ctr-service, después el classifier-service, de a uno.
+## 9. Backups
 
-### classifier-service
-`SERVICE_NAME, SERVICE_PORT, ENVIRONMENT, LOG_LEVEL, LOG_FORMAT, CORS_ORIGINS, OTEL_ENDPOINT, SENTRY_DSN, CLASSIFIER_DB_URL, DB_ECHO, REDIS_URL, CTR_SERVICE_URL, AI_GATEWAY_URL, LEXICAL_ANOTACION_OVERRIDE_ENABLED, GUARDRAIL_MODIFIER_ENABLED, EJE_FINO_MAX_TOKENS, EJE_FINO_JUEZ_VERSION, EJE_FINO_JUEZ_V3_PROMPT, ACADEMIC_DB_URL`
+Scripts:
 
-> **Barrido de pendientes (HU-051).** `BARRIDO_TENANT_IDS` (JSON, p. ej. `'["<uuid del tenant>"]'`)
-> lista los tenants que se barren desde el arranque: con RLS forzado `classifier_db` no deja listarlos.
-> **Cargar el tenant del piloto**; sin la variable igual funciona, pero tras cada reinicio un tenant
-> recién entra al barrido con su primer `POST /classify_episode`. Opcionales: `BARRIDO_HABILITADO`
-> (default `true`), `BARRIDO_INTERVALO_SEGUNDOS` (300), `BARRIDO_PENDIENTE_MAX_DIAS` (7),
-> `BARRIDO_LOTE_MAXIMO` (50 trazas por tenant y por tarea en cada pasada),
-> `BARRIDO_REVISAR_CADA_SEGUNDOS` (1800).
->
-> **Orden: la migración `20261126_0009` antes que el código nuevo.** El entrypoint del contenedor
-> corre `alembic upgrade head` antes de uvicorn, pero si alembic falla **sigue igual** (`|| echo
-> WARN`). Después del redeploy verificar `SELECT version_num FROM alembic_version` = `20261126_0009`
-> en `classifier_db`. Sin la tabla, el POST sigue respondiendo 202 (la anotación falla y se loguea
-> `classify_episode_no_se_pudo_anotar_pendiente`) y cada pasada del barrido loguea
-> `barrido_pasada_fallo`: nada se rompe, pero nada se reintenta.
->
-> Para seguirlo: `SELECT estado, COUNT(*) FROM clasificaciones_pendientes GROUP BY 1;` (con
-> `app.current_tenant` seteado o como superusuario) y el log `barrido_pasada` con sus contadores.
+- `scripts/backup.sh [target_dir]`: `pg_dump` en formato custom de las 4 bases
+  (`academic_main`, `ctr_store`, `classifier_db`, `content_db`), `BGSAVE` de
+  Redis (copia el `dump.rdb` solo si `REDIS_DUMP_PATH` apunta al archivo),
+  `mc mirror` de los buckets de MinIO (si hay credenciales y `mc` en el PATH),
+  los `attestations-*.jsonl` si existe `ATTESTATIONS_DIR`, un manifiesto con
+  SHA-256 y, si `REMOTE_BACKUP_URL` está seteada, subida con `aws s3 sync` o
+  `rclone copy`. Default de destino: `/var/backups/platform/<fecha>/`.
+- `scripts/restore.sh <dir> [base]`: borra y recrea la base y hace
+  `pg_restore`. **Está desactualizado**: su lista de bases es `academic_main`,
+  `ctr_store` e `identity_realms` (que ya no existe). `classifier_db` y
+  `content_db` no se pueden restaurar con el script tal como está; para esas,
+  `pg_restore` a mano (abajo).
 
-> `ACADEMIC_DB_URL` obligatoria (HU-017): ver la nota del ctr-service. Sin ella, revisar una
-> clasificación, la cola de revisión y `GET /classifications/{id}` responden 503 a quien no sea
-> `superadmin`/`docente_admin` (el alumno dueño igual ve la suya).
+Variables de `backup.sh`: `PG_HOST`, `PG_PORT`, `PG_BACKUP_USER` (default
+`backup_user`), `PG_BACKUP_PASSWORD` (obligatoria), `REDIS_HOST`,
+`REDIS_PORT`, `REDIS_PASSWORD`, `REDIS_DUMP_PATH`, `MINIO_HOST`,
+`MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY`, `MINIO_BUCKETS`, `ATTESTATIONS_DIR`,
+`REMOTE_BACKUP_URL`.
 
-> `EJE_FINO_JUEZ_VERSION` elige qué juez corre el eje fino: `v1` (default si no se setea, el de
-> siempre), `v2` (codebook MTAC v1) o `v3` (codebook MTAC v2, el elegido en la HU-002). Los tres usan
-> el mismo modelo (`EJE_FINO_MODEL`, Gemini por OpenRouter vía ai-gateway). Mergear el código no
-> prende nada: **para activar el v3 se setea `EJE_FINO_JUEZ_VERSION=v3` sólo en el classifier-service
-> y se reinicia ese servicio**; para volver atrás, se borra la variable (o `v1`) y se reinicia. No
-> hace falta reclasificar: cada veredicto guarda `prompt_version` y `juez_version`. Con `v2`/`v3` la
-> pasiva también la decide el juez, y lo que no sale `ok` va a la cola de revisión: mirar cuántos
-> episodios caen ahí los primeros días con
-> ```sql
-> SELECT features->'regimen_llm'->>'estado', COUNT(*) FROM classifications
-> WHERE is_current AND features->'regimen_llm'->>'juez_version' = 'v3'
-> GROUP BY 1 ORDER BY 2 DESC;
-> ```
+El usuario `backup_user` no lo crea `infrastructure/postgres/init-dbs.sql`:
+hay que crearlo con permiso de lectura sobre las 4 bases (comando en
+[`infrastructure/systemd/README.md`](../infrastructure/systemd/README.md)).
+Revisar también `MINIO_BUCKETS`: el default del script es
+`materiales,ctr-archive`, mientras que los servicios usan por default los
+buckets `materials` (content) y `correcciones` (evaluation).
 
-> `EJE_FINO_JUEZ_V3_PROMPT` elige el prompt del juez v3 (solo cuenta con `EJE_FINO_JUEZ_VERSION=v3`):
-> `mtac_v2_juez_v3.1.0` (default si no se setea), `mtac_v2_juez_v3.0.0` o `mtac_v2_juez_v3.2.0`
-> (HU-094: ve los intentos de manipulación que detecta el tutor, las salidas de tema y la copia de
-> lo que dicta el tutor, y sus ejemplos son ficticios). **Para prender la v3.2.0 se setea
-> `EJE_FINO_JUEZ_V3_PROMPT=mtac_v2_juez_v3.2.0` sólo en el classifier-service y se reinicia ese
-> servicio**; para volver atrás, se borra la variable y se reinicia. Lo ya clasificado no se
-> reclasifica: no entra al `classifier_config_hash` y cada veredicto guarda su `prompt_version`.
-> Antes de prenderla conviene correr la comparación de la HU-094 (`apps/classifier-service/scripts/hu094/comparar_juez_v3.py`,
-> gasta 24 llamadas al modelo). Para ver qué versión juzgó cada episodio:
-> ```sql
-> SELECT features->'regimen_llm'->>'prompt_version', COUNT(*) FROM classifications
-> WHERE is_current GROUP BY 1 ORDER BY 2 DESC;
-> ```
+Cómo programarlo:
 
-> `EJE_FINO_MAX_TOKENS` (default **6000**) es el techo de salida del juez LLM. Gemini 2.5 gasta
-> tokens de *thinking* del mismo presupuesto con el que escribe, así que si queda corto el JSON
-> llega cortado y el veredicto se pierde: el episodio cae al proxy conductual y va a revisión
-> humana. Se diagnostica con esta consulta sobre `classifier_db` — si aparece "truncada", subir
-> el número **sin tocar código**:
-> ```sql
-> SELECT features->'regimen_llm'->>'razon', COUNT(*) FROM classifications
-> WHERE is_current AND features->'regimen_llm'->>'estado' = 'error_parseo'
-> GROUP BY 1 ORDER BY 2 DESC;
-> ```
-> **No entra al `classifier_config_hash`** (que sólo cubre `tree_version` + `profile`): moverlo
-> no invalida clasificaciones existentes ni obliga a reclasificar.
+- **Host con systemd**: `infrastructure/systemd/platform-backup.service` y
+  `.timer` (diario a las 03:00, retención de 30 días). Las rutas del unit
+  apuntan a un directorio de checkout que hay que ajustar al host real.
+  Instalación en el README de esa carpeta.
+- **Sin acceso a systemd del host**: correr el script en un contenedor con
+  cron, con acceso de red a Postgres, Redis y MinIO. En
+  `infrastructure/systemd/README.md` hay una plantilla de servicio que no está
+  en el compose ni probada.
 
-### content-service
-`SERVICE_NAME, SERVICE_PORT, ENVIRONMENT, LOG_LEVEL, LOG_FORMAT, CORS_ORIGINS, OTEL_ENDPOINT, SENTRY_DSN, KEYCLOAK_URL, KEYCLOAK_REALM, CONTENT_DB_URL, DB_ECHO, S3_ENDPOINT, S3_ACCESS_KEY, S3_SECRET_KEY, S3_BUCKET_MATERIALS`
+El repo no tiene evidencia de cuál de las dos está activa en producción:
+verificarlo en el host antes de contar con el backup.
 
-### governance-service
-`SERVICE_NAME, SERVICE_PORT, ENVIRONMENT, LOG_LEVEL, LOG_FORMAT, CORS_ORIGINS, OTEL_ENDPOINT, SENTRY_DSN, PROMPTS_REPO_PATH`
+Restore manual de una base (sirve para las 4):
 
-### ai-gateway
-`SERVICE_NAME, SERVICE_PORT, ENVIRONMENT, LOG_LEVEL, LOG_FORMAT, CORS_ORIGINS, OTEL_ENDPOINT, SENTRY_DSN, REDIS_URL, LLM_PROVIDER, DEFAULT_MONTHLY_BUDGET_USD, ANTHROPIC_API_KEY, OPENAI_API_KEY, GEMINI_API_KEY, MISTRAL_API_KEY, BYOK_MASTER_KEY, BYOK_ENABLED, ACADEMIC_DB_URL`
-
-`OPENROUTER_PROVIDER_PREFS` (opcional, HU-077): JSON objeto que fija el proveedor de OpenRouter por modelo; se pasa tal cual como `provider` en cada pedido. Vacía = sin preferencias. Ejemplo: `{"deepseek/deepseek-v4.1-flash-1017":{"order":["deepinfra"],"allow_fallbacks":false}}`. Detalle en `docs/servicios/ai-gateway.md` §9.
-
-### integrity-attestation-service (si lo publicás)
-`SERVICE_NAME, SERVICE_PORT, ENVIRONMENT, LOG_LEVEL, LOG_FORMAT, CORS_ORIGINS, OTEL_ENDPOINT, SENTRY_DSN, REDIS_URL, ATTESTATION_PRIVATE_KEY_PATH, ATTESTATION_PUBLIC_KEY_PATH, ATTESTATION_LOG_DIR`
-
----
-
-## 5) Configuración de Domain en EasyPanel (frontend)
-Para mostrar frontend correctamente, no uses Nginx externo adicional: EasyPanel ya maneja el proxy.
-
-### Config recomendada
-En el Domain del servicio frontend (`frontends`):
-
-- **HTTPS**: ON
-- **Host**: `tu-dominio` (ej: `ai-native-radar-b2b.3xzl86.easypanel.host`)
-- **Path (arriba)**: `/`
-
-**Destination**
-- **Protocol**: `HTTP`
-- **Port**: `80`
-- **Path (destination)**: `/`
-- **Compose Service**: `frontends`
-
-### Reglas clave
-1. **Un dominio por app pública** (frontend, api-gateway, etc.) para evitar rutas ambiguas.
-2. Si frontend consume API por `/api`, apunta otro Domain al `api-gateway` o usa el mismo host con path `/api` al servicio API.
-3. `CORS_ORIGINS` debe incluir el host final HTTPS del frontend.
-4. No publicar puertos manualmente en compose para estos servicios; EasyPanel enruta internamente por Domain.
-
-
-## 6.1) Frontends en EasyPanel (Vite dev/proxy)
-
-Si publicas `web-admin`, `web-teacher` o `web-student` con Vite, el proxy de `/api` usa `VITE_API_URL`.
-
-- Si `VITE_API_URL` no esta seteada durante el **build** del frontend, el bundle puede terminar apuntando al fallback local en escenarios de Vite/proxy mal configurados.
-- En EasyPanel con `infrastructure/frontends.Dockerfile`, `VITE_API_URL` debe cargarse como **Build Arg** (no solo variable runtime), porque Vite inyecta `import.meta.env` al compilar.
-- Configura `VITE_API_URL` con la URL publica del gateway (ej. `https://api.tudominio.com`). Si usas URL interna (`http://api-gateway:8000`), solo sirve cuando quien resuelve esa URL es otro contenedor, no el navegador del usuario final.
-- Evita hostnames mal tipeados: el nombre interno debe coincidir exactamente con el service name de EasyPanel (sin inventar `_` o `-`).
-
-#### Sentry en los frontends (opcional)
-
-Cargar como **Build Args** de `infrastructure/frontends.Dockerfile`:
-
-| Build Arg | Valor |
-|---|---|
-| `VITE_SENTRY_DSN` | DSN del proyecto de front (uno para las 4 apps; se filtra por el tag `app`) |
-| `VITE_SENTRY_ENVIRONMENT` | `production` (default) |
-| `VITE_SENTRY_RELEASE` | hash del commit desplegado |
-| `SENTRY_AUTH_TOKEN` | secreto, para subir sourcemaps |
-| `SENTRY_ORG`, `SENTRY_PROJECT` | slugs de Sentry |
-
-Sin DSN no se envía nada. Sin token, org y proyecto no se generan sourcemaps.
-Con ellos se suben a Sentry y se borran del bundle; si la subida falla, falla el build.
-
-Ejemplo recomendado para frontends publicados por dominio:
-
-```env
-VITE_API_URL=https://api.ai-native-tutor-socratico-api-gateway.3xzl86.easypanel.host
+```bash
+# Probar primero sobre una base temporal
+psql -h <host> -U postgres -c "CREATE DATABASE classifier_db_restore_test;"
+pg_restore -h <host> -U postgres -d classifier_db_restore_test \
+  --no-owner --no-privileges /ruta/al/backup/classifier_db-<timestamp>.sql.gz
 ```
 
-Con eso, llamadas como `/api/v1/universidades/mine` y `/api/v1/materias/mias` dejan de depender del fallback local.
+Los archivos se llaman `.sql.gz` pero son formato custom de `pg_dump`: se
+restauran con `pg_restore`, no con `zcat | psql`. `--no-owner
+--no-privileges` no restaura dueños ni `GRANT`: revisar después los permisos de
+los usuarios por plano (`academic_user`, `ctr_user`, `classifier_user`,
+`content_user`). Un backup sin restore probado no cuenta como backup.
 
-## 6) Ejemplo de Domains mínimos
+## 10. Si un servicio no levanta
 
-### Frontend público
-- Host: `app.tudominio.com`
-- Path: `/`
-- Destination service: `frontends`
-- Destination port: `80`
-
-### API pública
-- Host: `api.tudominio.com`
-- Path: `/`
-- Destination service: `api-gateway`
-- Destination port: `8000`
-
-> Alternativa: mismo host para ambos
-- `app.tudominio.com` + Path `/` -> `frontends:80`
-- `app.tudominio.com` + Path `/api` -> `api-gateway:8000`
-
-## 7) Qué revisar si un servicio no levanta en EasyPanel
-1. El Dockerfile del servicio correcto está seleccionado (`apps/<servicio>/Dockerfile`).
-2. No usaste `--all-packages` en build (ya queda corregido en repo).
-3. Las variables `.env` requeridas del servicio están cargadas en Environment.
-4. URLs internas entre servicios apuntan a `http://<service-name>:<port>`.
-5. El Domain (si aplica) apunta al puerto correcto del servicio.
-6. Si ves `ModuleNotFoundError: No module named 'platform_observability'` en `api-gateway`, confirmá que la imagen incluya la versión con `platform-observability` en `apps/api-gateway/pyproject.toml` y rebuild sin cache.
-
-## 8) Opciones para reemplazar lo removido (especial foco GPU)
-
-### Reemplazos para GPU (si más adelante la necesitás)
-1. **Mantener CPU (actual)**
-   - Costo menor y máxima compatibilidad EasyPanel.
-2. **Embeddings externos vía API**
-   - OpenAI / Azure OpenAI / servicios gestionados.
-   - Evita gestionar drivers GPU.
-3. **Servicio de embeddings separado con GPU**
-   - Desplegar en proveedor dedicado (RunPod, vast.ai, k8s con GPU) y consumir por HTTP interno/privado.
-4. **Modelo más liviano CPU-first**
-   - Ajustar `model_name` a variantes optimizadas para CPU.
-
-### Reemplazos para servicios removidos
-- **Keycloak**: Auth0, Clerk, Cognito, Supabase Auth, Zitadel.
-- **Observabilidad**: Grafana Cloud (Prom/Loki/Tempo), Datadog, New Relic, Elastic Cloud.
-- **OTel Collector**: agente gestionado del proveedor de observabilidad.
-
-## 9) Nota operativa
-Si necesitás reactivar observabilidad o IdP, recomendación práctica para EasyPanel:
-- mantenerlos fuera del compose principal (servicios gestionados o proyecto aparte),
-- y conectar por variables de entorno/URLs.
+1. Contexto de build en la raíz y Dockerfile correcto.
+2. Variables obligatorias cargadas (§5.3), sobre todo las URL internas.
+3. Logs del arranque: alembic, `ArranqueInseguroError` (runner), error del
+   embedder (content), `SettingsError` al parsear `CORS_ORIGINS` o
+   `BARRIDO_TENANT_IDS` (van como JSON en esos servicios).
+4. `GET /health/live` (proceso vivo) y `GET /health/ready` (dependencias). El
+   `/health/ready` del api-gateway marca como crítico el JWKS configurado en
+   `JWT_JWKS_URI`.
+5. Si EasyPanel sirve un bundle viejo de los frontends, cambiar
+   `FRONTEND_CACHEBUST` y reconstruir.

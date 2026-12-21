@@ -1,37 +1,31 @@
 # web-student
 
-Resolución de problemas con tutor socrático
+Aplicación del alumno: campus de cada curso (bienvenida, unidades, trabajos prácticos), el episodio con consigna, editor de código (Python y PSeInt en el navegador, Java en el servidor) y tutor socrático, entregas, notas, progreso y reflexiones.
 
-**Puerto dev**: 5175
+Documentación completa: [`docs/servicios/web-student.md`](../../docs/servicios/web-student.md).
 
-## Desarrollo local
+## Desarrollo
 
 ```bash
-cd apps/web-student
-pnpm install        # solo primera vez si no lo instalaste desde root
-pnpm dev            # arranca en http://localhost:5175
+pnpm --filter @platform/web-student dev   # http://localhost:5175/
 ```
 
-El frontend proxyea `/api/*` al backend definido en `VITE_API_URL`
-(por defecto `http://localhost:8000`).
+- Se sirve en la raíz: en producción el Nginx de `frontends` lo publica en `/` como catch-all.
+- El proxy de Vite reenvía `/api` al api-gateway (`VITE_API_URL`, por defecto `http://127.0.0.1:8000`).
+- Autenticación con Clerk (`VITE_CLERK_PUBLISHABLE_KEY`). Sin esa variable, la app usa el alumno `DEV_STUDENT_UUID` de `src/auth.ts` y el gateway tiene que correr con `DEV_TRUST_HEADERS=true`.
+- Los cuestionarios de investigación solo aparecen si el build tiene `VITE_INSTRUMENTOS_HABILITADOS=true`.
 
 ## Scripts
 
 ```bash
-pnpm build          # build de producción
-pnpm preview        # preview del build
-pnpm lint           # Biome lint
-pnpm lint:fix       # autofix
-pnpm typecheck      # tsc --noEmit
-pnpm test           # vitest
+pnpm build        # tsc -b + vite build
+pnpm preview
+pnpm lint         # biome check src
+pnpm lint:fix
+pnpm typecheck    # tsc --noEmit
+pnpm test         # vitest run
 ```
 
 ## Stack
 
-- React 19 + TypeScript estricto
-- Vite 6 como dev server y bundler
-- TanStack Router, Query, Form, Table
-- Tailwind CSS v4 (zero-config via plugin Vite)
-- Keycloak.js para autenticación
-- Biome para lint/format
-- Vitest + Testing Library para tests unitarios
+React 19, Vite 6, TanStack Router y Query, Tailwind CSS v4, Clerk, Monaco, Pyodide (CDN), `@platform/pseint`, react-markdown, react-resizable-panels, Biome, Vitest.
