@@ -94,6 +94,12 @@ COPY apps/web-landing/ apps/web-landing/
 # copia los `dist/`.
 COPY tests/fixtures/ tests/fixtures/
 
+# Chequeo de la clave publicable de Clerk (falla si no empieza con pk_; vacia
+# se permite). La logica vive en scripts/check-clerk-key.sh para poder probarla
+# sin Docker (tests/scripts/test_check_clerk_key.sh).
+COPY scripts/check-clerk-key.sh scripts/check-clerk-key.sh
+RUN sh scripts/check-clerk-key.sh
+
 # Build de los 4 frontends. Cada uno produce apps/<name>/dist/.
 RUN if [ -z "${VITE_STUDENT_APP_URL:-}" ]; then unset VITE_STUDENT_APP_URL; else export VITE_STUDENT_APP_URL; fi \
  && pnpm --filter @platform/web-admin   build \
