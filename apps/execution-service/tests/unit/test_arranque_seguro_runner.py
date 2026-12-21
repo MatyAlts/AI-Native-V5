@@ -94,3 +94,50 @@ def test_cualquier_entorno_que_no_sea_dev_cuenta_como_produccion(entorno: str) -
 def test_los_entornos_de_desarrollo_se_reconocen(entorno: str) -> None:
     settings.environment = entorno
     assert not runner_main._es_produccion()
+
+
+# ── Default fail-closed: sin ENVIRONMENT declarado se trata como produccion ──
+
+
+def test_sin_environment_el_default_es_produccion(monkeypatch: pytest.MonkeyPatch) -> None:
+    from execution_service.config import Settings
+
+    monkeypatch.delenv("ENVIRONMENT", raising=False)
+    assert Settings(_env_file=None).environment == "production"
+
+
+def test_sin_environment_ni_token_el_runner_no_arranca(monkeypatch: pytest.MonkeyPatch) -> None:
+    import asyncio
+
+    from execution_service.config import Settings
+
+    monkeypatch.delenv("ENVIRONMENT", raising=False)
+    settings.environment = Settings(_env_file=None).environment
+    settings.runner_token = ""
+    settings.java_image = "eclipse-temurin:21-jdk"
+    assert runner_main._es_produccion()
+    assert any("RUNNER_TOKEN" in p for p in runner_main.verificar_configuracion_segura())
+
+    async def _arrancar() -> None:
+        async with runner_main.lifespan(runner_main.app):
+            pass
+
+    with pytest.raises(runner_main.ArranqueInseguroError):
+        asyncio.run(_arrancar())
+
+
+def test_environment_vacio_cuenta_como_produccion() -> None:
+    settings.environment = ""
+    assert runner_main._es_produccion()
+
+
+def test_desarrollo_explicito_arranca_con_warning() -> None:
+    import asyncio
+
+    _configurar(entorno="development", token="", imagen="eclipse-temurin:21-jdk")
+
+    async def _arrancar() -> None:
+        async with runner_main.lifespan(runner_main.app):
+            pass
+
+    asyncio.run(_arrancar())

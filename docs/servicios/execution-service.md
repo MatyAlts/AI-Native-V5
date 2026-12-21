@@ -67,7 +67,7 @@ Variables de [`config.py`](../../apps/execution-service/src/execution_service/co
 | Variable | Default | Para qué |
 |---|---|---|
 | `SERVICE_PORT` | `8013` | Puerto declarado (las imágenes fijan 8013 y 8015). |
-| `ENVIRONMENT` | `development` | Fuera de `development`/`dev`/`test`/`testing`, el runner exige configuración segura y no arranca sin ella. |
+| `ENVIRONMENT` | `production` | Fuera de `development`/`dev`/`test`/`testing` (y con la variable ausente o vacía), el runner exige token e imágenes por digest y no arranca sin ellos. El desarrollo local debe declarar `ENVIRONMENT=development`. |
 | `CORS_ORIGINS`, `OTEL_ENDPOINT`, `SENTRY_DSN` | vacío, `http://127.0.0.1:4317`, vacío | Varios. |
 | `JAVA_IMAGE` | `eclipse-temurin:21-jdk` | Imagen de Java (en producción, por digest). |
 | `PYTHON_IMAGE` | `python:3.12-slim` | Imagen de Python (en producción, por digest). |

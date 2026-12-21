@@ -13,7 +13,9 @@ class Settings(BaseSettings):
     # Puerto reservado para el sandbox desde ADR-033 (que difirio la ejecucion
     # server-side pero ya le habia apartado el numero).
     service_port: int = 8013
-    environment: str = "development"
+    # Fail-closed: sin ENVIRONMENT declarado se trata como produccion (el runner
+    # exige token e imagenes por digest). Desarrollo local lo declara explicito.
+    environment: str = "production"
     log_level: str = "info"
     log_format: str = "json"
 
