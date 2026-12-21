@@ -6,7 +6,7 @@
 - Revisión base: `origin/main @ b32e621`, rama `feat/cibse-codificacion-ciega`, árbol con `openspec/changes/cibse-codificacion-ciega/` sin commitear.
 - Fecha: 2026-11-04
 - Artefactos producidos: `proposal.md`, `design.md`, `tasks.md` (bloque "Estado de orquestación" conservado arriba), `specs/{estudio-codificacion-acceso, estudio-codificacion, traza-ciega-episodio, codebook-versionado, entrenamiento-calibracion, estudio-codificacion-exportacion}/spec.md`.
-- Correcciones de alcance recibidas durante el trabajo (mensajes del orquestador, 04/11): (1) parte B entra, anclas persistidas, respuestas de entrenamiento guardadas, exclusión ancla/muestra, reutilizar las dos secciones; (2) codebook versionado borrador/congelado mostrado en Entrenamiento, codificación solo con versión congelada; (3) el v0 existe en `/home/juanisarmiento/Descargas/CIbSE2027_muestra_150/codebook/codebook_v0_borrador.md`, referenciar sin copiar. Las tres están reflejadas en todos los artefactos.
+- Correcciones de alcance recibidas durante el trabajo (mensajes del orquestador, 04/11): (1) parte B entra, anclas persistidas, respuestas de entrenamiento guardadas, exclusión ancla/muestra, reutilizar las dos secciones; (2) codebook versionado borrador/congelado mostrado en Entrenamiento, codificación solo con versión congelada; (3) el v0 existe en `~/Descargas/CIbSE2027_muestra_150/codebook/codebook_v0_borrador.md`, referenciar sin copiar. Las tres están reflejadas en todos los artefactos.
 
 ## EVIDENCIA
 
@@ -56,7 +56,7 @@ Autor: planner. Comparación: brief del orquestador y dos actualizaciones contra
 
 ## Fuentes leídas
 
-- `/home/juanisarmiento/Proyectos/AI-Native/codigo/CLAUDE.md` (completo).
+- `~/Proyectos/AI-Native/codigo/CLAUDE.md` (completo).
 - `openspec/changes/cibse-codificacion-ciega/{tasks.md,.openspec.yaml,informes/LEEME.md}`, `openspec/config.yaml`.
 - classifier-service: `routes/interrater.py`, `models/__init__.py` (100-240), `auth/__init__.py`, `config.py`, `routes/classify_ep.py` (75-120), `alembic/versions/20260903_0003_add_interrater_ratings.py`, listado de `alembic/versions/` y `tests/`.
 - ctr-service: `auth/dependencies.py` (1-140), `routes/events.py` (205-260 y búsquedas).

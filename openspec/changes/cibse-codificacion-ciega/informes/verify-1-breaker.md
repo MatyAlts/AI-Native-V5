@@ -26,7 +26,7 @@
 
 Entorno: Postgres de pruebas `cibse-test-pg` (`127.0.0.1:55432`), `CLASSIFIER_TEST_DB_URL=postgresql+asyncpg://classifier_user:***@127.0.0.1:55432/classifier_db`. No toqué el 5432 (`seguridad_jwt_db`), ni el stack del constructor E en `:55433`/`:6379`, ni producción.
 
-Esquema real del codebook v0: el path del brief (`~/Descargas/CIbSE2027_muestra_150/...`) **no existe**; el archivo está en `/home/juanisarmiento/Documentos/MTAC/CIbSE2027_muestra_150/codebook/esquema_v0.json`, sha256 `e011b5c3db70b852c99a18ed1357649c2c17faf69aeb6935e086a76f32b22ffe`, modificado el 04/11 13:26. Usé ese.
+Esquema real del codebook v0: el path del brief (`~/Descargas/CIbSE2027_muestra_150/...`) **no existe**; el archivo está en `~/Documentos/MTAC/CIbSE2027_muestra_150/codebook/esquema_v0.json`, sha256 `e011b5c3db70b852c99a18ed1357649c2c17faf69aeb6935e086a76f32b22ffe`, modificado el 04/11 13:26. Usé ese.
 
 ### Corridas propias (conteo independiente: 37 tests distintos)
 

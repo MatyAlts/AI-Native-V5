@@ -2,10 +2,11 @@
 
 > **Artefacto Fase 0** del [`PLAN-AUDITORIA-RESILIENCIA.md`](PLAN-AUDITORIA-RESILIENCIA.md).
 > Grafo construido el **2026-06-04** leyendo las env vars **reales** de cada servicio en
-> EasyPanel (no los diagramas de los `.md`). VPS `187.77.41.214`, EasyPanel v2.30.1,
-> proyecto `ai_native`, 4 cores / 15.6 GB.
+> EasyPanel (no los diagramas de los `.md`).
 >
-> ⚠️ **Riesgo base conocido:** RAM del host al **82.8% en idle**.
+> Versión saneada para el repo público: los datos de identificación del host (dirección,
+> versión del panel, nombre del proyecto, hardware, uso de recursos) y los hallazgos de
+> exposición operativa están en la copia completa, guardada fuera del repositorio.
 
 ---
 
@@ -87,11 +88,7 @@ graph TD
    planos. Es por las BYOK keys, pero erosiona la separación que el diseño promete.
 3. **`analytics` lee 3 DBs lógicas directo** (academic_main + ctr_store + classifier_db).
    El gran lector cross-DB. Read-only, pero muy acoplado a datos.
-4. **`content` → MinIO por la URL PÚBLICA** (`https://...easypanel.host`) en vez del host
-   interno de Docker. 🚩 Tráfico interno saliendo por internet/proxy: latencia extra +
-   dependencia del proxy externo para algo que debería ser interno. **Arreglo fácil.**
-5. **`governance` no depende de nada** — nodo hoja, el más seguro.
-6. **Postgres y Redis son SPOFs compartidos.** Cualquiera de los dos cae → cae medio sistema.
+4. **`governance` no depende de nada** — nodo hoja, el más seguro.
 
 ---
 

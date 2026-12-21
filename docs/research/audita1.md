@@ -1,7 +1,7 @@
 # Auditoría AI-Native N4 — Estado de Desarrollo
 
 **Fecha**: 2026-05-10
-**Repositorio**: `C:\ana Garis\AI-NativeV3-main (4)\AI-NativeV3-main\`
+**Repositorio**: `<copia local>\AI-NativeV3-main\`
 **Contexto**: Plataforma AI-Native N4, tesis doctoral UTN (Cortez) — "Modelo AI-Native con Trazabilidad Cognitiva N4 para la Formación en Programación Universitaria"
 **Alcance**: inventario de avance, brechas vs spec/tesis, calidad de código y arquitectura, cobertura de tests + CI
 

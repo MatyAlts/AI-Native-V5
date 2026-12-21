@@ -3,7 +3,7 @@
 **Autor del análisis**: pase automatizado con 4 sub-agentes paralelos sobre el repo + parseo de la tesis docx.
 **Fecha**: 2026-05-08.
 **Tesis**: `tesis_v3_4_ronda2_aceptada.docx`.
-**Código**: `/home/juanisarmiento/ProyectosFacultad/Juani2so` (branch `main`, último commit `45a99e0`).
+**Código**: `~/ProyectosFacultad/Juani2so` (branch `main`, último commit `45a99e0`).
 **Convención de marcadores**: ✓ confirmado · ✗ DIFIERE · ⚠ parcial / matizado.
 
 > **NOTA PARA EL LECTOR (próximo dev / director de tesis)**
