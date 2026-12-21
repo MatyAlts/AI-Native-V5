@@ -281,7 +281,13 @@ los `ctr-worker-*` (la aplicación y `alembic/env.py` solo leen esa; el
 entrypoint acepta también `CTR_STORE_URL` para esperar a Postgres) y `STORAGE`
 y `S3_*` (con esquema, `http://minio:9000`) al content-service y al
 evaluation-service, con las credenciales de MinIO. En EasyPanel se cargan con
-esos mismos nombres. Lo que todavía no coincide con lo que leen los servicios:
+esos mismos nombres. Cada servicio puede usar su propio usuario de MinIO con
+`MINIO_EVALUATION_ACCESS_KEY` / `MINIO_EVALUATION_SECRET_KEY` (evaluation-service) y
+`MINIO_CONTENT_ACCESS_KEY` / `MINIO_CONTENT_SECRET_KEY` (content-service): se crea el
+usuario en la consola de MinIO con una política limitada a su bucket
+(`correcciones` o `materials`) y se cargan esas variables. Si no se definen, el
+compose usa `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD` como hasta ahora. Lo que
+todavía no coincide con lo que leen los servicios:
 
 | En el compose | Lo que lee el código |
 |---|---|
