@@ -40,7 +40,7 @@ Roles: `MATERIAL_UPLOAD_ROLES = (docente, docente_admin, superadmin)`.
 | `GET` | `/api/v1/materiales/{id}` | Un material (404 si está borrado). |
 | `GET` | `/api/v1/materiales/{id}/chunks` | Chunks del material (texto, orden, `chunk_type`, `meta`, `embedding_model`, `has_embedding`), paginados por `offset`/`limit`. Solo el que lo subió o los roles de supervisión (si no, 404). |
 | `POST` | `/api/v1/materiales/{id}/reingest` | Vuelve a bajar el original del storage y re-ingesta (borra y recrea los chunks). Mismo control de propiedad. 409 si el original ya no está en storage. |
-| `DELETE` | `/api/v1/materiales/{id}` | Borrado lógico (`deleted_at`). 204. Los chunks y el archivo quedan. |
+| `DELETE` | `/api/v1/materiales/{id}` | Borrado lógico (`deleted_at`). 204. Los chunks y el archivo quedan. Mismo control de propiedad: 404 a quien no lo subió. 404 también si ya estaba borrado. |
 
 ### Retrieval (`routes/retrieve.py`)
 

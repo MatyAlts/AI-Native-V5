@@ -344,13 +344,17 @@ async def delete_material(
     """Soft-delete: marca el material como borrado y sus chunks dejan de ser retornados.
 
     El contenido físico en storage se conserva (F5 decidirá política de GC).
+
+    Solo lo borra quien lo subió, o supervisión: el rol no alcanza, porque con
+    Clerk toda cuenta trae `docente`. Un material ya borrado responde 404.
     """
     result = await db.execute(select(Material).where(Material.id == material_id))
     material = result.scalar_one_or_none()
-    if not material:
+    if material is None or material.deleted_at is not None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Material {material_id} no encontrado",
         )
+    assert_material_owner(user, material)
     material.deleted_at = utc_now()
     await db.flush()
