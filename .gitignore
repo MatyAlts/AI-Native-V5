@@ -191,3 +191,6 @@ AI-NativeV3-main/
 
 # Archivos temporales que Vite deja al cargar vite.config.ts
 *.timestamp-*.mjs
+
+# Tesis, papers y borradores: viven fuera del repo (backup privado), no se versionan
+documentos/

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Sube los archivos de documentos/ como materiales del RAG para la materia
+# Sube los archivos de DOCS_DIR como materiales del RAG para la materia
 # Programacion I (PROG1) del seed-utn-vps.py.
 #
 # Pre-requisitos:
@@ -17,7 +17,7 @@
 #   TENANT_ID            (default: d0d0d0d0-0000-0000-0000-d0d0d0d00000)
 #   MATERIA_ID           (default: d0d0d0d0-aa01-aa01-aa01-d0d0d0d0aa01)
 #   DOCENTE_USER_ID      (default: d0d0d0d0-d0c1-d0c1-d0c1-d0d0d0d0c001)
-#   DOCS_DIR             (default: documentos)
+#   DOCS_DIR             (obligatoria: carpeta con los PDF/DOCX/MD a subir)
 #   BEARER_TOKEN         (default: "" — usa dev_trust_headers)
 
 set -euo pipefail
@@ -26,7 +26,7 @@ GATEWAY_URL="${GATEWAY_URL:-http://127.0.0.1:8000}"
 TENANT_ID="${TENANT_ID:-d0d0d0d0-0000-0000-0000-d0d0d0d00000}"
 MATERIA_ID="${MATERIA_ID:-d0d0d0d0-aa01-aa01-aa01-d0d0d0d0aa01}"
 DOCENTE_USER_ID="${DOCENTE_USER_ID:-d0d0d0d0-d0c1-d0c1-d0c1-d0d0d0d0c001}"
-DOCS_DIR="${DOCS_DIR:-documentos}"
+DOCS_DIR="${DOCS_DIR:-}"
 BEARER_TOKEN="${BEARER_TOKEN:-}"
 
 # Args parse
@@ -56,6 +56,11 @@ else
     -H "X-User-Email: docente@utn.edu.ar"
     -H "X-User-Roles: docente_admin,docente,superadmin"
   )
+fi
+
+if [[ -z "$DOCS_DIR" || ! -d "$DOCS_DIR" ]]; then
+  echo "Falta DOCS_DIR: indica la carpeta con los materiales (ej: DOCS_DIR=~/materiales bash $0)" >&2
+  exit 2
 fi
 
 echo "[upload-utn-materiales] gateway=$GATEWAY_URL materia=$MATERIA_ID dir=$DOCS_DIR"
