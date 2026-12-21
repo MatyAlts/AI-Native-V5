@@ -6,7 +6,7 @@ import { ENTRADA_PYTHON } from "./entradaPython"
  * `py.runPythonAsync` en el hilo de la app) y se MOVIERON aca byte a byte: los
  * hashes de `tests/hu056PasoAPasoPython.test.tsx` fijan su texto. Lo que cambio
  * es solo el contenedor (`bloque(...)` en vez de `runPythonAsync(...)`) y, por
- * eso, las anclas con las que el test los extrae. 
+ * eso, las anclas con las que el test los extrae.
  *
  * Corren dentro de un recuadro de origen opaco (`@platform/ui`,
  * `crearInterpreteAislado`), sin DOM ni sesion de la app.
