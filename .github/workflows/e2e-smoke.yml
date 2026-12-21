@@ -175,7 +175,7 @@ jobs:
           # y el arranque nunca se daria por listo. /health/live es 200 con el
           # proceso vivo, que es la condicion real que queremos gatear aca.
           # Verificado 2026-07-21 reproduciendo el stack sin Keycloak.
-          for i in $(seq 1 30); do
+          for _ in $(seq 1 30); do
             if curl -sf http://127.0.0.1:8000/health/live > /dev/null && \
                curl -sf http://127.0.0.1:8002/health > /dev/null && \
                curl -sf http://127.0.0.1:8005/health > /dev/null && \

@@ -8,6 +8,7 @@ Falla si:
 Las acciones locales (`./...`) y las imagenes de contenedor (`docker://`) se
 saltean. Solo stdlib y salida ASCII (consola cp1252 de Windows).
 """
+
 from __future__ import annotations
 
 import re

@@ -59,31 +59,31 @@ jobs:
         env:
           IMAGEN: ${{ steps.nombre.outputs.imagen }}@${{ steps.build.outputs.digest }}
         run: |
-          BANDERAS="--rm -i --network=none --read-only --cap-drop=ALL --security-opt=no-new-privileges --user=65534:65534 --tmpfs=/work:rw,size=64m,exec,mode=1777 -w /work"
+          BANDERAS=(--rm -i --network=none --read-only --cap-drop=ALL --security-opt=no-new-privileges --user=65534:65534 --tmpfs=/work:rw,size=64m,exec,mode=1777 -w /work)
           DOBLE=$'Algoritmo doble\n\tDefinir n Como Entero\n\tLeer n\n\tEscribir n * 2\nFinAlgoritmo\n'
-          salida=$(echo 21 | docker run $BANDERAS -e "SRC=$DOBLE" "$IMAGEN" sh -c "node /opt/pseint/run.js")
+          salida=$(echo 21 | docker run "${BANDERAS[@]}" -e "SRC=$DOBLE" "$IMAGEN" sh -c "node /opt/pseint/run.js")
           test "$salida" = "42" || { echo "esperaba 42, salio: $salida"; exit 1; }
           IGUAL=$'Algoritmo igual\n\tDefinir n Como Entero\n\tn = 7\n\tEscribir n * 6\nFinAlgoritmo\n'
-          salida=$(docker run $BANDERAS -e "SRC=$IGUAL" "$IMAGEN" sh -c "node /opt/pseint/run.js" < /dev/null)
+          salida=$(docker run "${BANDERAS[@]}" -e "SRC=$IGUAL" "$IMAGEN" sh -c "node /opt/pseint/run.js" < /dev/null)
           test "$salida" = "42" || { echo "esperaba 42 con = para asignar, salio: $salida"; exit 1; }
           set +e
           SIN_DEFINIR=$'Algoritmo sin_definir\n\tLeer n\n\tEscribir n\nFinAlgoritmo\n'
-          echo 3 | docker run $BANDERAS -e "SRC=$SIN_DEFINIR" "$IMAGEN" sh -c "node /opt/pseint/run.js"
+          echo 3 | docker run "${BANDERAS[@]}" -e "SRC=$SIN_DEFINIR" "$IMAGEN" sh -c "node /opt/pseint/run.js"
           codigo_sin_definir=$?
           set -e
           test "$codigo_sin_definir" = "1" || { echo "esperaba 1 con una variable sin Definir, salio: $codigo_sin_definir"; exit 1; }
           COMPARA=$'Algoritmo compara\n\tDefinir n Como Entero\n\tn = 7\n\tSi n == 7 Entonces\n\t\tEscribir "igual"\n\tFinSi\nFinAlgoritmo\n'
-          salida=$(docker run $BANDERAS -e "SRC=$COMPARA" "$IMAGEN" sh -c "node /opt/pseint/run.js" < /dev/null)
+          salida=$(docker run "${BANDERAS[@]}" -e "SRC=$COMPARA" "$IMAGEN" sh -c "node /opt/pseint/run.js" < /dev/null)
           test "$salida" = "igual" || { echo "esperaba igual comparando con ==, salio: $salida"; exit 1; }
           set +e
           COMPARA_IGUAL=$'Algoritmo compara_igual\n\tDefinir n Como Entero\n\tn = 7\n\tSi n = 7 Entonces\n\t\tEscribir "igual"\n\tFinSi\nFinAlgoritmo\n'
-          docker run $BANDERAS -e "SRC=$COMPARA_IGUAL" "$IMAGEN" sh -c "node /opt/pseint/run.js" < /dev/null
+          docker run "${BANDERAS[@]}" -e "SRC=$COMPARA_IGUAL" "$IMAGEN" sh -c "node /opt/pseint/run.js" < /dev/null
           codigo_compara=$?
           set -e
           test "$codigo_compara" = "101" || { echo "esperaba 101 con = para comparar, salio: $codigo_compara"; exit 1; }
           set +e
           ROTO=$'Algoritmo roto\n\tEscribir "hola\nFinAlgoritmo\n'
-          docker run $BANDERAS -e "SRC=$ROTO" "$IMAGEN" sh -c "node /opt/pseint/run.js" < /dev/null
+          docker run "${BANDERAS[@]}" -e "SRC=$ROTO" "$IMAGEN" sh -c "node /opt/pseint/run.js" < /dev/null
           codigo=$?
           set -e
           test "$codigo" = "101" || { echo "esperaba 101, salio: $codigo"; exit 1; }
