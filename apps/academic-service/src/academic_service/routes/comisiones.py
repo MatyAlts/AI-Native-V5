@@ -33,7 +33,11 @@ from academic_service.schemas import (
     UsuarioComisionOut,
 )
 from academic_service.services import ComisionService, PeriodoService
-from academic_service.services.comision_service import assert_comision_access
+from academic_service.services.comision_service import (
+    OVERSIGHT_ROLES,
+    assert_comision_access,
+    comisiones_del_usuario,
+)
 from academic_service.services.rate_limit import (
     InviteJoinRateLimiter,
     RateLimitConfig,
@@ -82,17 +86,31 @@ def get_invite_rate_limiter() -> InviteJoinRateLimiter:
     return _invite_rate_limiter
 
 
-# Roles que pueden ver el `invite_code` (y el `tenant_id`) de una comisión.
-# El estudiante NO: con el código se auto-inscribe sin invitación del docente
-# (RN privacy del piloto); el `tenant_id` habilitaría forjar X-Tenant-Id.
+# Roles que pueden ver el `tenant_id` de una comisión (`_redact_tenant`): el
+# `tenant_id` habilitaría forjar X-Tenant-Id.
 _INVITE_CODE_PRIVILEGED_ROLES: frozenset[str] = frozenset(
     {"docente", "docente_admin", "superadmin", "jtp", "auxiliar"}
 )
 
 
-def _redact_invite_code(item: ComisionOut, user: User) -> ComisionOut:
-    """Oculta `invite_code` a usuarios sin rol docente/admin de la comisión."""
-    if user.roles & _INVITE_CODE_PRIVILEGED_ROLES:
+async def _comisiones_con_codigo_visible(db: AsyncSession, user: User) -> set[UUID] | None:
+    """Comisiones cuyo `invite_code` puede ver `user`; `None` = todas.
+
+    Con el código una cuenta se inscribe sola, así que lo ve solo quien
+    administra la comisión: su staff (`usuarios_comision`) y la supervisión. El
+    rol no alcanza: con Clerk toda cuenta trae `docente`.
+    """
+    if user.roles & OVERSIGHT_ROLES:
+        return None
+    return await comisiones_del_usuario(db, user.id)
+
+
+def _redact_invite_code(item: ComisionOut, visibles: set[UUID] | None) -> ComisionOut:
+    """Oculta `invite_code` salvo en las comisiones de `visibles`.
+
+    `visibles` sale de `_comisiones_con_codigo_visible`, una vez por pedido.
+    """
+    if visibles is None or item.id in visibles:
         return item
     return item.model_copy(update={"invite_code": None})
 
@@ -104,7 +122,7 @@ def _redact_tenant(item: ComisionOut, user: User) -> ComisionOut:
     multi-tenant: un alumno que lo conoce puede forjar headers
     `X-Tenant-Id` contra los servicios internos expuestos. NO debe salir
     al cliente alumno. Los roles docente/admin sí pueden verlo (lo
-    necesitan para operar). Mismo set que `_redact_invite_code`.
+    necesitan para operar).
     """
     if user.roles & _INVITE_CODE_PRIVILEGED_ROLES:
         return item
@@ -232,7 +250,9 @@ async def join_comision(
     # El `tenant_id` NO debe salir al alumno (habilitaría forjar
     # X-Tenant-Id contra servicios internos — fix QA #2). El web-student
     # ignora el body del join (recarga la lista), así que no rompe nada.
-    return _redact_tenant(_redact_invite_code(out, user), user)
+    # El código tampoco vuelve en la respuesta: quien lo canjea ya lo tiene, y
+    # así el canje no hace la consulta de membresía.
+    return _redact_tenant(_redact_invite_code(out, set()), user)
 
 
 @comisiones_router.get("", response_model=ListResponse[ComisionOut])
@@ -244,9 +264,17 @@ async def list_comisiones(
     user: User = Depends(require_permission("comision", "read")),
     db: AsyncSession = Depends(get_db),
 ) -> ListResponse[ComisionOut]:
+    """Listado general de comisiones del tenant: solo para la supervisión.
+
+    Quien no es supervisión recibe lista vacía (mismo criterio que el listado
+    de TPs sin `comision_id`): sus comisiones las pide por `/comisiones/mis`.
+    """
+    if not (user.roles & OVERSIGHT_ROLES):
+        return ListResponse(data=[], meta=ListMeta(cursor_next=None))
     svc = ComisionService(db)
     objs = await svc.list(limit=limit, cursor=cursor, materia_id=materia_id, periodo_id=periodo_id)
-    items = [_redact_invite_code(ComisionOut.model_validate(o), user) for o in objs]
+    visibles = await _comisiones_con_codigo_visible(db, user)
+    items = [_redact_invite_code(ComisionOut.model_validate(o), visibles) for o in objs]
     next_cursor = str(objs[-1].id) if len(objs) == limit else None
     return ListResponse(data=items, meta=ListMeta(cursor_next=next_cursor))
 
@@ -268,9 +296,10 @@ async def list_my_comisiones(
     """
     svc = ComisionService(db)
     objs = await svc.list_for_user(user_id=user.id, limit=limit, cursor=cursor)
+    visibles = await _comisiones_con_codigo_visible(db, user)
     items = []
     for o in objs:
-        out = _redact_invite_code(ComisionOut.model_validate(o), user)
+        out = _redact_invite_code(ComisionOut.model_validate(o), visibles)
         # `materia` viene eager-loaded (selectinload) — sirve para que la UI
         # distinga comisiones de distintas materias (Prog 1 vs Prog 2).
         if o.materia is not None:
@@ -289,7 +318,8 @@ async def get_comision(
 ) -> ComisionOut:
     svc = ComisionService(db)
     obj = await svc.get(comision_id)
-    return _redact_invite_code(ComisionOut.model_validate(obj), user)
+    visibles = await _comisiones_con_codigo_visible(db, user)
+    return _redact_invite_code(ComisionOut.model_validate(obj), visibles)
 
 
 @comisiones_router.get("/{comision_id}/config-hashes", response_model=ConfigHashesOut)
@@ -382,7 +412,8 @@ async def update_comision(
 ) -> ComisionOut:
     svc = ComisionService(db)
     obj = await svc.update(comision_id, data, user)
-    return _redact_invite_code(ComisionOut.model_validate(obj), user)
+    visibles = await _comisiones_con_codigo_visible(db, user)
+    return _redact_invite_code(ComisionOut.model_validate(obj), visibles)
 
 
 # ── Campus (HU-033) ───────────────────────────────────────────────────
