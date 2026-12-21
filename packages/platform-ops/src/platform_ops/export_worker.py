@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 import traceback
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -162,12 +163,38 @@ class ExportWorker:
         data_source_factory: Callable[[UUID], Any],
         salt: str,
         poll_interval_seconds: float = 1.0,
+        cleanup_interval_seconds: float = 600.0,
+        job_ttl: timedelta = timedelta(days=1),
     ) -> None:
         self.store = store
         self.data_source_factory = data_source_factory
         self.salt = salt
         self.poll_interval = poll_interval_seconds
+        # Cada cuánto se borran los jobs terminados hace más de `job_ttl`. El
+        # dataset queda en memoria: sin esta limpieza se acumula hasta que el
+        # proceso se reinicia.
+        self.cleanup_interval = cleanup_interval_seconds
+        self.job_ttl = job_ttl
+        self._last_cleanup: float | None = None
         self._running = False
+
+    async def cleanup_if_due(self) -> int:
+        """Borra los jobs vencidos si ya pasó `cleanup_interval`. Devuelve cuántos.
+
+        Nunca tira: una falla de la limpieza no puede frenar al worker.
+        """
+        ahora = time.monotonic()
+        if self._last_cleanup is not None and ahora - self._last_cleanup < self.cleanup_interval:
+            return 0
+        self._last_cleanup = ahora
+        try:
+            borrados = await self.store.cleanup_old(ttl=self.job_ttl)
+        except Exception:
+            logger.exception("export_cleanup_failed")
+            return 0
+        if borrados:
+            logger.info("export_cleanup borrados=%d", borrados)
+        return borrados
 
     async def run_once(self) -> bool:
         """Procesa un job si hay pending. Devuelve True si procesó algo."""
@@ -215,6 +242,7 @@ class ExportWorker:
         logger.info("export_worker_started")
         try:
             while self._running:
+                await self.cleanup_if_due()
                 processed = await self.run_once()
                 if not processed:
                     await asyncio.sleep(self.poll_interval)

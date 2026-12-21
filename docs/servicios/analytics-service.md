@@ -35,8 +35,8 @@ Control de acceso, en [`routes/analytics.py`](../../apps/analytics-service/src/a
 | `GET` | `/kappa/sample?comision_id=&limit=` | comisión | Episodios reales con su clasificación automática, para etiquetar. |
 | `GET` | `/interrater/aggregate?materia_id=&protocol=` | headers | κ entre codificadores humanos y máquina-humano sobre `interrater_ratings`. |
 | `POST` | `/cohort/export` | comisión (del body) | Encola un export académico anonimizado. 202 con `job_id`. |
-| `GET` | `/cohort/export/{job_id}/status` | headers | Estado del job. |
-| `GET` | `/cohort/export/{job_id}/download` | headers | Dataset (425 si no terminó, 500 si falló). |
+| `GET` | `/cohort/export/{job_id}/status` | quien pidió el export | Estado del job. 404 si el job no existe, es de otro tenant o lo pidió otro usuario. |
+| `GET` | `/cohort/export/{job_id}/download` | quien pidió el export | Dataset (425 si no terminó, 500 con un texto fijo si falló; el detalle queda en el log). Mismo 404 que el estado. |
 | `GET` | `/cohort/{comision_id}/progression?language=` | comisión | Trayectorias y resumen de progresión. |
 | `GET` | `/episode/{episode_id}/n-level-distribution` | headers | Tiempo y conteo por nivel N1–N4 (labeler derivado en lectura, [ADR-020](../adr/020-event-labeler-n-level.md)). Incluye `desanimo` solo para la membresía de la comisión (HU-072). |
 | `GET` | `/student/me/cii-evolution-longitudinal?comision_id=` | headers | CII longitudinal propio ([ADR-018](../adr/018-cii-evolution-longitudinal.md)). |
@@ -155,7 +155,7 @@ curl -s http://127.0.0.1:8005/api/v1/analytics/cohort/export/$JOB/status -H "X-T
 curl -s http://127.0.0.1:8005/api/v1/analytics/cohort/export/$JOB/download -H "X-Tenant-Id: $TENANT" -H "X-User-Id: $USER"
 ```
 
-Body: `comision_id`, `salt` (mínimo 16 caracteres, 422 si no), `period_days` (1–365, default 90), `include_prompts` (default `false`), `cohort_alias` (default `COHORT`). El dataset identifica a cada alumno con `student_alias` (hash con el salt) y guarda solo `salt_hash`.
+Body: `comision_id`, `salt` (mínimo 16 caracteres, 422 si no), `period_days` (1–365, default 90), `include_prompts` (default `false`), `cohort_alias` (default `COHORT`). El dataset identifica a cada alumno con `student_alias` (hash con el salt) y guarda solo `salt_hash`. El estado y el dataset los ve solo quien pidió el export. El dataset queda en memoria del servicio y el worker lo borra un día después de terminado (revisa cada 10 minutos): pasado ese plazo, o tras un reinicio, hay que volver a pedirlo.
 
 ### Targets del `Makefile`
 

@@ -702,23 +702,52 @@ async def export_cohort(
     )
 
 
-@router.get("/cohort/export/{job_id}/status")
-async def get_export_status(job_id: UUID) -> dict:
-    """Estado actual del export job."""
+# Lo que ve el cliente cuando un export falla. El tipo y el mensaje de la
+# excepción quedan en el log del worker (`export_failed job_id=...`): pueden
+# traer nombres de host, SQL o rutas internas.
+_EXPORT_FALLIDO = (
+    "El export falló. Volvé a pedirlo; si se repite, avisá al equipo de la plataforma."
+)
+
+
+async def _job_del_que_llama(job_id: UUID, tenant_id: UUID, user_id: UUID) -> Any:
+    """El job, solo si lo pidió `user_id` en `tenant_id`. Si no, 404.
+
+    Pedir un export exige ser staff de la comisión; su estado y su dataset son
+    de quien lo pidió. Un job de otro usuario o de otro tenant responde el
+    MISMO 404 que uno que no existe, para no revelar que el `job_id` es válido.
+    """
     from analytics_service.services.export import get_job_store
 
-    store = get_job_store()
-    job = await store.get(job_id)
-    if job is None:
+    job = await get_job_store().get(job_id)
+    if job is None or job.tenant_id != tenant_id or job.requested_by_user_id != user_id:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail=f"Job {job_id} no encontrado"
         )
-    return job.to_dict()
+    return job
+
+
+@router.get("/cohort/export/{job_id}/status")
+async def get_export_status(
+    job_id: UUID,
+    tenant_id: UUID = Depends(get_tenant_id),
+    user_id: UUID = Depends(get_user_id),
+) -> dict:
+    """Estado actual del export job. Solo para quien lo pidió."""
+    job = await _job_del_que_llama(job_id, tenant_id, user_id)
+    estado = job.to_dict()
+    if estado.get("error"):
+        estado["error"] = _EXPORT_FALLIDO
+    return estado
 
 
 @router.get("/cohort/export/{job_id}/download")
-async def download_export(job_id: UUID) -> dict:
-    """Descarga el dataset exportado si el job está succeeded.
+async def download_export(
+    job_id: UUID,
+    tenant_id: UUID = Depends(get_tenant_id),
+    user_id: UUID = Depends(get_user_id),
+) -> dict:
+    """Descarga el dataset exportado si el job está succeeded. Solo para quien lo pidió.
 
     En producción (F8+), esto devolvería un redirect a una URL firmada
     de S3/MinIO. En F7 devolvemos el payload inline (ok para datasets
@@ -726,14 +755,7 @@ async def download_export(job_id: UUID) -> dict:
     """
     from platform_ops import JobStatus
 
-    from analytics_service.services.export import get_job_store
-
-    store = get_job_store()
-    job = await store.get(job_id)
-    if job is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail=f"Job {job_id} no encontrado"
-        )
+    job = await _job_del_que_llama(job_id, tenant_id, user_id)
 
     if job.status in (JobStatus.PENDING, JobStatus.RUNNING):
         raise HTTPException(
@@ -744,7 +766,7 @@ async def download_export(job_id: UUID) -> dict:
     if job.status == JobStatus.FAILED:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Job falló: {job.error}",
+            detail=_EXPORT_FALLIDO,
         )
     if job.result_payload is None:
         raise HTTPException(
