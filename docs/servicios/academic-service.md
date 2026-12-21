@@ -124,8 +124,8 @@ Variables de [`config.py`](../../apps/academic-service/src/academic_service/conf
 | `CORS_ORIGINS` | lista vacía | Orígenes CORS. |
 | `OTEL_ENDPOINT`, `SENTRY_DSN` | `http://127.0.0.1:4317`, vacío | Observabilidad. |
 | `KEYCLOAK_URL`, `KEYCLOAK_REALM` | `http://127.0.0.1:8180`, `demo_uni` | Declaradas; la identidad llega por headers del gateway. |
-| `REQUIRE_GATEWAY_SIGNATURE`, `GATEWAY_SHARED_SECRET` | `false`, vacío | Exigir la firma HMAC del api-gateway. |
-| `INTERNAL_SERVICE_TOKEN` | vacío | Se envía como `X-Internal-Service-Token` al ai-gateway y al classifier. |
+| `REQUIRE_GATEWAY_SIGNATURE`, `GATEWAY_SHARED_SECRET` | `false`, vacío | Con `true`, exige la firma HMAC del api-gateway o un `X-Internal-Service-Token` válido (llamadas directas de otros servicios); si no, 401. |
+| `INTERNAL_SERVICE_TOKEN` | vacío | Se envía como `X-Internal-Service-Token` al ai-gateway, al classifier, al content-service y al governance-service, y es el que este servicio acepta de las llamadas directas. |
 | `ACADEMIC_DB_URL` | `postgresql+asyncpg://academic_user:...@127.0.0.1:5432/academic_main` | Base. |
 | `DB_ECHO` | `false` | Log de SQL. |
 | `RATE_LIMIT_REDIS_URL` | `redis://127.0.0.1:6379/4` | Rate limit del `join`. |

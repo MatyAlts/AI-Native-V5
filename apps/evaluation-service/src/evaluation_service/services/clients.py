@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from uuid import UUID
 
 import httpx
+from platform_observability import service_token_headers
 
 
 class AIGatewayError(RuntimeError):
@@ -42,6 +43,17 @@ class PromptConfig:
     version: str
     content: str
     hash: str
+
+
+def _token_de_servicio() -> dict[str, str]:
+    """`X-Internal-Service-Token` para las llamadas directas a otros servicios.
+
+    Sin él, un servicio con `REQUIRE_GATEWAY_SIGNATURE` prendido rechaza la
+    llamada con 401 (no lleva la firma del gateway). Token vacío => `{}`.
+    """
+    from evaluation_service.config import settings
+
+    return service_token_headers(settings.internal_service_token)
 
 
 class AIGatewayClient:
@@ -84,6 +96,7 @@ class AIGatewayClient:
                         "X-Tenant-Id": str(tenant_id),
                         "X-Caller": "evaluation-service",
                         "Content-Type": "application/json",
+                        **_token_de_servicio(),
                     },
                 )
         except (httpx.HTTPError, OSError) as e:
@@ -119,7 +132,10 @@ class GovernanceClient:
     async def get_prompt(self, name: str, version: str) -> PromptConfig:
         try:
             async with httpx.AsyncClient(timeout=self.timeout) as client:
-                r = await client.get(f"{self.base_url}/api/v1/prompts/{name}/{version}")
+                r = await client.get(
+                    f"{self.base_url}/api/v1/prompts/{name}/{version}",
+                    headers=_token_de_servicio(),
+                )
         except (httpx.HTTPError, OSError) as e:
             raise PromptNoDisponibleError(
                 f"El governance-service no respondió: {type(e).__name__}"

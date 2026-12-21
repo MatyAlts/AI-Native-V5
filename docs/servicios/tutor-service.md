@@ -115,9 +115,9 @@ El lenguaje del episodio se resuelve solo server-side desde el ejercicio o la TP
 | `CORS_ORIGINS` | `[]` | Vacío: solo el api-gateway lo llama. |
 | `OTEL_ENDPOINT` | `http://127.0.0.1:4317` | OpenTelemetry. |
 | `SENTRY_DSN` | vacío | Sentry. |
-| `REQUIRE_GATEWAY_SIGNATURE` | `false` | Exige la firma HMAC del gateway sobre los headers de identidad. Prender solo después de que el gateway firme. |
+| `REQUIRE_GATEWAY_SIGNATURE` | `false` | Con `true`, exige la firma HMAC del api-gateway o un `X-Internal-Service-Token` válido (llamadas directas de otros servicios); si no, 401. |
 | `GATEWAY_SHARED_SECRET` | vacío | Secreto de esa firma. |
-| `INTERNAL_SERVICE_TOKEN` | vacío | Header `X-Internal-Service-Token` hacia governance y ai-gateway; también prueba que `run-tests` con `tests_hidden > 0` viene de un servicio interno. |
+| `INTERNAL_SERVICE_TOKEN` | vacío | Header `X-Internal-Service-Token` en todas sus llamadas directas (governance, ai-gateway, content, ctr, academic, evaluation); también prueba que `run-tests` con `tests_hidden > 0` viene de un servicio interno. |
 | `REDIS_URL` | `redis://127.0.0.1:6379/2` | Sesiones y contadores. |
 | `MESSAGE_RATE_LIMIT_PER_MINUTE` | `15` | Tope de `/message` por usuario (fail-open si Redis falla). |
 | `GOVERNANCE_SERVICE_URL` | `http://127.0.0.1:8010` | |

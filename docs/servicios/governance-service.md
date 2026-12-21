@@ -70,7 +70,7 @@ El hash es `sha256(content.encode("utf-8")).hexdigest()` sobre el texto de `syst
 | `OTEL_ENDPOINT` | `http://127.0.0.1:4317` | OpenTelemetry. |
 | `SENTRY_DSN` | vacío | Sentry. |
 
-Orden de activación de `REQUIRE_GATEWAY_SIGNATURE`: primero configurar el token en los callers, después prender el flag. Al revés, el tutor no puede abrir episodios. Hoy solo el `GovernanceClient` del tutor-service manda `X-Internal-Service-Token`; los de academic-service y evaluation-service no mandan token ni firma, así que con el flag prendido la generación con IA, la corrección y la devolución reciben 401.
+Orden de activación de `REQUIRE_GATEWAY_SIGNATURE`: primero configurar el token en los callers, después prender el flag. Al revés, el tutor no puede abrir episodios. Los `GovernanceClient` del tutor-service, academic-service y evaluation-service mandan `X-Internal-Service-Token` cuando tienen `INTERNAL_SERVICE_TOKEN` configurado.
 
 ## 6. Invariantes y gotchas
 

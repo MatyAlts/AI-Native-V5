@@ -157,17 +157,18 @@ headers:
 |---|---|---|
 | `GATEWAY_SHARED_SECRET` | api-gateway y todos los servicios internos (academic, ai-gateway, analytics, classifier, content, ctr, evaluation, execution, governance, integrity-attestation, tutor) | El gateway firma con HMAC los headers de identidad si está seteada. Mismo valor en todos. |
 | `REQUIRE_GATEWAY_SIGNATURE` | todos los servicios internos de la fila anterior (no el gateway) | Default `false`. En `true`, el servicio exige la firma del gateway o un `X-Internal-Service-Token` válido; si no, 401. |
-| `INTERNAL_SERVICE_TOKEN` | academic, ai-gateway, analytics, classifier, execution, governance, integrity-attestation, tutor | Token de service-account para llamadas directas entre servicios que no pasan por el gateway. Mismo valor en todos. |
+| `INTERNAL_SERVICE_TOKEN` | todos los servicios internos de la primera fila (no el gateway) | Token de service-account para llamadas directas entre servicios que no pasan por el gateway: cada servicio lo manda en esas llamadas y lo acepta en lugar de la firma. Mismo valor en todos. |
 
-Orden de activación: primero cargar `GATEWAY_SHARED_SECRET` en el gateway y en
-los servicios y redeployar; recién después prender `REQUIRE_GATEWAY_SIGNATURE`
-servicio por servicio. Al revés se cae todo con 401.
+Orden de activación:
 
-`evaluation-service`, `content-service` y `ctr-service` no declaran
-`INTERNAL_SERVICE_TOKEN`. Antes de prender `REQUIRE_GATEWAY_SIGNATURE` en un
-servicio, revisar que sus llamadores directos (ver
-[`MAPA-DEPLOY.md`](MAPA-DEPLOY.md)) manden firma o token; eso no está
-verificado para todas las aristas.
+1. Con `DEV_TRUST_HEADERS=false` en el gateway (en ese camino el gateway no firma).
+2. Cargar `GATEWAY_SHARED_SECRET` en el gateway y en los servicios, y el mismo
+   `INTERNAL_SERVICE_TOKEN` en todos los servicios internos. Redeployar.
+3. Recién después prender `REQUIRE_GATEWAY_SIGNATURE`, servicio por servicio.
+
+Al revés se cae todo con 401: las llamadas que vienen del gateway traen su
+firma, pero las directas entre servicios (ver [`MAPA-DEPLOY.md`](MAPA-DEPLOY.md))
+solo traen el token, y un servicio sin el token configurado no lo manda.
 
 `INTERNAL_SERVICE_TOKEN` tiene además un uso que no depende del flag: el
 `execution-service` lo manda al `tutor-service` al reportar `tests_ejecutados`,

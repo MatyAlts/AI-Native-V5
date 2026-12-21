@@ -482,7 +482,10 @@ class _NoopInstrument:
 
 
 from platform_observability.gateway_trust import (
+    SERVICE_TOKEN_HEADER,
+    service_token_headers,
     sign_headers,
+    valid_service_token,
     verify_gateway_signature,
 )
 from platform_observability.health import (
@@ -499,6 +502,7 @@ from platform_observability.health import (
 __all__ = [
     "DEFAULT_HTTP_CACHE_TTL_SEC",
     "DEFAULT_TIMEOUT_SEC",
+    "SERVICE_TOKEN_HEADER",
     "CheckResult",
     "HealthResponse",
     "ObservabilityConfig",
@@ -508,8 +512,10 @@ __all__ = [
     "check_redis",
     "get_meter",
     "get_tracer",
+    "service_token_headers",
     "setup_metrics",
     "setup_observability",
     "sign_headers",
+    "valid_service_token",
     "verify_gateway_signature",
 ]
