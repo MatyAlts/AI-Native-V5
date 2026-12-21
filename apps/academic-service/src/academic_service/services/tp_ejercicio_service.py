@@ -38,6 +38,7 @@ from academic_service.repositories import (
     TareaPracticaRepository,
     TpEjercicioRepository,
 )
+from academic_service.services.comision_service import assert_comision_member
 
 
 class TpEjercicioService:
@@ -47,13 +48,18 @@ class TpEjercicioService:
         self.ejercicio_repo = EjercicioRepository(session)
         self.pair_repo = TpEjercicioRepository(session)
 
-    async def _assert_tp_draft(self, tarea_practica_id: UUID) -> TareaPractica:
-        """Carga la TP y valida que esté en draft (única ventana mutable).
+    async def _assert_tp_draft(self, tarea_practica_id: UUID, user: User) -> TareaPractica:
+        """Carga la TP, valida que `user` sea staff de su comisión y que esté en draft.
+
+        La membresía va ANTES del estado: quien no es staff de la comisión
+        recibe 403 y no se entera de en qué estado está la TP. Casbin solo mira
+        el rol, y con Clerk el rol `docente` lo trae toda cuenta (ANV5-AUTHZ-001).
 
         Devuelve la TP para que el caller no tenga que volver a pedirla — la
         validación de lenguaje necesita su `language`.
         """
         tp = await self.tp_repo.get_or_404(tarea_practica_id)
+        await assert_comision_member(self.session, user, tp.comision_id)
         if tp.estado != "draft":
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
@@ -91,7 +97,7 @@ class TpEjercicioService:
         peso_en_tp: Decimal,
         user: User,
     ) -> TpEjercicio:
-        tp = await self._assert_tp_draft(tarea_practica_id)
+        tp = await self._assert_tp_draft(tarea_practica_id, user)
 
         # Validar que el Ejercicio existe (y no esté soft-deleted). El objeto se
         # captura porque su `language` alimenta la validación de abajo — antes se
@@ -141,7 +147,7 @@ class TpEjercicioService:
         peso_en_tp: Decimal | None,
         user: User,
     ) -> TpEjercicio:
-        await self._assert_tp_draft(tarea_practica_id)
+        await self._assert_tp_draft(tarea_practica_id, user)
 
         pair = await self.pair_repo.get_pair(tarea_practica_id, ejercicio_id)
         if pair is None:
@@ -179,7 +185,7 @@ class TpEjercicioService:
         ejercicio_id: UUID,
         user: User,
     ) -> None:
-        await self._assert_tp_draft(tarea_practica_id)
+        await self._assert_tp_draft(tarea_practica_id, user)
 
         pair = await self.pair_repo.get_pair(tarea_practica_id, ejercicio_id)
         if pair is None:

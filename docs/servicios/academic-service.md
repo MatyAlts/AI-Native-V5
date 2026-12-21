@@ -61,22 +61,22 @@ Todas las rutas (salvo health) leen la identidad de los headers del [api-gateway
 
 | Método | Ruta | Permiso | Qué hace |
 |---|---|---|---|
-| `POST`, `GET` | `/api/v1/tareas-practicas` | `tarea_practica:create/read` | Alta y listado (filtros, incluido `unidad_id`). |
-| `GET/PATCH/DELETE` | `/api/v1/tareas-practicas/{id}` | `tarea_practica:*` | Un TP `published` no se edita. |
-| `POST` | `/{id}/publish`, `/{id}/archive` | `tarea_practica:update` | Transiciones de estado. |
-| `POST` | `/{id}/new-version` | `tarea_practica:create` | Clona y enlaza por `parent_tarea_id`. |
+| `POST`, `GET` | `/api/v1/tareas-practicas` | `tarea_practica:create/read`; `POST` + membresía de la comisión | Alta y listado (filtros, incluido `unidad_id`). |
+| `GET/PATCH/DELETE` | `/api/v1/tareas-practicas/{id}` | `tarea_practica:*`; `PATCH` y `DELETE` + membresía de la comisión | Un TP `published` no se edita. |
+| `POST` | `/{id}/publish`, `/{id}/archive` | `tarea_practica:update` + membresía de la comisión | Transiciones de estado. |
+| `POST` | `/{id}/new-version` | `tarea_practica:create` + membresía de la comisión | Clona y enlaza por `parent_tarea_id`. |
 | `GET` | `/{id}/versions` | `tarea_practica:read` | Cadena de versiones con `is_current`. |
 | `GET` | `/{id}/test-cases?include_hidden=` | `tarea_practica:read` | Casos de prueba; los ocultos solo para roles privilegiados ([ADR-034](../adr/034-test-cases-jsonb-en-tp.md)). |
-| `GET`, `POST`, `PATCH`, `DELETE` | `/{id}/ejercicios[/{ejercicio_id}]` | `tarea_practica:read/update` | Ejercicios del TP (tabla `tp_ejercicios`), saneados para el alumno. |
+| `GET`, `POST`, `PATCH`, `DELETE` | `/{id}/ejercicios[/{ejercicio_id}]` | `tarea_practica:read/update`; las escrituras + membresía de la comisión | Ejercicios del TP (tabla `tp_ejercicios`), saneados para el alumno. |
 | `POST` | `/api/v1/tareas-practicas/generate` | `tarea_practica:create` | Borrador de TP con IA ([ADR-036](../adr/036-tp-gen-caller-academic-service.md)): prompt de governance + contexto RAG + ai-gateway. |
 
 ### Plantillas de TP (`routes/tareas_practicas_templates.py`, [ADR-016](../adr/016-tp-template-instance.md))
 
-`/api/v1/tareas-practicas-templates`: CRUD, `POST /{id}/publish`, `/{id}/archive`, `/{id}/new-version`, `GET /{id}/instances`, `GET /{id}/prompt`, `GET /{id}/versions`. Permiso `tarea_practica_template:*`. Crear una plantilla **no** crea instancias: el TP se crea en cada comisión y, si sale de una plantilla, queda con `template_id` y `has_drift=false`.
+`/api/v1/tareas-practicas-templates`: CRUD, `POST /{id}/publish`, `/{id}/archive`, `/{id}/new-version`, `GET /{id}/instances`, `GET /{id}/prompt`, `GET /{id}/versions`. Permiso `tarea_practica_template:*`; las escrituras exigen además ser staff de alguna comisión de la materia de la plantilla (`assert_staff_de_materia`), o supervisión. Crear una plantilla **no** crea instancias: el TP se crea en cada comisión y, si sale de una plantilla, queda con `template_id` y `has_drift=false`.
 
 ### Banco de ejercicios (`routes/ejercicios.py`, [ADR-047](../adr/047-ejercicio-primera-clase-reusable.md)/[048](../adr/048-ejercicio-schema-pedagogico.md))
 
-`/api/v1/ejercicios`: CRUD con permiso `ejercicio:*` y `POST /generate` (`ejercicio:create`), que genera un borrador completo con una sola llamada al LLM. Tiene presupuesto de `EJERCICIO_GENERATOR_BUDGET_SECONDS` (240 s) y el api-gateway le da un timeout largo (270 s).
+`/api/v1/ejercicios`: CRUD con permiso `ejercicio:*`. Crear, editar y borrar exigen además ser staff de alguna comisión de la materia del ejercicio, o supervisión; un ejercicio sin materia pide ser staff de alguna comisión, y mudarlo de materia pide serlo en la de origen y en la de destino. `POST /generate` (`ejercicio:create`) genera un borrador completo con una sola llamada al LLM. Tiene presupuesto de `EJERCICIO_GENERATOR_BUDGET_SECONDS` (240 s) y el api-gateway le da un timeout largo (270 s).
 
 ### Campus (`routes/unidades.py`, `routes/plantillas_campus.py`)
 

@@ -33,6 +33,7 @@ def _caso(tipo: str) -> dict:
 def _tp_guardada(language: str, tipo: str) -> SimpleNamespace:
     return SimpleNamespace(
         tenant_id=uuid.uuid4(),
+        comision_id=uuid.uuid4(),
         estado="draft",
         template_id=None,
         has_drift=False,
@@ -55,7 +56,11 @@ def _servicio(guardada: SimpleNamespace) -> TareaPracticaService:
 
 
 def _usuario() -> SimpleNamespace:
-    return SimpleNamespace(id=uuid.uuid4(), tenant_id=uuid.uuid4())
+    # Supervisión: estos tests prueban la regla de PSeInt, no la membresía,
+    # que tiene los suyos en `test_escritura_exige_membresia.py`.
+    return SimpleNamespace(
+        id=uuid.uuid4(), tenant_id=uuid.uuid4(), roles=frozenset({"docente_admin"})
+    )
 
 
 @pytest.mark.parametrize("tipo", ["pytest_assert", "junit_assert"])
