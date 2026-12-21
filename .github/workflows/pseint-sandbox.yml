@@ -59,7 +59,7 @@ jobs:
         env:
           IMAGEN: ${{ steps.nombre.outputs.imagen }}@${{ steps.build.outputs.digest }}
         run: |
-          BANDERAS=(--rm -i --network=none --read-only --cap-drop=ALL --security-opt=no-new-privileges --user=65534:65534 --tmpfs=/work:rw,size=64m,exec,mode=1777 -w /work)
+          BANDERAS=(--rm -i --network=none --read-only --cap-drop=ALL --security-opt=no-new-privileges --user=65534:65534 "--tmpfs=/work:rw,size=64m,exec,mode=1777" -w /work)
           DOBLE=$'Algoritmo doble\n\tDefinir n Como Entero\n\tLeer n\n\tEscribir n * 2\nFinAlgoritmo\n'
           salida=$(echo 21 | docker run "${BANDERAS[@]}" -e "SRC=$DOBLE" "$IMAGEN" sh -c "node /opt/pseint/run.js")
           test "$salida" = "42" || { echo "esperaba 42, salio: $salida"; exit 1; }
