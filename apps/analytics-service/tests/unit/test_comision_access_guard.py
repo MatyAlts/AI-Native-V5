@@ -4,7 +4,7 @@ El conftest pone `enforce_comision_access=False` para el resto de los
 tests; acá lo prendemos explícitamente y verificamos la lógica del guard
 sin tocar la DB (mockeando `assert_comision_member`).
 
-Ver docs/filtrado-teacher-plan.md.
+Ver el plan de filtrado del panel docente (2026-06-01, retirado).
 """
 
 from __future__ import annotations

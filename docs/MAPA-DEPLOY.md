@@ -1,102 +1,139 @@
-# Mapa del deploy real — AI-Native (prod)
+# Mapa del despliegue
 
-> **Artefacto Fase 0** del [`PLAN-AUDITORIA-RESILIENCIA.md`](PLAN-AUDITORIA-RESILIENCIA.md).
-> Grafo construido el **2026-06-04** leyendo las env vars **reales** de cada servicio en
-> EasyPanel (no los diagramas de los `.md`). VPS `187.77.41.214`, EasyPanel v2.30.1,
-> proyecto `ai_native`, 4 cores / 15.6 GB.
->
-> ⚠️ **Riesgo base conocido:** RAM del host al **82.8% en idle**.
+Qué componentes corren, en qué puerto interno, de quién dependen y cuáles se
+exponen. Armado leyendo el código (`config.py` de cada servicio, clientes HTTP,
+`ROUTE_MAP` del api-gateway, Dockerfiles y `nginx-frontends.conf`). Cómo
+desplegarlo: [`EASYPANEL-DEPLOY.md`](EASYPANEL-DEPLOY.md).
 
----
+Versión saneada para un repo público: no incluye dominios, direcciones,
+nombres de proyecto del panel ni datos del host.
 
-## Grafo de dependencias (deploy real)
+## Diagrama
 
 ```mermaid
 graph TD
-    FE[Frontends<br/>student/teacher/admin] -->|HTTP| GW[api-gateway :8000]
+    U[Navegador] -->|HTTPS| FE["frontends :80<br/>nginx + 4 SPA"]
+    FE -->|"/api/"| GW["api-gateway :8000"]
+    U -.->|"login"| CLERK[(Clerk)]
+    GW -.->|JWKS| CLERK
 
-    GW -->|HTTP| AC[academic :8002]
-    GW -->|HTTP| EV[evaluation :8004]
-    GW -->|HTTP| AN[analytics :8005]
-    GW -->|HTTP| TU[tutor :8006]
-    GW -->|HTTP| CTR[ctr :8007]
-    GW -->|HTTP| CL[classifier :8008]
-    GW -->|HTTP| CO[content :8009]
-    GW -->|HTTP| GO[governance :8010]
-    GW -->|HTTP| AI[ai-gateway :8011]
+    GW --> AC["academic-service :8002"]
+    GW --> EV["evaluation-service :8004"]
+    GW --> AN["analytics-service :8005"]
+    GW --> TU["tutor-service :8006"]
+    GW -->|"/api/v1/audit"| CTR["ctr-service :8007"]
+    GW --> CL["classifier-service :8008"]
+    GW --> CO["content-service :8009"]
+    GW -->|"/api/v1/byok"| AI["ai-gateway :8011"]
+    GW --> EX["execution-service :8013"]
 
-    TU -->|HTTP| AI
-    TU -->|HTTP| AC
-    TU -->|HTTP| CTR
-    TU -->|HTTP| CO
-    TU -->|HTTP| GO
-    CL -->|HTTP| CTR
-    CO -->|HTTP| AI
+    TU --> GO["governance-service :8010"]
+    TU --> AI
+    TU --> CO
+    TU --> CTR
+    TU --> AC
+    TU --> EV
+    AC --> GO
+    AC --> AI
+    AC --> CO
+    AC --> CL
+    EV --> CTR
+    EV --> AI
+    EV --> GO
+    EV --> EX
+    EV --> AC
+    CL --> CTR
+    CL --> AI
+    EX --> RUN["execution-runner :8015"]
+    EX --> AC
+    EX --> TU
+    RUN -->|"docker.sock"| DK[[Docker del host]]
 
-    AC -->|PG| DBA[(academic_main)]
-    EV -->|PG| DBA
-    AI -->|PG| DBA
-    AN -->|PG| DBA
-    AN -->|PG| DBC[(ctr_store)]
-    AN -->|PG| DBK[(classifier_db)]
-    CL -->|PG| DBK
-    CL -->|PG| DBC
-    CTR -->|PG| DBC
-    CO -->|PG| DBO[(content_db)]
+    AI -.-> LLM[(Proveedor LLM)]
+    CO -.->|embeddings| GEM[(API de Gemini)]
+    EV -.->|"si ACTIVEIA_ENABLED"| AIA[(Active-IA)]
 
-    TU -->|stream/cache| RD[(Redis)]
-    CTR -->|streams CTR| RD
-    CL -->|cache| RD
-    AI -->|cache| RD
-    GW -->|rate-limit| RD
-    CO -->|S3| MIN[(MinIO)]
-    GO -.->|prompts en disco| GO
+    CTR --> RD[(Redis)]
+    W["ctr workers x8"] --> RD
+    W --> PCTR[(ctr_store)]
+    CTR --> PCTR
+    CTR -->|lectura| PAC[(academic_main)]
+    AC --> PAC
+    EV --> PAC
+    AI --> PAC
+    AN --> PAC
+    AN --> PCTR
+    AN --> PCL[(classifier_db)]
+    CL --> PCL
+    CL -->|lectura| PAC
+    CO --> PCO[(content_db)]
+    CO --> S3[(MinIO / S3)]
+    EV --> S3
+    TU --> RD
+    AI --> RD
+    GW --> RD
+    AC --> RD
+    CL --> RD
+    EX --> RD
+
+    RD -.->|"attestation.requests"| ATT["integrity-attestation-service :8012<br/>(fuera de este despliegue)"]
 ```
 
-> Todas las DBs lógicas viven en **un solo Postgres**. Casi todos usan **Redis db0**
-> (api-gateway usa db4 para rate-limit). MinIO es único.
+Flechas llenas: llamada HTTP o conexión a datos dentro de la red interna.
+Punteadas: servicios externos o componentes fuera de este despliegue.
 
----
+## Componentes
 
-## Tabla servicio → dependencias (saliente)
+| Componente | Puerto | Expuesto | Llama por HTTP a | Datos |
+|---|---:|---|---|---|
+| frontends (nginx) | 80 | Sí (único necesario) | api-gateway (`/api/`) | — |
+| api-gateway | 8000 | Solo si los frontends usan `VITE_API_URL` | academic, evaluation, analytics, tutor, ctr (solo `/api/v1/audit`), classifier, content, ai-gateway (solo `/api/v1/byok`), execution | Redis (rate limit); JWKS de Clerk |
+| academic-service | 8002 | No | governance, ai-gateway, content, classifier | `academic_main`; Redis (intentos de código de invitación) |
+| evaluation-service | 8004 | No | ctr, ai-gateway, governance, execution, academic; Active-IA si está habilitado | `academic_main` (tablas `entregas`, `calificaciones`, `correcciones_ia`); S3 (PDF de devoluciones) |
+| analytics-service | 8005 | No | — | `academic_main`, `ctr_store`, `classifier_db` (lectura) |
+| tutor-service | 8006 | No | governance, ai-gateway, content, ctr, academic, evaluation | Redis (sesiones, ventana de sobreuso, rate limit) |
+| ctr-service | 8007 | No | — | `ctr_store`; `academic_main` (lectura de membresías); Redis (`ctr.p0..p7`) |
+| ctr workers (8, o dentro del ctr-service en modo `server`) | — | No | — | Redis (`ctr.pN`) → `ctr_store`; publican `attestation.requests` |
+| classifier-service | 8008 | No | ctr, ai-gateway | `classifier_db`; `academic_main` (lectura de membresías); Redis (solo lo chequea el health) |
+| content-service | 8009 | No | API de Gemini (embeddings) | `content_db` (pgvector); S3 (materiales) |
+| governance-service | 8010 | No | — | Prompts dentro de la imagen |
+| ai-gateway | 8011 | No | Proveedor LLM | Redis (presupuesto y caché); `academic_main` (`byok_keys`) |
+| execution-service | 8013 | No | execution-runner, academic, tutor | Redis (cuotas) |
+| execution-runner | 8015 | **Nunca** | Docker del host | — |
+| integrity-attestation-service | 8012 | Fuera de este despliegue | — | Redis (consume `attestation.requests`), journal JSONL |
 
-| Servicio | Puerto | Llama por HTTP a | Datos (PG / Redis / S3) | RAM idle* |
-|---|---|---|---|---|
-| **api-gateway** | 8000 | los **9** backends | redis db4 (rate-limit) | ~82 MB |
-| **tutor** | 8006 | ai-gateway, academic, ctr, content, governance | redis db0 | ~87 MB |
-| **ctr** | 8007 | — | ctr_store + redis db0 | **~534 MB** 🔴 |
-| **classifier** | 8008 | ctr | classifier_db + ctr_store + redis | ~50 MB |
-| **content** | 8009 | ai-gateway | content_db + **MinIO** | ~39 MB |
-| **ai-gateway** | 8011 | — | **academic_main** + redis | ~38 MB |
-| **analytics** | 8005 | — | **academic_main + ctr_store + classifier_db** | ~86 MB |
-| **academic** | 8002 | — | academic_main | ~106 MB |
-| **evaluation** | 8004 | — | academic_main | ~75 MB |
-| **governance** | 8010 | — | **nada** (prompts de disco) | ~18 MB |
+Infraestructura compartida: un Postgres con las 4 bases lógicas
+(`academic_main`, `ctr_store`, `classifier_db`, `content_db`, ADR-003), un
+Redis y un MinIO.
 
-\* *idle medido 2026-06-04 antes del redeploy de la Fase 6.*
+## Qué no expone el api-gateway
 
-**Infra compartida:** Postgres (4 DBs: `academic_main`, `ctr_store`, `classifier_db`, `content_db`, ~117 MB) · Redis (~7 MB) · MinIO (~100 MB).
+El gateway solo enruta los prefijos de su `ROUTE_MAP`
+(`apps/api-gateway/src/api_gateway/routes/proxy.py`). Quedan solo para la red
+interna:
 
----
+- `governance-service` entero.
+- `integrity-attestation-service` entero.
+- En `ctr-service`, todo lo que no sea `/api/v1/audit/*` (alias de lectura y
+  verificación, ADR-031).
+- En `ai-gateway`, todo lo que no sea `/api/v1/byok/*` (el proxy de LLM es
+  interno).
 
-## Hallazgos del mapa (lo que ya destapó la Fase 0)
+## Puntos de acoplamiento
 
-1. **`api-gateway` = cuello único de entrada.** Si cae, todo el frontend queda ciego.
-   Single point of failure de ingreso.
-2. **`ai-gateway` lee `academic_main`** (DB del plano académico) — acoplamiento cruzado de
-   planos. Es por las BYOK keys, pero erosiona la separación que el diseño promete.
-3. **`analytics` lee 3 DBs lógicas directo** (academic_main + ctr_store + classifier_db).
-   El gran lector cross-DB. Read-only, pero muy acoplado a datos.
-4. **`content` → MinIO por la URL PÚBLICA** (`https://...easypanel.host`) en vez del host
-   interno de Docker. 🚩 Tráfico interno saliendo por internet/proxy: latencia extra +
-   dependencia del proxy externo para algo que debería ser interno. **Arreglo fácil.**
-5. **`governance` no depende de nada** — nodo hoja, el más seguro.
-6. **Postgres y Redis son SPOFs compartidos.** Cualquiera de los dos cae → cae medio sistema.
-
----
-
-## Próximo paso (orden del plan)
-
-Con el mapa listo, sigue la **Fase 2 (auditoría de las conexiones)**: por cada arista de
-este grafo, definir qué pasa si el destino tira 4xx / 5xx / timeout. Ahí vivieron los 4 bugs
-del incidente del 2026-06-04.
+- **api-gateway**: única entrada desde el navegador. Si cae, los frontends
+  cargan pero no pueden hacer nada.
+- **Redis**: lo usan casi todos. Es además el bus del CTR (los eventos que el
+  tutor manda al ctr-service se encolan en `ctr.p0..p7` antes de llegar a
+  Postgres) y la cola de `attestation.requests`.
+- **`academic_main` leída desde otros planos**: el ai-gateway (claves BYOK), el
+  analytics-service (cruza las tres bases), y el ctr-service y el
+  classifier-service (membresías para autorizar lecturas). Son lecturas
+  directas a la base, no joins entre bases.
+- **governance-service**: hoja, no depende de nada. Si falta el prompt pedido,
+  el tutor no puede abrir episodios y la corrección nativa falla.
+- **execution-runner**: único con acceso al Docker del host. Lo protege que no
+  tenga dominio, el `RUNNER_TOKEN` y que solo acepte comandos fijos.
+- **Servicios externos**: el proveedor LLM (por el ai-gateway), la API de
+  Gemini (embeddings del content-service, por fuera del ai-gateway), Clerk
+  (login y JWKS) y, opcionalmente, Active-IA y Sentry.

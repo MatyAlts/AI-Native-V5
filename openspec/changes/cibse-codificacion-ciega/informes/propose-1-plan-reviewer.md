@@ -156,7 +156,7 @@ Autor: plan-reviewer. Comparación: artefactos del change contra código en `b32
 ## Fuentes leídas
 
 - Artefactos: `proposal.md`, `design.md`, `tasks.md`, los 6 `specs/*/spec.md`, `informes/LEEME.md`; `openspec status --change ... --json`.
-- `/home/juanisarmiento/Proyectos/AI-Native/codigo/CLAUDE.md` (cargado en contexto).
+- `~/Proyectos/AI-Native/codigo/CLAUDE.md` (cargado en contexto).
 - Codebook v0 completo; muestra (hash, encabezado, columna `episode_id`).
 - `packages/contracts/src/platform_contracts/ctr/events.py`; `packages/observability/src/platform_observability/gateway_trust.py`.
 - ctr-service: `auth/dependencies.py`, `config.py`, `schemas` (EventOut/EpisodeOut), `models/event.py:50`.

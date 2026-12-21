@@ -2,7 +2,7 @@
  * Ruta /instrumentos del web-student.
  *
  * Acceso a los 3 instrumentos del diseno cuasi-experimental (P2-1 pretest,
- * P2-2 cuestionario IA previa, P2-3 test transferencia) del PlanMejora.md.
+ * P2-2 cuestionario IA previa, P2-3 test transferencia) del plan de mejora.
  *
  * Requiere `?comisionId=...` como search param para saber a que cohorte
  * pertenecen las respuestas. Sin comisionId, redirige a /.

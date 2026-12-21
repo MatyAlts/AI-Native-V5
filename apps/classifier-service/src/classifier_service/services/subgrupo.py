@@ -9,7 +9,7 @@ hay apropiación reflexiva/superficial que medir contra el discurso.
 ADITIVO Y REVERSIBLE: el resultado se persiste en `Classification.features['subgrupo']`
 (JSONB) — NO toca `appropriation` ni `classifier_config_hash` (features no entra al
 hash canónico), así que NO rompe la reproducibilidad bit-a-bit del piloto-1. Es un
-dato "al lado" del clasificador oficial. Ver `docs/NUEVA-MEDICION-SUBGRUPOS.md`.
+dato "al lado" del clasificador oficial. Ver `docs/servicios/classifier-service.md` (seccion subgrupos).
 
 Corrige la inversión del motor viejo (alumnos autónomos sin tutor marcados como
 `delegacion_pasiva`). Umbrales calibrados sobre datos reales de prod (2026-06-10):
@@ -45,7 +45,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-# ── Umbrales calibrables (ver docs/NUEVA-MEDICION-SUBGRUPOS.md) ──
+# ── Umbrales calibrables (ver `docs/servicios/classifier-service.md` (seccion subgrupos)) ──
 PROMPT_SCALE = 6
 EXEC_SCALE = 8
 FOCUS_SCALE = 3

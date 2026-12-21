@@ -7,7 +7,7 @@
 
 Este archivo define el catalogo de items, escalas de respuesta y soluciones
 canonicas para los 3 instrumentos del esqueleto tecnico que cierra P2-1, P2-2
-y P2-3 del PlanMejora.md.
+y P2-3 del plan de mejora.
 
 TODO el contenido academico esta marcado como version v0.1.0-draft y debe ser
 revisado coautoralmente con Ana Garis + aprobado por el comite etico UTN

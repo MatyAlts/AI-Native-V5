@@ -1,156 +1,158 @@
 # evaluation-service
 
-## 1. Qué hace (una frase)
+## 1. Qué hace
 
-Gestiona el ciclo de vida de **entregas** del estudiante (`draft → submitted → graded → returned`) y las **calificaciones** docentes contra las TPs publicadas — comparte la base `academic_main` con [academic-service](./academic-service.md) vía un engine independiente, y emite audit log structlog (`tp_entregada`, `tp_calificada`).
+Gestiona el ciclo de una entrega de trabajo práctico: el alumno crea su entrega, marca ejercicios como completados y entrega; el docente califica, recalifica o devuelve. Suma la corrección asistida por IA (motor propio o Active-IA), la propuesta de devolución, el Excel de estado académico para Moodle y los pedidos de ayuda del alumno al docente por errores de la plataforma.
 
-## 2. Rol en la arquitectura
+Plano: **académico-operacional**. Las entregas y calificaciones no son eventos del CTR: se registran como audit log en structlog (`tp_entregada`, `tp_calificada`, `tp_recalificada`), y el classifier excluye esos tipos de su extracción de features.
 
-Pertenece al **plano académico-operacional**. Materializa parte del componente "Servicio de evaluación" descrito en el Capítulo 6 de la tesis (arquitectura C4 del sistema AI-Native), cuyas responsabilidades nominales son: persistir las entregas del estudiante por TareaPractica y permitir al docente calificarlas con devolución cualitativa.
+## 2. Puerto, base de datos y dependencias
 
-Era stub F0 hasta el epic `tp-entregas-correccion` (commit 5efcce8) — ahora tiene 8 endpoints REST operativos. La decisión de fusionarlo con academic-service (Fase 2 del plan de restructure) queda como deuda post-piloto.
+| Ítem | Valor |
+|---|---|
+| Puerto | `8004` |
+| Base de datos | `academic_main` (`ACADEMIC_DB_URL`), compartida con el academic-service, con su propia tabla de versión de Alembic: `alembic_version_evaluation`. |
+| Storage | PDF de correcciones vía `platform_ops.storage` (`STORAGE=mock|s3`, bucket `S3_BUCKET_CORRECCIONES`). |
 
-## 3. Responsabilidades
+Llamadas salientes (corrección asistida):
 
-- Exponer 8 endpoints REST sobre el flujo de Entrega/Calificación:
-  - `POST /api/v1/entregas` — crear entrega en `draft` (idempotente por `(tenant_id, tarea_practica_id, student_pseudonym)`).
-  - `GET /api/v1/entregas` (con filtros) — listar entregas del tenant.
-  - `GET /api/v1/entregas/conteos` — totales por estado con el mismo alcance que el listado.
-  - `GET /api/v1/entregas/{id}` — detalle.
-  - `POST /api/v1/entregas/{id}/submit` — `draft → submitted` + audit log `tp_entregada`.
-  - `PATCH /api/v1/entregas/{id}/ejercicio/{n}` — marcar ejercicio individual completado.
-  - `POST /api/v1/entregas/{id}/calificar` — crear `Calificacion` + audit log `tp_calificada`.
-  - `GET /api/v1/entregas/{id}/calificacion` — leer la calificación.
-  - `POST /api/v1/entregas/{id}/return` — `graded → returned`.
-- Emitir audit log structlog en operaciones críticas (`tp_entregada`, `tp_calificada`) con `tenant_id`, `user_id`, `entrega_id`, `tarea_practica_id`. **No tabla persistente** — sigue el mismo patrón que κ/AB del analytics-service (HU-088).
-- Manejar `IntegrityError` global (handler en `main.py`) y devolverlo como 409 con detalle apropiado.
-- Aplicar Casbin RBAC: `entrega:create/read` para `estudiante`, `entrega:update` + `calificacion:create/read` para `docente`/`docente_admin`/`superadmin`.
-- Multi-tenancy via RLS sobre las tablas `entregas` y `calificaciones` (`SET LOCAL app.current_tenant`).
-- **Race condition guard** en `create_entrega`: si dos requests concurrentes pasan el SELECT y colisionan en el UNIQUE constraint, el perdedor reintenta el SELECT tras rollback del savepoint.
+| Destino | Para qué |
+|---|---|
+| [execution-service](./execution-service.md) | Correr los casos de prueba del código entregado, con el rol interno `correccion_ia` (cupo propio de ejecuciones). |
+| [governance-service](./governance-service.md) | Prompt `correccion` del motor propio. |
+| [ai-gateway](./ai-gateway.md) | LLM del motor propio y de la propuesta de devolución. |
+| [academic-service](./academic-service.md) | Datos del TP y sus ejercicios. |
+| Active-IA (externo) | Solo con `CORRECCION_MOTOR=activeia` y `ACTIVEIA_ENABLED=true`; no pasa por el ai-gateway ([ADR-061](../adr/061-activeia-fuera-del-ai-gateway.md)). |
 
-## 4. Qué NO hace (anti-responsabilidades)
+Lee además las tablas `unidades` y `declaraciones_unidad` del academic-service por SQL en la misma base (bloqueo por declaración pendiente, HU-089). El [tutor-service](./tutor-service.md) lo consulta en `GET /api/v1/entregas/declaracion-pendiente` antes de abrir un episodio.
 
-- **NO valida que los ejercicios entregados compilen ni pasen tests**: la ejecución de tests vive en [tutor-service](./tutor-service.md) (`POST /run-tests`) y emite evento CTR `tests_ejecutados`. Acá sólo se persiste el estado de la entrega.
-- **NO calcula la nota automáticamente**: la `Calificacion.nota` la pone el docente. Una integración futura con la `rubrica` JSONB de la TP sigue como deuda.
-- **NO clasifica en N4**: eso es [classifier-service](./classifier-service.md). La nota docente y la categoría N4 son señales independientes.
-- **NO reemplaza `tareas_practicas`**: la TP autoritativa vive en [academic-service](./academic-service.md). Acá se referencia por `tarea_practica_id` (UUID, sin FK cross-service explícita pero misma DB).
-- **NO emite eventos al CTR**: la entrega no es un evento del CTR — es persistencia de evaluación académica del docente. La actividad pedagógica del estudiante (que SÍ va al CTR) la captura tutor-service.
-- **NO es el único endpoint para marcar ejercicios completados**: el frontend puede marcar individualmente con `PATCH /ejercicio/{n}` antes del `submit` final.
+## 3. Endpoints
 
-## 5. Endpoints HTTP
+Autorización: este servicio **no tiene enforcer Casbin**. `require_permission` ([`auth/dependencies.py`](../../apps/evaluation-service/src/evaluation_service/auth/dependencies.py)) deja pasar a `superadmin` y a los roles docentes (`docente_admin`, `docente`, `jtp`, `auxiliar`); a `estudiante` solo le permite leer `entrega`/`calificacion` y crear `entrega`. El alcance real (que el docente sea de la comisión, que el alumno sea el dueño) se valida en cada ruta.
 
-Todos los endpoints exigen `X-Tenant-Id` + `X-User-Id` + `X-User-Roles` inyectados por [api-gateway](./api-gateway.md).
+### Entregas (`routes/entregas.py`, prefijo `/api/v1/entregas`)
 
-| Método | Path | Qué hace | Casbin |
+| Método | Ruta | Permiso | Qué hace |
 |---|---|---|---|
-| `POST` | `/api/v1/entregas` | Crear entrega en `draft` (idempotente). 200 si ya existe, 201 si nueva. | `entrega:create` (estudiante) |
-| `GET` | `/api/v1/entregas?tarea_practica_id=&comision_id=&estado=` | Listar con filtros. | `entrega:read` |
-| `GET` | `/api/v1/entregas/conteos?comision_id=&tarea_practica_id=` | Totales `{draft, submitted, graded, returned, reentregas}`. Cada uno es igual al total del listado con `estado=<X>` y los mismos filtros: comparten `_condiciones_de_listado`, y `tests/integration/test_conteos_db.py` falla si divergen. Una comisión ajena da todo en 0, no 403. Declarada antes de `/{id}`. | `entrega:read` |
-| `GET` | `/api/v1/entregas/{id}` | Detalle. | `entrega:read` |
-| `POST` | `/api/v1/entregas/{id}/submit` | `draft → submitted`. Emite `tp_entregada` a structlog. | `entrega:update` (estudiante) |
-| `PATCH` | `/api/v1/entregas/{id}/ejercicio/{n}` | Marcar ejercicio individual completado en `ejercicio_estados`. | `entrega:update` |
-| `POST` | `/api/v1/entregas/{id}/calificar` | `submitted → graded`. Crea `Calificacion`. Emite `tp_calificada` a structlog. | `calificacion:create` (docente+) |
-| `GET` | `/api/v1/entregas/{id}/calificacion` | Leer la `Calificacion`. | `calificacion:read` |
-| `POST` | `/api/v1/entregas/{id}/return` | `graded → returned`. | `entrega:update` (docente+) |
-| `GET` | `/health`, `/health/ready` | Health real con `check_postgres` (epic `real-health-checks`, 2026-05-04). | Ninguna |
+| `POST` | `` | `entrega:create` | Crea la entrega en `draft` (idempotente: si existe, devuelve la propia). 403 `declaracion_pendiente` si falta la declaración de la unidad (HU-089). |
+| `GET` | `` | `entrega:read` | Lista con filtros y cursor. `?propias=true` fuerza la vista de alumno (HU-022). |
+| `GET` | `/declaracion-pendiente` | `entrega:create` | Si al caller le falta declarar la unidad del TP. |
+| `GET` | `/conteos` | `entrega:read` | Cantidad por estado, con el mismo alcance que el listado. |
+| `GET` | `/estado-academico.xlsx?comision_id=` | `entrega:read` + docente de la comisión | Excel de notas para Moodle (HU-115). Solo viajan notas de entregas `graded`. |
+| `GET` | `/{id}` | `entrega:read` | Detalle. |
+| `POST` | `/{id}/submit` | `entrega:create` | `draft`/`returned` → `submitted`. |
+| `GET` | `/{id}/artefacto` | `entrega:read` | Código entregado. |
+| `PATCH` | `/{id}/ejercicio/{orden}` | `entrega:create` | Marca un ejercicio completado (con `episode_id`, y `pruebas_pasadas`/`pruebas_total` del último Probar). 409 si la entrega ya no está en `draft`/`returned`. |
+| `POST` | `/{id}/calificar` | `calificacion:create` + staff de la comisión | `submitted` → `graded`. El alumno dueño no pasa (403). |
+| `PATCH` | `/{id}/calificacion` | `calificacion:update` + staff de la comisión | Recalifica en el lugar. El alumno dueño no pasa (403). |
+| `GET` | `/{id}/calificacion` | `calificacion:read` | Docente de la comisión o el alumno dueño. |
+| `POST` | `/{id}/return` | `calificacion:create` + staff de la comisión | `graded` → `returned` y reabre ejercicios. El alumno dueño no pasa (403). |
 
-Ejemplo de `/conteos` en local, directo al servicio (verificado el 2026-12-01; por el gateway es la misma ruta en `:8000`):
+### Corrección asistida (`routes/correccion_ia.py`, mismo prefijo)
+
+Rol: `superadmin`, `docente_admin`, `docente` o `jtp` (`CORRECCION_IA_ROLES`).
+
+| Método | Ruta | Qué hace |
+|---|---|---|
+| `POST` | `/{id}/correccion-ia` | Con `confirmado=false` devuelve un preview sin ejecutar ni gastar cuota; con `true` dispara (202). 503 si el motor configurado no está habilitado. |
+| `GET` | `/{id}/correccion-ia` | Correcciones de la entrega. |
+| `GET` | `/{id}/correccion-ia/{correccion_id}` | Una corrección. |
+| `GET` | `/{id}/correccion-ia/{correccion_id}/pdf` | PDF de la devolución. |
+| `POST` | `/{id}/devolucion-propuesta` | Borrador de devolución con IA (HU-088). |
+
+### Active-IA (`routes/activeia.py`, prefijo `/api/v1/activeia`)
+
+`POST/GET/DELETE /credenciales` (cuenta de Active-IA del docente, cifrada con `ACTIVEIA_MASTER_KEY`), `GET /tp/{id}/sincronizacion` y `POST /tp/{id}/sincronizar` (rúbricas). Mismo rol que la corrección asistida.
+
+### Pedidos de ayuda (`routes/pedidos_ayuda.py`, prefijo `/api/v1/pedidos-ayuda`)
+
+| Método | Ruta | Rol | Qué hace |
+|---|---|---|---|
+| `POST` | `` | `estudiante` | El alumno reporta un error de la plataforma (HU-076). No pasa por el tutor ni el CTR. |
+| `GET` | `/mios` | `estudiante` | Pedidos propios. |
+| `GET` | `?comision_id=` | docente de la comisión | Pedidos de la comisión. |
+| `PATCH` | `/{id}/resolver` | docente de la comisión | Marca resuelto. |
+
+### Health
+
+`GET /health`, `/health/ready` (`academic_main`, crítico) y `/health/live`.
+
+`/api/v1/calificaciones` figura en el `ROUTE_MAP` del api-gateway pero ningún router lo sirve.
+
+## 4. Modelos y tablas
+
+Modelos en [`models/`](../../apps/evaluation-service/src/evaluation_service/models/). Migraciones en [`alembic/versions/`](../../apps/evaluation-service/alembic/versions/).
+
+| Tabla | Contenido |
+|---|---|
+| `entregas` | Una por alumno y TP. Estado `draft` → `submitted` → `graded` → `returned` (CHECK `ck_entregas_estado`). `ejercicio_estados` JSONB. |
+| `entrega_artefactos` | Código entregado por ejercicio. |
+| `calificaciones` | Nota y detalle; `nota_final` es `Numeric(5,2)` y se serializa como `float`. |
+| `correcciones_ia` | Cada corrección asistida, con motor y datos de reproducibilidad. |
+| `activeia_credenciales`, `activeia_rubrica_ejercicio` | Cuenta de Active-IA del docente y sincronización de rúbricas. |
+| `pedidos_ayuda` | Reportes del alumno al docente, con RLS. |
+
+`entregas` y `calificaciones` nacieron en una migración del academic-service, que se considera congelada: los cambios a esas tablas van por el Alembic de este servicio.
+
+## 5. Configuración
+
+Variables de [`config.py`](../../apps/evaluation-service/src/evaluation_service/config.py).
+
+| Variable | Default | Para qué |
+|---|---|---|
+| `SERVICE_PORT` | `8004` | Puerto. |
+| `ENVIRONMENT` | `development` | Con `production`, el servicio no arranca si `ACTIVEIA_MOCK_ESCRITURA=true`. |
+| `CORS_ORIGINS`, `OTEL_ENDPOINT`, `SENTRY_DSN` | vacío, `http://127.0.0.1:4317`, vacío | Varios. |
+| `KEYCLOAK_URL`, `KEYCLOAK_REALM` | `http://127.0.0.1:8180`, `demo_uni` | Declaradas; la identidad llega por headers. |
+| `REQUIRE_GATEWAY_SIGNATURE`, `GATEWAY_SHARED_SECRET` | `false`, vacío | Con `true`, exige la firma HMAC del api-gateway o un `X-Internal-Service-Token` válido (llamadas directas de otros servicios); si no, 401. |
+| `INTERNAL_SERVICE_TOKEN` | vacío | Se envía como `X-Internal-Service-Token` al ai-gateway, al governance-service y al execution-service, y es el que este servicio acepta de las llamadas directas (el tutor). |
+| `ACADEMIC_DB_URL` | `postgresql+asyncpg://academic_user:...@127.0.0.1:5432/academic_main` | Base. |
+| `CTR_SERVICE_URL` | `http://127.0.0.1:8007` | Declarada; hoy no se usa en el código. |
+| `CORRECCION_MOTOR` | `activeia` | `nativa` enciende el motor propio (ai-gateway); `activeia`, la integración externa. |
+| `CORRECCION_MODEL` | `google/gemini-2.5-flash-lite` | Modelo del motor propio. |
+| `AI_GATEWAY_URL`, `GOVERNANCE_SERVICE_URL`, `EXECUTION_SERVICE_URL`, `ACADEMIC_SERVICE_URL` | `http://127.0.0.1:8011/8010/8013/8002` | Servicios llamados. |
+| `ACTIVEIA_ENABLED` | `false` | Habilita el camino de Active-IA y su reconciliador. |
+| `ACTIVEIA_URL`, `ACTIVEIA_TIMEOUT_SECONDS` | ver `config.py`, `90.0` | API externa. |
+| `ACTIVEIA_MASTER_KEY` | vacío | Cifrado de las credenciales del docente. |
+| `ACTIVEIA_CUOTA_DIARIA_POR_DOCENTE` | `100` | Correcciones por docente por día. Falla cerrada. |
+| `ACTIVEIA_SYNC_RUBRICAS_ENABLED` | `false` | Sincronización de rúbricas. |
+| `ACTIVEIA_MOCK_ESCRITURA` | `false` | Simulador de escritura (solo dev). |
+| `ACTIVEIA_RECONCILIADOR_INTERVALO_S` | `300.0` | Intervalo del reconciliador de correcciones `running`. |
+
+Fuera de `Settings` (se leen con `os.environ` en `platform_ops.storage`: tener la variable en `.env` no alcanza, hay que exportarla): `STORAGE`, `S3_ENDPOINT`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_BUCKET_CORRECCIONES` (default `correcciones`).
+
+## 6. Invariantes y gotchas
+
+- **Con Clerk toda cuenta trae `docente`**: `require_permission` deja pasar por rol, así que el control que importa es el de alcance de cada ruta (docente de la comisión, alumno dueño). La vista de alumno usa `?propias=true`. Lo cubren los tests `test_scope_comision_*` y `test_scope_con_roles_de_produccion.py`.
+- **Las cuotas de corrección fallan cerradas**: si no se puede contar, no se corrige.
+- **El rol `correccion_ia` lo agrega este servicio** al pedirle la ejecución al execution-service. No viene del usuario: el api-gateway pisa `X-User-Roles`.
+- **Qué nota viaja a Moodle** (HU-115): solo la de una entrega `graded` con calificación no borrada. Una reentrega `submitted` o una `returned` van vacías, nunca 0.
+- **Entregas fuera del CTR**: `tp_entregada`/`tp_calificada` son audit log de structlog y están en `_EXCLUDED_FROM_FEATURES` del classifier.
+- **Derecho al olvido**: [`services/olvido.py`](../../apps/evaluation-service/src/evaluation_service/services/olvido.py) borra artefactos y PDF y rota el identificador de la corrección.
+- **Errores 422 sin `input`**: un handler en `main.py` quita el valor que causó el error, para no devolver el body (con código del alumno) en la respuesta.
+
+## 7. Correr y testear
 
 ```bash
-curl -s "http://127.0.0.1:8004/api/v1/entregas/conteos?comision_id=<uuid>" \
-  -H "X-Tenant-Id: <tenant>" -H "X-User-Id: <uuid>" \
-  -H "X-User-Email: d@utn.edu.ar" -H "X-User-Roles: docente_admin"
-# {"draft":5,"submitted":0,"graded":1,"returned":2,"reentregas":0}
+# Desde la raíz del repo
+uv run uvicorn evaluation_service.main:app --host 127.0.0.1 --port 8004 --reload
+
+# Migraciones (tabla de versión propia)
+ACADEMIC_DB_URL=postgresql+asyncpg://postgres:postgres@localhost:5432/academic_main \
+  uv run alembic -c apps/evaluation-service/alembic.ini upgrade head
+
+uv run pytest apps/evaluation-service/tests -v
 ```
 
-**Estado FSM** (`Entrega.estado`): `draft → submitted → graded → returned → (re-submit → submitted)`. Re-submisión es válida — el docente puede marcar `returned` para que el estudiante itere.
+Tests: [`tests/unit/`](../../apps/evaluation-service/tests/unit/) (máquina de estados, reentregas, corrección propia y Active-IA, Excel HU-115), [`tests/integration/`](../../apps/evaluation-service/tests/integration/) (contra Postgres: aislamiento por comisión, cuotas, pedidos de ayuda con RLS, olvido), y las carpetas `hu079/`, `hu088/`, `hu089/` y los `test_scope_comision_*.py` en la raíz de `tests/`.
 
-## 6. Dependencias
+## 8. Archivos clave
 
-**Depende de (infraestructura):**
-- PostgreSQL — base lógica `academic_main` (compartida con academic-service vía engine independiente). Mismas reglas RLS.
-
-**Depende de (otros servicios):** ninguno HTTP directo. Comparte DB con `academic-service` pero NO hace JOINs cross-service (las TPs son referenciadas por UUID).
-
-**Dependen de él:**
-- [web-student](./web-student.md) — flujo de entrega (crear/submit/marcar ejercicios).
-- [web-teacher](./web-teacher.md) — flujo de calificación (calificar/return).
-
-## 7. Modelo de datos
-
-Base lógica: **`academic_main`** (compartida). Migraciones Alembic propias en `apps/evaluation-service/alembic/versions/`.
-
-**Tablas principales** (`apps/evaluation-service/src/evaluation_service/models/entregas.py`):
-
-- **`entregas`**
-  - PK: `id` UUID.
-  - `tenant_id` con RLS policy.
-  - `tarea_practica_id` (UUID, sin FK cruzada — referenciada por código).
-  - `student_pseudonym` (UUID).
-  - `comision_id` (UUID).
-  - `estado` — `draft | submitted | graded | returned`.
-  - `ejercicio_estados` JSONB — array de booleanos o objetos por ejercicio.
-  - `submitted_at`, `created_at`, `updated_at`.
-  - Constraint UNIQUE `(tenant_id, tarea_practica_id, student_pseudonym)` — un estudiante una entrega por TP.
-
-- **`calificaciones`**
-  - PK: `id` UUID.
-  - `tenant_id` con RLS policy.
-  - `entrega_id` FK a `entregas`.
-  - `nota` (Decimal — el formato string `"8.50"` cuando se serializa es deuda QA 2026-05-07: frontends lo tipan `number`).
-  - `feedback` text.
-  - `calificado_por` (UUID del docente).
-  - `created_at`.
-  - Constraint UNIQUE `(tenant_id, entrega_id)` — una calificación por entrega.
-
-**RLS**: ambas tablas con policy `tenant_isolation`. Como comparte la base con academic-service, ambos servicios respetan el `SET LOCAL app.current_tenant` independientemente — ADR-003 no se rompe porque no hay JOINs cross-service en SQL (sólo refs por UUID).
-
-## 8. Archivos clave para entender el servicio
-
-- `apps/evaluation-service/src/evaluation_service/routes/entregas.py` — los 8 endpoints REST + race condition guard en `create_entrega`.
-- `apps/evaluation-service/src/evaluation_service/models/entregas.py` — `Entrega` y `Calificacion` SQLAlchemy.
-- `apps/evaluation-service/src/evaluation_service/schemas/entrega.py` — Pydantic schemas (`EntregaCreate`, `EntregaOut`, `CalificacionCreate`, `CalificacionOut`, `MarkEjercicioBody`).
-- `apps/evaluation-service/src/evaluation_service/auth/` — Casbin enforcer + `require_permission(resource, action)` dependency.
-- `apps/evaluation-service/src/evaluation_service/db/` — engine independiente para `academic_main`.
-- `apps/evaluation-service/src/evaluation_service/main.py` — entrypoint FastAPI con `IntegrityError` handler global.
-- `apps/evaluation-service/tests/` — suite de tests del flujo end-to-end (verificar coverage actual).
-
-## 9. Configuración y gotchas
-
-**Env vars críticas**:
-- `EVALUATION_DB_URL` — apunta a `academic_main` (mismo cluster, mismo DB que academic-service).
-
-**Puerto de desarrollo**: `8004`.
-
-**Gotchas específicos**:
-
-- **Comparte DB con academic-service via engine independiente**: dos servicios escribiendo al mismo `academic_main` requiere coordinar migrations — cada servicio tiene su propio Alembic con tablas no overlapping. Evaluation-service maneja `entregas` + `calificaciones`; academic-service maneja todo lo demás. Si un servicio borra una tabla del otro por accidente en una migration, hay drift difícil de detectar.
-- **Decisión de fusión deferida**: la Fase 2 del plan de restructure prevé fusionar evaluation-service en academic-service (eliminando un servicio del monorepo). Hoy quedan separados por claridad y para no bloquear v1.0; cuando se haga el merge será deuda post-piloto.
-- **`nota` Decimal serializado como string**: el JSON `{"nota": "8.50"}` viene como string. Frontends lo tipan `number` — `Number(nota)` works pero `.toFixed()` revienta. Deuda QA 2026-05-07.
-- **Race condition en create_entrega**: si dos requests concurrentes pasan el SELECT y colisionan en el UNIQUE constraint, el perdedor reintenta el SELECT tras rollback del savepoint. Documentado en docstring.
-- **Idempotencia parcial**: `POST /entregas` con misma `(tarea_practica_id, student_pseudonym)` devuelve la existente (200, no 201). Otros endpoints (`submit`, `calificar`) NO son idempotentes en el wire — re-POST falla con 409 si el estado ya cambió.
-- **Sin emisión al CTR**: las entregas NO son eventos del CTR. La pedagogía del flujo de la entrega va por audit log structlog. Si compliance del piloto requiere persistencia auditable de las calificaciones, hay que evaluar agregar tabla `audit_log` paralela (mismo patrón que academic-service).
-
-## 10. Relación con la tesis doctoral
-
-El evaluation-service no implementa componentes centrales del modelo N4. Su rol es **soporte operativo** del flujo evaluativo tradicional para que el piloto UTN pueda capturar las notas docentes (variable de control en el análisis correlacional con N4):
-
-- La tesis (Capítulo 8) plantea como pregunta exploratoria: *"¿hay correlación entre la categoría N4 del clasificador (apropiación reflexiva) y la nota docente tradicional?"*. Para responderla, hay que tener ambas señales persistidas.
-- La nota docente la persiste evaluation-service en `calificaciones.nota`; la categoría N4 la persiste classifier-service en `classifications.appropriation`. Analytics-service puede correlacionarlas cross-base por `(tarea_practica_id, student_pseudonym)`.
-- La rúbrica JSONB en `tareas_practicas.rubrica` (academic-service) **no se aplica automáticamente** acá — la nota es manual del docente. Una integración LLM-based con la rúbrica queda como deuda post-piloto (probable evaluation gen IA, similar a TP-gen IA del ADR-036).
-
-## 11. Estado de madurez
-
-**Tests**: suite en `apps/evaluation-service/tests/` cubre el flujo end-to-end (verificar coverage exacto).
-
-**Known gaps**:
-- `nota` Decimal serializado como string vs. tipado `number` en frontends (deuda QA 2026-05-07).
-- Sin endpoint queryable del audit log — hoy en structlog/Loki.
-- Sin integración LLM-based con `rubrica` JSONB (probable epic post-piloto).
-- Decisión de fusión con academic-service deferida (Fase 2 del plan de restructure).
-- Sin tests RLS contra Postgres real — sólo matrices Casbin.
-
-**Fase de consolidación**:
-- Pre-2026-05 — stub F0 (placeholder con `/health` y CORS).
-- 2026-05 (epic `tp-entregas-correccion`, commit 5efcce8) — implementación completa: 8 endpoints, 2 modelos, audit log structlog, `IntegrityError` handler, race condition guard, Casbin policies.
-- 2026-05-04 (epic `real-health-checks`) — `/health/ready` real con `check_postgres`.
+- [`apps/evaluation-service/src/evaluation_service/routes/entregas.py`](../../apps/evaluation-service/src/evaluation_service/routes/entregas.py): ciclo de la entrega.
+- [`apps/evaluation-service/src/evaluation_service/routes/correccion_ia.py`](../../apps/evaluation-service/src/evaluation_service/routes/correccion_ia.py): corrección asistida.
+- [`apps/evaluation-service/src/evaluation_service/services/correccion_nativa.py`](../../apps/evaluation-service/src/evaluation_service/services/correccion_nativa.py): motor propio.
+- [`apps/evaluation-service/src/evaluation_service/services/correccion_ejecutor.py`](../../apps/evaluation-service/src/evaluation_service/services/correccion_ejecutor.py) y [`correccion_cuota.py`](../../apps/evaluation-service/src/evaluation_service/services/correccion_cuota.py): ejecución y cupo.
+- [`apps/evaluation-service/src/evaluation_service/services/estado_academico.py`](../../apps/evaluation-service/src/evaluation_service/services/estado_academico.py): Excel para Moodle.
+- [`apps/evaluation-service/src/evaluation_service/auth/dependencies.py`](../../apps/evaluation-service/src/evaluation_service/auth/dependencies.py): roles y gates.
+- [`apps/evaluation-service/src/evaluation_service/models/entregas.py`](../../apps/evaluation-service/src/evaluation_service/models/entregas.py): modelos.
+- [`apps/evaluation-service/alembic/env.py`](../../apps/evaluation-service/alembic/env.py): `version_table="alembic_version_evaluation"`.

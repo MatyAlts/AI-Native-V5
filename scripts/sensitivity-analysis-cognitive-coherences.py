@@ -1,6 +1,6 @@
 """Análisis de sensibilidad de las cinco coherencias y el árbol de decisión (CS04).
 
-Origen: plan1Socra.md CS04 (P0, antes de defensa). Recorre las 106 classifications
+Origen: plan socratico CS04 (P0, antes de defensa). Recorre las 106 classifications
 históricas re-clasificadas (post-A1) variando las constantes operacionales
 del clasificador y reporta qué fracción de las clasificaciones cambia de
 categoría con cada variación.
@@ -17,7 +17,7 @@ Este script depende de:
      via `CLASSIFIER_DB_URL`.
 
 Ejecutar SOLO cuando A1 esté cerrado y verificado. Documentación en
-`docs/research/manual-etiquetador-N4.md` §3 y plan1Socra.md §6 DAG.
+`docs/research/manual-etiquetador-N4.md` §3 y plan socratico §6 DAG.
 
 Salida esperada
 ---------------
@@ -253,7 +253,7 @@ def main() -> int:
         return 0
 
     raise NotImplementedError(
-        "BLOQUEADO POR A1 (plan1Socra.md CS04). Para ejecutar este script "
+        "BLOQUEADO POR A1 (plan socratico CS04). Para ejecutar este script "
         "es necesario que A1 (re-clasificación de las 106 históricas con "
         "classifier_config_hash actual post-LABELER 1.2.0) esté cerrado y "
         "verificado. La lectura desde `classifier_db.classifications` debe "

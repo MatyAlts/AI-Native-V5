@@ -1,155 +1,113 @@
-# Smoke E2E API — `tests/e2e/smoke/`
+# Smoke de API — `tests/e2e/smoke/`
 
-Suite Python de smoke E2E que pega al api-gateway real (`:8000`) + ai-gateway
-(`:8011`) + governance (`:8010`) + ctr-service (`:8007`) + Postgres real, con
-el stack already-up. Cubre la clase de bugs que **escapan a los tests unit
-porque mockean DB**.
+Suite pytest que pega al api-gateway y a los servicios reales, con Postgres y
+Redis reales y el stack ya levantado. Existe para la clase de bugs que los
+tests unitarios no ven porque mockean la base (el caso que la motivó: el CRUD
+de BYOK roto en runtime por un `SET LOCAL` con parámetro enlazado, con toda la
+suite unitaria en verde).
 
-Origen: auditoría del 2026-05-04 detectó que 446 tests unit pasaban en verde
-mientras la API CRUD de BYOK estaba completamente rota en runtime (bug del
-`SET LOCAL app.current_tenant = :tid` con bind params, que Postgres rechaza)
-y 2 migrations alembic estaban sin aplicar (`test_cases JSONB` + `byok_keys`).
-Esta suite es la red para que esa clase de bug no vuelva a pasar.
+No es la suite Playwright de [`../journeys/`](../README.md): esta no usa
+navegador.
 
-NO confundir con la suite Playwright en `tests/e2e/journeys/` — esa maneja
-browser y los 3 frontends. Esta es API-only y rapidísima (~2s).
+## Conteo
 
-## Cómo correrlo local
+63 tests, contados como los cuenta `scripts/check-claude-md.py` (que corre en
+CI): líneas que empiezan con `def test_`, sin indentar, en los `test_*.py` de
+esta carpeta. Un test parametrizado cuenta una vez.
 
-Pre-requisito: stack up. Si no lo está:
+| Archivo | Tests | Qué cubre |
+|---|---:|---|
+| `test_route_map_integrity.py` | 3 | Que cada destino del `ROUTE_MAP` del api-gateway exista y responda. |
+| `test_smoke_health.py` | 2 | `/health` de 11 servicios en `ready` o `degraded` (un test parametrizado, incluye el `:8012`) y el proxy del gateway a academic. |
+| `test_smoke_pedagogico.py` | 3 | Abrir un episodio y abandonarlo (idempotente). |
+| `test_smoke_byok.py` | 4 | CRUD de claves BYOK por el gateway y el 403 para no administradores. |
+| `test_smoke_analytics.py` | 5 | κ, encabezados obligatorios, CII longitudinal, umbral de privacidad de cuartiles y alertas. |
+| `test_smoke_audit.py` | 3 | Alias `/api/v1/audit/*` del CTR (ADR-031) contra el endpoint original. |
+| `test_smoke_chain_e2e.py` | 1 | Recalcula la cadena SHA-256 de un episodio sembrado y la compara bit a bit. |
+| `test_smoke_governance.py` | 4 | Prompts del governance y `complete` del ai-gateway con el proveedor mock. |
+| `test_smoke_entregas.py` | 6 | Ciclo de entregas y calificaciones del evaluation-service. |
+| `test_smoke_review_queue.py` | 1 | Revisión humana: el episodio deriva a la cola, un docente lo revisa y sale con historial. |
+| `test_smoke_estudio_codificacion.py` | 6 | Ciclo mínimo del estudio de codificación ciega (ADR-063). |
+| `test_smoke_java_language.py` | 9 | Autoría de un TP en Java. |
+| `test_smoke_java_authoring.py` | 5 | El lenguaje del ejercicio llega hasta la vista del alumno. |
+| `test_smoke_java_execution.py` | 6 | Ejecución de Java por el execution-service y el runner, con el camino de fallo. |
+| `test_smoke_language_provenance.py` | 3 | Lenguaje registrado en el episodio. |
+| `test_smoke_longitudinal.py` | 2 | CII longitudinal de punta a punta con el seed. |
+| `test_smoke_activeia_doble.py` | 0 | 20 tests dentro de clases, marcados `sin_stack`: la corrección con Active-IA contra un doble HTTP en proceso. No los cuenta el script ni los corre `make test-smoke`. |
+
+Los tests con stack llevan `@pytest.mark.smoke`; los del doble, `sin_stack`.
+
+## Cómo correrlo
+
+Con el stack levantado:
 
 ```bash
-make dev-bootstrap                          # postgres, redis, keycloak, minio, ...
-make migrate                                # las 4 bases al head
-uv run python scripts/seed-3-comisiones.py  # seed con 3 comisiones / 18 students / 94 episodios cerrados
-bash scripts/dev-start-all.sh               # arranca los 13 servicios Python (logs en .dev-logs/)
+make dev-bootstrap
+make migrate
+uv run python scripts/seed-3-comisiones.py
+LLM_PROVIDER=mock EMBEDDER=mock STORAGE=mock bash scripts/dev-start-all.sh
+make test-smoke
 ```
 
-Luego:
+Otros targets:
 
 ```bash
-make test-smoke                # corre la suite (~2s, 33 tests)
+make test-smoke-local   # corre scripts/seed-smoke.py y saltea el chequeo del :8012
+make test-sin-stack     # solo los sin_stack; no necesita stack
 ```
 
-Override del DSN de Postgres:
+Variables:
 
-```bash
-SMOKE_PG_DSN=postgresql://user:pass@host:5432 make test-smoke
-```
+| Variable | Default | Para qué |
+|---|---|---|
+| `SMOKE_API_BASE_URL` | `http://127.0.0.1:8000` | api-gateway. |
+| `SMOKE_PG_DSN` | `postgresql://postgres:postgres@127.0.0.1:5432` | Lecturas directas a las bases. |
+| `SMOKE_LOGS_DIR` | `.dev-logs` | Logs que se adjuntan a los fallos. |
+| `SMOKE_SKIP_ATTESTATION_CHECK` | vacío | Con `1`, `true` o `yes`, el chequeo de health no exige el `integrity-attestation-service`. |
 
-Override del api-gateway URL:
+Los tests de Java necesitan el runner en `:8015`, Docker y la imagen de Java
+disponible; `EXECUTION_ENABLED=true` en el execution-service.
 
-```bash
-SMOKE_API_BASE_URL=http://staging-gateway:8000 make test-smoke
-```
+## Autenticación
 
-## Cómo se autentica el client (descubrimiento I.1)
-
-La suite requiere el api-gateway arrancado con `DEV_TRUST_HEADERS=true`.
-**No es el default**: `apps/api-gateway/src/api_gateway/config.py` declara
-`dev_trust_headers: bool = False` por seguridad — a True habilita impersonación
-sin credenciales, y en PROD nunca debe ir prendido. Sin el flag, toda la suite
-falla con 401 `Autenticación requerida`.
+La suite manda headers `X-User-Id`, `X-Tenant-Id`, `X-User-Email` y
+`X-User-Roles` (plural) sin token, igual que los `vite.config.ts` de los
+frontends en desarrollo. Eso funciona solo con el api-gateway arrancado con
+`DEV_TRUST_HEADERS=true`, que **no** es el default: sin él, todo da 401
+`Autenticación requerida`. Nunca va prendido en producción.
 
 ```bash
 DEV_TRUST_HEADERS=true uv run uvicorn api_gateway.main:app --host 127.0.0.1 --port 8000
 ```
 
-Con el flag prendido, el middleware de auth
-(`apps/api-gateway/src/api_gateway/middleware/jwt_auth.py`) hace este flujo:
+## En CI
 
-1. Si la request trae `Authorization: Bearer ...`, intenta validarlo (con un
-   JWTValidator si está configurado).
-2. Si NO trae Authorization Y trae `X-User-Id` + `X-Tenant-Id`, **pasa sin
-   validar JWT** y propaga los headers tal cual aguas abajo.
-3. Caso contrario: 401.
+- `.github/workflows/e2e-smoke.yml` (PR y push a `main`): crea las bases,
+  migra, carga Casbin y `seed-3-comisiones`, levanta el stack con
+  `dev-start-all.sh` (`DEV_TRUST_HEADERS=true`, `EXECUTION_ENABLED=true`,
+  proveedores mock) y corre `make test-smoke`.
+- `.github/workflows/ci.yml` corre `pytest tests/e2e/smoke/ -m sin_stack`.
 
-Los `vite.config.ts` de los 3 frontends del repo (`apps/web-{admin,teacher,student}`)
-hacen exactamente eso en su `configure` hook del proxy `/api`: **eliminan el
-Authorization header y setean los X-* hardcoded** (UUIDs del seed). Replicamos
-ese patrón en `conftest.py::_headers_for_role`.
+## Agregar un test
 
-Header crítico: `X-User-Roles` (PLURAL). Si mandás `X-Role` o `X-Roles`, el
-gateway los ignora y los servicios downstream no autorizan.
+1. Ponerlo en el archivo del flujo que corresponde y marcarlo
+   `@pytest.mark.smoke`.
+2. Usar las fixtures de `conftest.py`: `client`, `auth_headers`, `tenant_id`,
+   `comision_id`, `student_id`, `tarea_practica_id`, `seeded_episode_id`,
+   `unique_uuid`, `unique_suffix`. Helpers sin fixture en `_helpers.py`:
+   `fetch_pg` (lectura directa) y `tail_log` (últimas líneas del log de un
+   servicio).
+3. Rápido (menos de 5 s) y con un mensaje de falla accionable.
+4. Nada de mocks: si hace falta uno, no es un smoke.
+5. No modificar la base por fuera de la API. Lo que se crea, se limpia por el
+   endpoint correspondiente.
+6. Después de agregar tests, actualizar el número en `CLAUDE.md` (lo controla
+   `scripts/check-claude-md.py` en CI) y en la tabla de este archivo (eso no lo
+   controla nadie).
 
-Cuando el JWT validator real entre en producción (Keycloak con realm UTN
-operacional), esta suite va a fallar con 401 — habría que generar un Bearer
-firmado con la clave del realm. Para piloto-1 dev, headers X-* es suficiente.
+## Limitaciones
 
-## Estructura
-
-```
-tests/e2e/smoke/
-├── README.md                       (este archivo)
-├── conftest.py                     fixtures session-scoped (auth, http client, ids)
-├── _helpers.py                     helpers no-fixture (fetch_pg, tail_log, constantes)
-├── test_smoke_health.py            13 tests (12 health endpoints + ROUTE_MAP)
-├── test_smoke_pedagogico.py         3 tests (open episode + abandoned)
-├── test_smoke_byok.py               4 tests (CRUD BYOK + 403 path)
-├── test_smoke_analytics.py          5 tests (kappa + cii-longitudinal + cuartiles + alerts)
-├── test_smoke_audit.py              3 tests (alias ADR-031 + legacy + episode read)
-├── test_smoke_chain_e2e.py          1 test (recompute SHA-256 chain bit-exact)
-├── test_smoke_governance.py         4 tests (active_configs + prompts + ai-gateway mock)
-└── test_smoke_review_queue.py       2 tests (flujo de revision humana + carrera 409)
-```
-
-Todos los tests están marcados `@pytest.mark.smoke`.
-
-## Bugs específicos que la suite atrapa
-
-| Bug histórico | Test que lo atrapa |
-|---|---|
-| BYOK SET LOCAL con bind params (Postgres rechaza) | `test_smoke_byok.test_get_keys_no_500_with_superadmin` |
-| Migration faltante `test_cases`/`created_via_ai` | `test_smoke_pedagogico.test_open_episode_returns_uuid` (cascada academic→tutor) |
-| Tabla `byok_keys` no creada | `test_smoke_byok.test_get_keys_no_500_with_superadmin` |
-| Casbin policies de `byok_key:CRUD` faltantes | `test_smoke_byok.test_get_keys_403_for_non_admin` |
-| Alias `/api/v1/audit/*` desconectado del legacy (ADR-031) | `test_smoke_audit.test_audit_verify_alias_matches_legacy` |
-| Chain hash con orden invertido en concatenación | `test_smoke_chain_e2e.test_recompute_chain_of_seeded_episode` |
-| `chunks_used_hash` cambio de fórmula | (cubierto indirectamente por chain_e2e) |
-| Privacy gate cuartiles bajado a <5 | `test_smoke_analytics.test_cii_quartiles_respects_privacy_gate` |
-| Anti-join de la cola de revision sacado (el episodio ya revisado reaparece) | `test_smoke_review_queue.test_episodio_deriva_a_revision_aparece_en_cola_docente_revisa_sale_con_historial` |
-| Anulacion humana pisada por una reclasificacion automatica posterior | idem, paso 8 |
-| Dos revisiones concurrentes: la segunda pisa a la primera sin dejar rastro | `test_smoke_review_queue` (carrera 409 con `retryable`) |
-| Manifest yaml roto / governance sin prompt | `test_smoke_governance.test_active_configs_returns_versions` |
-| Mock provider del ai-gateway tirado | `test_smoke_governance.test_ai_gateway_complete_with_mock_provider` |
-
-## Cómo agregar un nuevo smoke test
-
-1. Decidir bajo qué archivo va (por flujo: health / pedagogico / byok / analytics / audit / chain / governance).
-2. Marcar `@pytest.mark.smoke`.
-3. Usar las fixtures: `client`, `auth_headers`, `tenant_id`, `student_id`, `comision_id`, `tarea_practica_id`, `seeded_episode_id`.
-4. Mantenerlo rápido (<5s). Si tarda más, comentar por qué.
-5. Si el test crea recursos (un episodio nuevo), usar `unique_uuid` o
-   `unique_suffix` para no colisionar entre runs.
-6. Verificar que el test atrapa un bug: comentarlo en docstring con el ADR
-   o el hallazgo del audit que lo motivó.
-
-## Convenciones
-
-- Test fails deben tener mensajes accionables. Para errores complejos, incluir
-  las últimas 20 líneas del log del servicio relevante via `tail_log("svc-name")`.
-- NO modificar state en la DB. Para reads side-channel: `fetch_pg(dbname, sql, params)`.
-- Si un test crea recursos (BYOK key, episodio, etc), no hard-deletear —
-  el patrón del piloto es soft-delete para preservar historial. Cleanup a
-  través del endpoint correspondiente (ej. `revoke`).
-- NO mockear nada. Si necesitás mock, no es un smoke E2E.
-
-## Limitaciones declaradas
-
-- **No verifica persistencia de events del CTR** post-`open_episode`. Los
-  partition workers son async single-writer y pueden no estar corriendo en
-  el ambiente de smoke. Lo que sí validamos es que los endpoints HTTP
-  responden correctamente (201, 204, etc).
-- **No verifica firmas Ed25519 attestation**. Eso requiere el
-  `integrity-attestation-service` con clave Ed25519 cargada y al menos un
-  episodio reciente cerrado en disco — overhead no justificado para smoke.
-  La suite Playwright cubre el journey completo.
-- **No verifica eventos LLM reales**. El `LLM_PROVIDER=mock` en defaults
-  del Makefile devuelve respuestas determinísticas. Si en piloto el LLM
-  real falla, los smoke siguen pasando con mock — habría que agregar un
-  smoke en CI nightly que use credenciales BYOK reales.
-
-## CI
-
-`.github/workflows/e2e-smoke.yml` corre la suite en cada PR. Es un skeleton
-mínimo que asume servicios up (mismo patrón que `make dev-bootstrap`).
+- No espera a que los workers persistan los eventos después de abrir un
+  episodio: valida las respuestas HTTP.
+- No verifica firmas Ed25519 de attestation.
+- Con `LLM_PROVIDER=mock` no prueba el proveedor real.

@@ -339,6 +339,8 @@ async def test_soft_delete(mock_session, user_docente_admin_a: User, tenant_a_id
 
     tid = uuid4()
     obj = _fake_tarea(tid, tenant_a_id, uuid4())
+    # El service carga la TP antes de borrarla, para chequear la membresía.
+    svc.repo.get_or_404 = AsyncMock(return_value=obj)
     svc.repo.soft_delete = AsyncMock(return_value=obj)
 
     result = await svc.soft_delete(tid, user_docente_admin_a)

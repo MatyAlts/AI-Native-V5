@@ -6,6 +6,10 @@ Bitácora de sesiones de trabajo significativas. Lo que vive acá es **changelog
 
 ---
 
+## 2026-12-16 — Sentry en backend y frontends
+
+El backend ya tenía `_setup_sentry`, pero `sentry-sdk` estaba solo en el extra `full`, que ningún servicio pide: con `SENTRY_DSN` los eventos se perdían en silencio. En los frontends no había nada y los `.map` se servían públicos en producción. Decisiones y límites: `docs/research/sentry-diseno.md` y ADR-013. Va contra la rama `sentry`; falta probar con un Sentry real.
+
 ## 2026-12-04 — Corpus de guardrails 1.7.0: la ráfaga de sobreuso salta con 10 mensajes (HU-095)
 
 En la corrida 08 la señal por reglas marcó «Dependiente (sobreuso) · Intervenir» en 10 de 12 episodios, incluido el alumno al que el juez le dio Reflexiva 1,0. El disparador era `overuse_v1_6_0_burst`, con 6 mensajes en 300 s.
@@ -70,7 +74,7 @@ Sesión doble: cierre de los 7 fixes pedidos por la cátedra el 10/06 (`fixes-pl
 
 ### Incidente prod: secret key de Clerk en el bundle del frontend
 
-`tutor.active-ia.com` caído: se ejecutó la Sección 4 del runbook Clerk dev→prod pegando la **secret key** (`sk_live_...`) en `VITE_CLERK_PUBLISHABLE_KEY` del servicio frontend de EasyPanel. Doble problema: la app explotaba al cargar (`throwInvalidPublishableKeyError`) y la secret key quedó **pública** dentro del JS bundle. Además `clerk.tutor.active-ia.com` apunta al VPS (187.77.41.214) en vez de a Clerk — la instancia Production NO está operativa (DNS de la Sección 1 mal cargado). Resolución: rollback a la `pk_test` de la instancia dev (`keen-adder-74`), commit vacío a `main` para bustear el cache de Docker de EasyPanel (el redeploy con "Implementar" devolvía Success en 1s sin recompilar), verificado `window.Clerk.publishableKey = pk_test...` en el sitio vivo. **Pendiente humano: rotar la sk_live expuesta en el dashboard de Clerk** y rehacer el DNS de Clerk Production antes de reintentar la migración.
+`tutor.active-ia.com` caído: se ejecutó la Sección 4 del runbook Clerk dev→prod pegando la **secret key** (`sk_live_...`) en `VITE_CLERK_PUBLISHABLE_KEY` del servicio frontend de EasyPanel. Doble problema: la app explotaba al cargar (`throwInvalidPublishableKeyError`) y la secret key quedó **pública** dentro del JS bundle. Además `clerk.tutor.active-ia.com` apunta al VPS en vez de a Clerk — la instancia Production NO está operativa (DNS de la Sección 1 mal cargado). Resolución: rollback a la `pk_test` de la instancia dev (`keen-adder-74`), commit vacío a `main` para bustear el cache de Docker de EasyPanel (el redeploy con "Implementar" devolvía Success en 1s sin recompilar), verificado `window.Clerk.publishableKey = pk_test...` en el sitio vivo. **Pendiente humano: rotar la sk_live expuesta en el dashboard de Clerk** y rehacer el DNS de Clerk Production antes de reintentar la migración.
 
 ### Fixes de plataforma (1-7)
 
@@ -1515,7 +1519,7 @@ El sistema asumía `Episode.problema_id` UUID **sin validación, sin tabla desti
 ### Bring-up completo + bugs descubiertos durante runtime
 
 - **`make init` end-to-end corrido**: 10 containers Docker (postgres/keycloak/redis/minio/grafana/prometheus/jaeger/loki/keycloak-db/otel-collector), `uv sync` (143 packages, 24 platform services built), `pnpm install`, migraciones Alembic en 4 bases (academic_main/ctr_store/classifier_db/content_db), permisos DB + rol `platform_app` + GUC `app.current_tenant` configurado, 93 Casbin policies seedeadas.
-- **BUG nuevo del Makefile en Windows**: el target `setup-dev-perms` falla con `bash: C:\alberto\Penisi\AI-NativeV3-main: No such file or directory` — Make + Git Bash en Windows no manejan el path con `(1)` al invocar `@./scripts/setup-dev-permissions.sh`. **Workaround aplicado**: `bash scripts/setup-dev-permissions.sh` directo. **Fix sugerido en el Makefile**: cambiar `@./scripts/...` por `@bash ./scripts/...`. Candidato a entrada en `BUGS-PILOTO.md`.
+- **BUG nuevo del Makefile en Windows**: el target `setup-dev-perms` falla con `bash: C:\<ruta local>\AI-NativeV3-main: No such file or directory` — Make + Git Bash en Windows no manejan el path con `(1)` al invocar `@./scripts/setup-dev-permissions.sh`. **Workaround aplicado**: `bash scripts/setup-dev-permissions.sh` directo. **Fix sugerido en el Makefile**: cambiar `@./scripts/...` por `@bash ./scripts/...`. Candidato a entrada en `BUGS-PILOTO.md`.
 - **12 backends levantados manualmente** vía `uv run uvicorn <svc_snake>.main:app --port <port> --host 127.0.0.1` (puertos 8000-8011). Pattern validado con api-gateway primero, replicado en los otros 11. Todos respondieron `/health` 200 — pero recordar CLAUDE.md: solo ctr-service tiene health check real, los otros 11 son stub `{"status":"ok"}`.
 - **3 frontends vía `make dev`** con port shift por colisión externa: web-admin en **5174** (no 5173), web-student en **5175**, web-teacher en **5176**. El 5173 respondió HTTP 200 pero no era nuestro (proceso externo).
 

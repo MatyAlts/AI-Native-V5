@@ -24,6 +24,28 @@ ENV VITE_API_URL=$VITE_API_URL
 ARG VITE_CLERK_PUBLISHABLE_KEY=
 ENV VITE_CLERK_PUBLISHABLE_KEY=$VITE_CLERK_PUBLISHABLE_KEY
 
+# Sentry (opcional). Sin DSN los bundles no envian nada.
+ARG VITE_SENTRY_DSN=
+ENV VITE_SENTRY_DSN=$VITE_SENTRY_DSN
+ARG VITE_SENTRY_ENVIRONMENT=production
+ENV VITE_SENTRY_ENVIRONMENT=$VITE_SENTRY_ENVIRONMENT
+# Hash del commit desplegado.
+ARG VITE_SENTRY_RELEASE=
+ENV VITE_SENTRY_RELEASE=$VITE_SENTRY_RELEASE
+# Cuestionarios de investigacion del web-student (ADR-053): solo `true` los
+# muestra; vacio o ausente los deja ocultos.
+ARG VITE_INSTRUMENTOS_HABILITADOS=
+ENV VITE_INSTRUMENTOS_HABILITADOS=$VITE_INSTRUMENTOS_HABILITADOS
+# URL publica del web-student, para el link de instrumentos que arma el
+# web-teacher. ARG sin ENV ni default: el web-teacher usa `??`, asi que un
+# string vacio daria un link relativo al dominio del docente. El RUN del build
+# la borra del entorno si llega vacia, y el bundle cae al fallback.
+ARG VITE_STUDENT_APP_URL
+# Subida de sourcemaps. ARG sin ENV: solo existen en la etapa builder.
+ARG SENTRY_AUTH_TOKEN=
+ARG SENTRY_ORG=
+ARG SENTRY_PROJECT=
+
 # pnpm via corepack (incluido en Node 20).
 RUN corepack enable && corepack prepare pnpm@9.12.0 --activate
 
@@ -73,7 +95,8 @@ COPY apps/web-landing/ apps/web-landing/
 COPY tests/fixtures/ tests/fixtures/
 
 # Build de los 4 frontends. Cada uno produce apps/<name>/dist/.
-RUN pnpm --filter @platform/web-admin   build \
+RUN if [ -z "${VITE_STUDENT_APP_URL:-}" ]; then unset VITE_STUDENT_APP_URL; else export VITE_STUDENT_APP_URL; fi \
+ && pnpm --filter @platform/web-admin   build \
  && pnpm --filter @platform/web-teacher build \
  && pnpm --filter @platform/web-student build \
  && pnpm --filter @platform/web-landing build
@@ -94,16 +117,15 @@ RUN echo "stage2 cachebust: $FRONTEND_CACHEBUST"
 # Quita config default y mete la nuestra.
 RUN rm -f /etc/nginx/conf.d/default.conf
 COPY infrastructure/nginx-frontends.conf /etc/nginx/conf.d/frontends.conf
-# Credenciales Basic Auth del panel admin / fallback de /api/ sin Bearer.
-# DEV/TEST: admin/admin. Reemplazar por un secreto real (o gestionarlo vía
-# volumen/secret del orquestador) antes de exponer datos reales del piloto.
-COPY infrastructure/htpasswd /etc/nginx/.htpasswd
+# Basic Auth: montar /etc/nginx/.htpasswd en runtime, fuera de la imagen.
 
 # Copia los 4 builds a paths separados dentro de /usr/share/nginx/html.
 COPY --from=builder /repo/apps/web-admin/dist/   /usr/share/nginx/html/admin/
 COPY --from=builder /repo/apps/web-teacher/dist/ /usr/share/nginx/html/teacher/
 COPY --from=builder /repo/apps/web-student/dist/ /usr/share/nginx/html/student/
 COPY --from=builder /repo/apps/web-landing/dist/ /usr/share/nginx/html/landing/
+# Red de seguridad: ningun sourcemap se sirve.
+RUN find /usr/share/nginx/html -name '*.map' -delete
 
 
 # nginx:alpine ya tiene CMD por default: nginx -g 'daemon off;'.

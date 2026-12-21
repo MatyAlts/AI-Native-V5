@@ -1,6 +1,6 @@
 """Comparación de capacidad predictiva: tipológica vs dimensional (CS18).
 
-Origen: plan1Socra.md CS18 (P2). Recomendación C3.1 del informeSocra1.md.
+Origen: plan socratico CS18 (P2). Recomendación C3.1 del informe socratico 1.
 Objetivo: comparar el approach tipológico vigente (3 categorías de apropiación)
 contra una operacionalización dimensional (variable latente continua via IRT
 o suma ponderada de coherencias) en términos de capacidad predictiva sobre
@@ -235,7 +235,7 @@ def main() -> int:
         return 0
 
     raise NotImplementedError(
-        "BLOQUEADO POR A1 + CS15 (plan1Socra.md CS18). Ejecución requiere "
+        "BLOQUEADO POR A1 + CS15 (plan socratico CS18). Ejecución requiere "
         "transfer scores reales + 106 históricas re-clasificadas. Estructura "
         "lista. Modo --dry-run verifica con datos sintéticos."
     )

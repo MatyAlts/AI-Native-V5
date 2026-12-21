@@ -33,13 +33,20 @@ def _servicio(guardado: SimpleNamespace) -> EjercicioService:
 
 
 def _usuario() -> SimpleNamespace:
-    return SimpleNamespace(id=uuid.uuid4(), tenant_id=uuid.uuid4())
+    # Supervisión: estos tests prueban la regla de PSeInt, no la membresía,
+    # que tiene los suyos en `test_escritura_exige_membresia.py`.
+    return SimpleNamespace(
+        id=uuid.uuid4(), tenant_id=uuid.uuid4(), roles=frozenset({"docente_admin"})
+    )
 
 
 @pytest.mark.asyncio
 async def test_patch_solo_casos_assert_sobre_ejercicio_pseint_da_422() -> None:
     guardado = SimpleNamespace(
-        tenant_id=uuid.uuid4(), language="pseint", test_cases=[_caso("stdin_stdout")]
+        tenant_id=uuid.uuid4(),
+        materia_id=None,
+        language="pseint",
+        test_cases=[_caso("stdin_stdout")],
     )
     svc = _servicio(guardado)
     with pytest.raises(HTTPException) as e:
@@ -54,7 +61,10 @@ async def test_patch_solo_casos_assert_sobre_ejercicio_pseint_da_422() -> None:
 @pytest.mark.asyncio
 async def test_patch_solo_language_pseint_sobre_casos_assert_da_422() -> None:
     guardado = SimpleNamespace(
-        tenant_id=uuid.uuid4(), language="python", test_cases=[_caso("pytest_assert")]
+        tenant_id=uuid.uuid4(),
+        materia_id=None,
+        language="python",
+        test_cases=[_caso("pytest_assert")],
     )
     svc = _servicio(guardado)
     with pytest.raises(HTTPException) as e:
@@ -67,7 +77,10 @@ async def test_patch_solo_language_pseint_sobre_casos_assert_da_422() -> None:
 @pytest.mark.asyncio
 async def test_patch_casos_assert_sobre_ejercicio_python_sigue_andando() -> None:
     guardado = SimpleNamespace(
-        tenant_id=uuid.uuid4(), language="python", test_cases=[_caso("stdin_stdout")]
+        tenant_id=uuid.uuid4(),
+        materia_id=None,
+        language="python",
+        test_cases=[_caso("stdin_stdout")],
     )
     svc = _servicio(guardado)
     await svc.update(uuid.uuid4(), EjercicioUpdate(test_cases=[_caso("pytest_assert")]), _usuario())

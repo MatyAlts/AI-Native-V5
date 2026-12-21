@@ -1,6 +1,6 @@
 """Script de re-clasificacion batch de classifications con hash legacy (A1 del plan-accion).
 
-Cierra el bloqueador P0-1 del PlanMejora.md: re-clasifica las ~106 classifications
+Cierra el bloqueador P0-1 del plan de mejora: re-clasifica las ~106 classifications
 historicas que fueron selladas con un classifier_config_hash anterior al
 LABELER_VERSION=1.2.0 vigente, persistiendolas como filas nuevas con el hash
 actual (append-only ADR-010 + idempotencia A12).
@@ -54,7 +54,7 @@ Anti-regresion
   1 fila current — la nueva en lugar de la vieja).
 
 ADR de respaldo: ADR-010 (append-only), ADR-020 (LABELER_VERSION),
-PlanMejora.md P0-1, plan-accion.md A1.
+plan de mejora P0-1, plan de accion A1.
 """
 
 from __future__ import annotations

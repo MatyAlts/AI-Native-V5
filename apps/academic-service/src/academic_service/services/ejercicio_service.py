@@ -26,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from academic_service.auth.dependencies import User
 from academic_service.models import AuditLog, Ejercicio
 from academic_service.repositories import EjercicioRepository
+from academic_service.services.comision_service import assert_staff_de_materia
 
 
 class EjercicioService:
@@ -34,6 +35,9 @@ class EjercicioService:
         self.repo = EjercicioRepository(session)
 
     async def create(self, data: EjercicioCreate, user: User) -> Ejercicio:
+        # El banco se escribe siendo staff de la materia, no con el rol solo:
+        # con Clerk el rol `docente` lo trae toda cuenta (ANV5-AUTHZ-001).
+        await assert_staff_de_materia(self.session, user, data.materia_id)
         new_id = uuid4()
         payload = data.model_dump(mode="json")
         ejercicio = await self.repo.create(
@@ -59,6 +63,14 @@ class EjercicioService:
 
     async def update(self, id_: UUID, data: EjercicioUpdate, user: User) -> Ejercicio:
         obj = await self.repo.get_or_404(id_)
+        # Editar un ejercicio se propaga a las TPs publicadas que lo usan, y
+        # sus `test_cases` son los que corre la corrección: lo edita el staff
+        # de su materia (ANV5-AUTHZ-001).
+        await assert_staff_de_materia(self.session, user, obj.materia_id)
+        # Mudarlo de materia pide ser staff también de la de destino: si no,
+        # cualquiera lo plantaría en el banco de una materia ajena.
+        if "materia_id" in data.model_fields_set and data.materia_id != obj.materia_id:
+            await assert_staff_de_materia(self.session, user, data.materia_id)
         changes = data.model_dump(exclude_unset=True, mode="json")
         # HU-058: el schema solo cruza language y test_cases si vienen juntos.
         # Un PATCH con uno solo se cruza contra lo guardado, antes de tocar el objeto.
@@ -96,6 +108,8 @@ class EjercicioService:
         # pero el tutor-service podría servir un ejercicio borrado si abre
         # un episodio que ya lo referencia. Mitigación: validar referencias
         # en el service de tp_ejercicios cuando se implemente.
+        existente = await self.repo.get_or_404(id_)
+        await assert_staff_de_materia(self.session, user, existente.materia_id)
         obj = await self.repo.soft_delete(id_)
         audit = AuditLog(
             tenant_id=obj.tenant_id,

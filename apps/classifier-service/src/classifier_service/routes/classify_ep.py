@@ -15,6 +15,7 @@ from uuid import UUID
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from fastapi.responses import JSONResponse
+from platform_observability import service_token_headers
 from platform_ops import pasiva_por_sobreuso, sin_veredicto
 from pydantic import BaseModel
 from sqlalchemy import select
@@ -123,6 +124,9 @@ async def _fetch_episode_from_ctr(episode_id: UUID, user: User) -> dict:
         "X-Tenant-Id": str(user.tenant_id),
         "X-User-Email": user.email,
         "X-User-Roles": ",".join(user.roles),
+        # Llamada directa al ctr-service (no pasa por el gateway): sin el token,
+        # un ctr con `REQUIRE_GATEWAY_SIGNATURE` prendido la rechaza con 401.
+        **service_token_headers(settings.internal_service_token),
     }
     async with httpx.AsyncClient(timeout=15.0) as client:
         r = await client.get(

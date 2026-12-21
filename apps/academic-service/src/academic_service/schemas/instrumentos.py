@@ -1,6 +1,6 @@
 """Schemas Pydantic para los 3 instrumentos del diseño cuasi-experimental.
 
-Cierran P2-1, P2-2, P2-3 del PlanMejora.md. Cada instrumento tiene Create
+Cierran P2-1, P2-2, P2-3 del plan de mejora. Cada instrumento tiene Create
 (POST request) y Out (GET response). El JSONB `responses` es genérico para
 no acoplar el contrato al contenido específico de cada versión del instrumento.
 

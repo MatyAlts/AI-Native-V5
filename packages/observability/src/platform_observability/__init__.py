@@ -83,6 +83,18 @@ def setup_observability(
         _setup_sentry(config)
 
 
+def setup_error_reporting(config: ObservabilityConfig | None = None, **kwargs) -> None:
+    """Configura SOLO Sentry, sin tocar logging ni OTel.
+
+    Para los procesos sin FastAPI (workers del CTR, consumer de attestations,
+    runner, CLIs), que ya configuran su propio logging. Sin DSN no hace nada.
+    """
+    if config is None:
+        config = ObservabilityConfig(**kwargs)
+    if config.sentry_dsn:
+        _setup_sentry(config)
+
+
 def setup_metrics(config: ObservabilityConfig | None = None, **kwargs) -> None:
     """Configura SOLO metrics (sin tracing/logging/sentry).
 
@@ -133,6 +145,8 @@ def _setup_logging(config: ObservabilityConfig) -> None:
         structlog.processors.add_log_level,
         structlog.processors.TimeStamper(fmt="iso", utc=True),
         structlog.processors.StackInfoRenderer(),
+        # Antes de format_exc_info, que convierte la excepcion en texto.
+        _report_to_sentry,
         structlog.processors.format_exc_info,
     ]
     if config.log_format == "json":
@@ -148,6 +162,32 @@ def _setup_logging(config: ObservabilityConfig) -> None:
         logger_factory=structlog.PrintLoggerFactory(),
         cache_logger_on_first_use=True,
     )
+
+
+def _report_to_sentry(logger: Any, method_name: str, event_dict: dict[str, Any]) -> dict[str, Any]:
+    """Manda a Sentry los errores logueados con structlog.
+
+    structlog escribe con `PrintLoggerFactory`, sin pasar por `logging`, asi que
+    la integracion de Sentry no los ve. Solo viaja el nombre del evento y la
+    excepcion: el resto de los campos puede traer datos del alumno. Sin
+    `sentry_sdk.init` las capturas son un no-op.
+    """
+    if method_name not in ("error", "critical", "exception"):
+        return event_dict
+    try:
+        import sentry_sdk
+    except ImportError:
+        return event_dict
+
+    nombre = str(event_dict.get("event", ""))
+    exc_info = event_dict.get("exc_info")
+    with sentry_sdk.new_scope() as scope:
+        scope.set_tag("log_event", nombre[:200])
+        if exc_info:
+            sentry_sdk.capture_exception(None if exc_info is True else exc_info)
+        else:
+            sentry_sdk.capture_message(nombre, level="error")
+    return event_dict
 
 
 def _add_trace_context(logger: Any, method_name: str, event_dict: dict[str, Any]) -> dict[str, Any]:
@@ -323,16 +363,33 @@ def _setup_sentry(config: ObservabilityConfig) -> None:
     """Captura errores críticos a Sentry."""
     try:
         import sentry_sdk
-
-        sentry_sdk.init(
-            dsn=config.sentry_dsn,
-            environment=config.environment,
-            traces_sample_rate=0.0,  # Usamos OTel para traces, Sentry solo errores
-            profiles_sample_rate=0.0,
-            release=os.environ.get("SERVICE_VERSION", "unknown"),
-        )
     except ImportError:
-        pass
+        # Con DSN configurado, que falte el SDK es un error de despliegue:
+        # no lo silenciamos (antes los eventos se perdían sin dejar rastro).
+        logging.getLogger(__name__).warning(
+            "SENTRY_DSN configurado pero sentry-sdk no está instalado; "
+            "Sentry queda deshabilitado para %s",
+            config.service_name,
+        )
+        return
+
+    sentry_sdk.init(
+        dsn=config.sentry_dsn,
+        environment=config.environment,
+        traces_sample_rate=0.0,  # Usamos OTel para traces, Sentry solo errores
+        profiles_sample_rate=0.0,
+        release=os.environ.get("SERVICE_VERSION", "unknown"),
+        # Privacidad: los servicios manejan código y conversaciones de
+        # estudiantes (datos de la tesis). Nada de PII ni bodies de request.
+        send_default_pii=False,
+        max_request_body_size="never",
+        # Las variables locales de un stack trace pueden traer el código o el
+        # prompt del alumno (send_default_pii no lo cubre).
+        include_local_variables=False,
+    )
+    # Tag para filtrar por servicio en el dashboard de Sentry (un proyecto,
+    # 12 servicios).
+    sentry_sdk.set_tag("service", config.service_name)
 
 
 # ── Helpers para usar en código de negocio ─────────────────────────────
@@ -425,7 +482,10 @@ class _NoopInstrument:
 
 
 from platform_observability.gateway_trust import (
+    SERVICE_TOKEN_HEADER,
+    service_token_headers,
     sign_headers,
+    valid_service_token,
     verify_gateway_signature,
 )
 from platform_observability.health import (
@@ -442,6 +502,7 @@ from platform_observability.health import (
 __all__ = [
     "DEFAULT_HTTP_CACHE_TTL_SEC",
     "DEFAULT_TIMEOUT_SEC",
+    "SERVICE_TOKEN_HEADER",
     "CheckResult",
     "HealthResponse",
     "ObservabilityConfig",
@@ -451,8 +512,10 @@ __all__ = [
     "check_redis",
     "get_meter",
     "get_tracer",
+    "service_token_headers",
     "setup_metrics",
     "setup_observability",
     "sign_headers",
+    "valid_service_token",
     "verify_gateway_signature",
 ]

@@ -3,7 +3,7 @@
 Cubre:
   - record_episodio_abandonado emite el evento correcto y borra la sesion.
   - Idempotencia: segunda llamada para el mismo episode_id devuelve None
-    sin emitir doble (mitigacion del Riesgo A "emision doble" de audi2.md G10).
+    sin emitir doble (mitigacion del Riesgo A "emision doble" de auditoria 2 G10).
   - El worker (_sweep_once) detecta sesiones inactivas y emite con reason="timeout".
   - El worker no toca sesiones activas (last_activity_at reciente).
   - Reasons aceptados (beforeunload / explicit / timeout) se propagan al payload.
@@ -140,7 +140,7 @@ async def test_record_episodio_abandonado_emite_evento_y_borra_sesion(
 async def test_record_episodio_abandonado_idempotente_si_no_existe(
     tutor: TutorCore, fake_ctr: _FakeCTR
 ) -> None:
-    """Mitigacion Riesgo A audi2.md G10: segunda emision para el mismo episodio NO duplica."""
+    """Mitigacion Riesgo A auditoria 2 G10: segunda emision para el mismo episodio NO duplica."""
     fake_ctr.published_events.clear()
     # Episodio inexistente — el worker pudo haberlo abandonado antes que llegue beforeunload.
     seq = await tutor.record_episodio_abandonado(
@@ -260,7 +260,7 @@ async def test_sweep_abandona_sesion_inactiva(
 async def test_sweep_caller_es_service_account_para_timeout(
     tutor: TutorCore, sessions: SessionManager, fake_ctr: _FakeCTR
 ) -> None:
-    """Para reason=timeout el caller_id debe ser TUTOR_SERVICE_USER_ID (audi2.md G10).
+    """Para reason=timeout el caller_id debe ser TUTOR_SERVICE_USER_ID (auditoria 2 G10).
 
     Distinto de beforeunload/explicit, donde el caller es el UUID del estudiante.
     Esta separacion es relevante para auditoria del CTR — distingue eventos

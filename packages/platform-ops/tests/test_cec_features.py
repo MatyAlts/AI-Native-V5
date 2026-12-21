@@ -1,4 +1,4 @@
-"""Tests golden del modulo cec_features (R7 informeSoc.md, BLOQUEADO por A1).
+"""Tests golden del modulo cec_features (R7 informe socratico, BLOQUEADO por A1).
 
 Tests deterministicos sobre snippets sinteticos de codigo Python.
 Validan que las 3 sub-coherencias se computan correctamente y que

@@ -1,6 +1,6 @@
 import { ClerkProvider, SignIn, SignedIn, SignedOut, useAuth, useUser } from "@clerk/clerk-react"
 import { installApiFetchInterceptor } from "@platform/auth-client/fetch"
-import { ConfirmProvider, ErrorBoundary } from "@platform/ui"
+import { ConfirmProvider, ErrorBoundary, initSentry } from "@platform/ui"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { RouterProvider, createRouter } from "@tanstack/react-router"
 import { StrictMode, useEffect, useState } from "react"
@@ -13,6 +13,9 @@ import { localizacionClerk } from "./lib/clerkEnEspanol"
 import { estudioApi } from "./lib/estudioApi"
 import { routeTree } from "./routeTree.gen"
 import { type ModoAcceso, consultarAcceso } from "./utils/accesoPanel"
+
+// Antes que todo, para capturar tambien los errores de arranque.
+initSentry({ app: "web-teacher", env: import.meta.env })
 
 const CLERK_PUBLISHABLE_KEY = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY as string
 // Dev sin Clerk: si no hay publishable key, la identidad (docente) la inyecta

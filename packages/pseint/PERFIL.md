@@ -216,8 +216,9 @@ paquete y es determinista; `DiagramaFlujo` de `@platform/ui` solo lo pinta.
 instrucción y el depurador decide cuándo seguir. La semántica, la cuenta de
 pasos para `maxPasos` y los errores son los mismos; al terminar, el
 `resultado` es idéntico al de `ejecutar` con los mismos datos (verificado
-sobre todo el corpus de paridad). Desde la versión 1.1.0 el runtime del CTR es
-`pseint-ts-1.1.0`.
+sobre todo el corpus de paridad). El Paso a paso existe desde la versión 1.1.0
+del intérprete; el runtime del CTR es `pseint-ts-${VERSION}` (`src/index.ts`,
+hoy `pseint-ts-1.4.0`).
 
 **Un paso es una instrucción**: una asignación, un `Definir`, un `Dimension`,
 un `Leer`, un `Escribir`, una llamada a subproceso, `Limpiar Pantalla`,

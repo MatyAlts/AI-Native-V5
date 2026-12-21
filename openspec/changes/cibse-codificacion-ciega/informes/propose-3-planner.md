@@ -49,7 +49,7 @@ Autor: planner. Comparación: hallazgos del intento 2 y decisiones del orquestad
 ## Fuentes leídas
 
 - `informes/propose-2-plan-reviewer.md` (completo); artefactos propios del intento 2.
-- `/home/juanisarmiento/Proyectos/AI-Native/codigo/CLAUDE.md` (en contexto).
+- `~/Proyectos/AI-Native/codigo/CLAUDE.md` (en contexto).
 
 ## Contaminación por informes ajenos
 

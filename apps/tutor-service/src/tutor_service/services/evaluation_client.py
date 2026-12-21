@@ -14,6 +14,18 @@ from __future__ import annotations
 from uuid import UUID
 
 import httpx
+from platform_observability import service_token_headers
+
+
+def _token_de_servicio() -> dict[str, str]:
+    """`X-Internal-Service-Token` para las llamadas directas a otros servicios.
+
+    Sin él, un servicio con `REQUIRE_GATEWAY_SIGNATURE` prendido rechaza la
+    llamada con 401 (no lleva la firma del gateway). Token vacío => `{}`.
+    """
+    from tutor_service.config import settings
+
+    return service_token_headers(settings.internal_service_token)
 
 
 class EvaluationClient:
@@ -40,6 +52,7 @@ class EvaluationClient:
             "X-Tenant-Id": str(tenant_id),
             "X-User-Email": "student@platform.internal",
             "X-User-Roles": "estudiante",
+            **_token_de_servicio(),
         }
         async with httpx.AsyncClient(timeout=self.timeout) as client:
             resp = await client.get(

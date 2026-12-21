@@ -59,7 +59,7 @@
 # Levantar solo deps (postgres + redis + keycloak) para tests:
 #   docker compose -f infrastructure/docker-compose.prod.yml up -d postgres redis keycloak minio
 #
-# Ver docs/VPS-DEPLOY.md para guia completa de bootstrap + troubleshooting.
+# Ver docs/EASYPANEL-DEPLOY.md para guia completa de bootstrap + troubleshooting.
 
 name: platform-prod
 
@@ -105,7 +105,8 @@ x-ctr-worker-defaults: &ctr-worker-defaults
     LOG_FORMAT: json
     OTEL_EXPORTER_OTLP_ENDPOINT: ""
     OTEL_SERVICE_NAME_PREFIX: platform
-    CTR_STORE_URL: postgresql+asyncpg://ctr_user:${CTR_DB_PASSWORD}@postgres:5432/ctr_store
+    # El ctr-service lee CTR_DB_URL (config.py y alembic/env.py), no CTR_STORE_URL.
+    CTR_DB_URL: postgresql+asyncpg://ctr_user:${CTR_DB_PASSWORD}@postgres:5432/ctr_store
     REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
     # El docker-entrypoint del ctr-service lee estas env vars para decidir
     # si arranca server o worker. Cada ctr-worker-N override CTR_WORKER_PARTITION.
@@ -196,7 +197,7 @@ services:
       retries: 5
     networks:
       - default
-    # Sin ports exposes — content-service accede por la red interna.
+    # Sin ports exposes — content-service y evaluation-service acceden por la red interna.
 
   # ── Observabilidad (base mínima) ──────────────────────────────────
   alertmanager:
@@ -235,9 +236,8 @@ services:
       LOG_FORMAT: json
       OTEL_EXPORTER_OTLP_ENDPOINT: ""
       OTEL_SERVICE_NAME_PREFIX: platform
-      # Modo demo temporal: permitir identidad via headers/fallback demo en gateway.
-      # IMPORTANTE: volver a "false" cuando se habilite login JWT real.
-      DEV_TRUST_HEADERS: "true"
+      # Nunca "true" en produccion: acepta X-* sin token (impersonacion).
+      DEV_TRUST_HEADERS: "false"
       JWT_ISSUER: ${JWT_ISSUER:?JWT_ISSUER requerido para prod}
       JWT_AUDIENCE: ${JWT_AUDIENCE:-platform-backend}
       JWT_JWKS_URI: ${JWT_JWKS_URI:?JWT_JWKS_URI requerido para prod}
@@ -293,8 +293,16 @@ services:
       OTEL_EXPORTER_OTLP_ENDPOINT: ""
       OTEL_SERVICE_NAME_PREFIX: platform
       ACADEMIC_DB_URL: postgresql+asyncpg://academic_user:${ACADEMIC_DB_PASSWORD}@postgres:5432/academic_main
+      # PDF de las correcciones (services/correccion_pdf.py), bucket propio.
+      STORAGE: s3
+      S3_ENDPOINT: http://minio:9000
+      S3_ACCESS_KEY: ${MINIO_ROOT_USER}
+      S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
+      S3_BUCKET_CORRECCIONES: correcciones
     depends_on:
       postgres:
+        condition: service_healthy
+      minio:
         condition: service_healthy
 
   analytics-service:
@@ -351,7 +359,8 @@ services:
       LOG_FORMAT: json
       OTEL_EXPORTER_OTLP_ENDPOINT: ""
       OTEL_SERVICE_NAME_PREFIX: platform
-      CTR_STORE_URL: postgresql+asyncpg://ctr_user:${CTR_DB_PASSWORD}@postgres:5432/ctr_store
+      # El ctr-service lee CTR_DB_URL (config.py y alembic/env.py), no CTR_STORE_URL.
+      CTR_DB_URL: postgresql+asyncpg://ctr_user:${CTR_DB_PASSWORD}@postgres:5432/ctr_store
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
       # HU-017: membresía docente<->comisión para el gate de lectura. Sin ella el
       # ctr-service responde 503 a todo el que no sea oversight ni dueño.
@@ -408,9 +417,12 @@ services:
       OTEL_EXPORTER_OTLP_ENDPOINT: ""
       OTEL_SERVICE_NAME_PREFIX: platform
       CONTENT_DB_URL: postgresql+asyncpg://content_user:${CONTENT_DB_PASSWORD:?CONTENT_DB_PASSWORD requerido}@postgres:5432/content_db
-      MINIO_ENDPOINT: minio:9000
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD}
+      # platform_ops.storage.build_storage lee STORAGE y S3_*, no MINIO_*.
+      STORAGE: s3
+      S3_ENDPOINT: http://minio:9000
+      S3_ACCESS_KEY: ${MINIO_ROOT_USER}
+      S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
+      S3_BUCKET_MATERIALS: materials
       AI_GATEWAY_URL: http://ai-gateway:8011
     depends_on:
       postgres:
@@ -536,6 +548,13 @@ services:
     build:
       context: ..
       dockerfile: infrastructure/frontends.Dockerfile
+      args:
+        VITE_SENTRY_DSN: ${VITE_SENTRY_DSN:-}
+        VITE_SENTRY_ENVIRONMENT: ${VITE_SENTRY_ENVIRONMENT:-production}
+        VITE_SENTRY_RELEASE: ${VITE_SENTRY_RELEASE:-}
+        SENTRY_AUTH_TOKEN: ${SENTRY_AUTH_TOKEN:-}
+        SENTRY_ORG: ${SENTRY_ORG:-}
+        SENTRY_PROJECT: ${SENTRY_PROJECT:-}
     restart: unless-stopped
     logging:
       driver: json-file

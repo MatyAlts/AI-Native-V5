@@ -38,6 +38,7 @@ from dataclasses import dataclass
 from typing import Any, cast
 
 import redis.asyncio as redis
+from platform_observability import setup_error_reporting
 
 from integrity_attestation_service.config import settings
 from integrity_attestation_service.services.journal import (
@@ -255,6 +256,11 @@ async def run_consumer() -> None:
     logging.basicConfig(
         level=logging.INFO,
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+    )
+    setup_error_reporting(
+        service_name="attestation-consumer",
+        environment=settings.environment,
+        sentry_dsn=settings.sentry_dsn,
     )
 
     private_key, _, pubkey_id = load_keypair_with_failsafe(

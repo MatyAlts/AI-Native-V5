@@ -1,4 +1,4 @@
-"""Devolucion metacognitiva narrativa al cierre del episodio (R5 informeSoc.md).
+"""Devolucion metacognitiva narrativa al cierre del episodio (R5 informe socratico).
 
 Funcion pura determinista que toma la cadena de eventos de un episodio cerrado
 y devuelve un parrafo narrativo en lenguaje no tecnico, sin score, sin nombrar

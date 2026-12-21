@@ -23,6 +23,7 @@ from uuid import UUID, uuid4, uuid5
 import httpx
 from fastapi import HTTPException, status
 from platform_contracts.academic.ejercicio import DEFAULT_LANGUAGE
+from platform_observability import service_token_headers
 
 from tutor_service.config import settings
 from tutor_service.metrics import (
@@ -1105,7 +1106,7 @@ class TutorCore:
 
         Idempotente: si la sesión ya no existe (ya fue cerrada/abandonada/expirada),
         devuelve None sin emitir. Esto cubre el caso de carrera entre el
-        worker de timeout y el beforeunload del frontend (audi2.md G10
+        worker de timeout y el beforeunload del frontend (auditoria 2 G10
         "Riesgo A: emisión doble" → mitigación por estado de sesión).
 
         El `user_id` autoritativo distingue dos casos:
@@ -2318,6 +2319,7 @@ class TutorCore:
                     "X-Tenant-Id": str(tenant_id),
                     "X-User-Email": "student@platform.internal",
                     "X-User-Roles": "estudiante",
+                    **service_token_headers(settings.internal_service_token),
                 }
                 resp = await client.get(
                     f"{evaluation_url}/api/v1/entregas",

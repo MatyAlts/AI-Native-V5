@@ -13,7 +13,7 @@ NO cubren:
   los schemas + jsonschema lib). El test sintactico es OK pero acotado.
 - Endpoints HTTP (necesitan app + DB). Eso seria integration test.
 
-ADR de respaldo: paper §5.1, PlanMejora.md P3-1.
+ADR de respaldo: paper §5.1, plan de mejora P3-1.
 """
 
 from __future__ import annotations

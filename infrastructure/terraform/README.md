@@ -1,23 +1,21 @@
-# Infrastructure as Code (Terraform)
+# Terraform
 
-Stub de configuración Terraform para aprovisionar el cluster Kubernetes
-destino. Los módulos específicos por cloud provider se agregan cuando
-se decide dónde corre producción.
+## Estado
 
-## Opciones de hosting consideradas
+**No se usa.** `main.tf` es un esqueleto: declara los providers `kubernetes`
+y `helm` y una variable `kubeconfig_path`, sin ningún recurso, módulo ni
+backend de estado configurado. Ningún workflow, target de `make` ni script lo
+invoca.
 
-| Provider | Costo estimado/mes | Pros | Contras |
-|---|---|---|---|
-| DigitalOcean Kubernetes | USD 150-300 | Simple, DOKS barato, LB integrado | Menor ecosistema |
-| Hetzner Cloud | USD 80-200 | Muy barato en EU | Latencia desde AR |
-| GKE (Google) | USD 300-600 | Maduro, autopilot disponible | Complejidad |
-| AWS EKS | USD 400-800 | Industry standard | Caro, complejo |
-| Bare metal institucional | variable | Datos en universidad | Ops pesadas |
+La plataforma se despliega en EasyPanel a partir de los Dockerfiles del
+repositorio, sin Kubernetes ni infraestructura como código: ver
+[`docs/EASYPANEL-DEPLOY.md`](../../docs/EASYPANEL-DEPLOY.md).
 
-Decisión pospuesta a F5 cuando haya dos universidades reales comprometidas.
+## Si se retoma
 
-## Para F0 y F1
-
-El ambiente staging puede correr en un solo VPS con Docker Compose
-(usando el mismo `infrastructure/docker-compose.dev.yml` con ajustes de
-hostname y TLS). No requiere Kubernetes hasta F3-F4.
+El esqueleto suponía aprovisionar un clúster de Kubernetes y desplegar con el
+chart de `infrastructure/helm/platform/`, que tampoco se usa y está incompleto
+(no incluye el execution-service, el runner ni los workers del CTR; ver
+[`ops/k8s/README.md`](../../ops/k8s/README.md)). Retomarlo implica elegir
+proveedor, escribir los recursos y decidir dónde vive el estado; nada de eso
+está hecho.

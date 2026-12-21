@@ -38,7 +38,7 @@ los `sub` de los usuarios de demo.
 
 Materiales (NO en este script)
 ------------------------------
-Este seed no sube los PDF/DOCX de `documentos/` al RAG. Eso se hace
+Este seed no sube los PDF/DOCX de materiales al RAG. Eso se hace
 DESPUES de levantar el stack porque requiere el academic-service +
 ai-gateway corriendo (embedder + storage). Ver:
     scripts/upload-utn-materiales.sh
