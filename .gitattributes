@@ -42,3 +42,6 @@ Dockerfile* text eol=lf
 *.xlsx  binary
 *.woff  binary
 *.woff2 binary
+
+# Scripts de shell que corren dentro de imagenes Linux: siempre LF.
+*.sh text eol=lf
