@@ -160,7 +160,7 @@ async def _devolver(
         return None
 
     monkeypatch.setattr(entregas_mod, "_get_or_404", _fake_get)
-    monkeypatch.setattr(entregas_mod, "_assert_comision_visible", _fake_scope)
+    monkeypatch.setattr(entregas_mod, "_assert_puede_corregir", _fake_scope)
     return await entregas_mod.return_entrega(
         entrega.id,
         body,
