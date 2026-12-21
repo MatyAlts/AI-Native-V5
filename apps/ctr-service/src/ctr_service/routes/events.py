@@ -44,8 +44,8 @@ from ctr_service.schemas import (
 from ctr_service.services import (
     EventProducer,
     shard_of,
-    verify_chain_integrity,
 )
+from ctr_service.services.hashing import verify_chain_against_episode
 
 logger = logging.getLogger(__name__)
 
@@ -303,20 +303,19 @@ async def verify_episode_chain(
         # eslabón declare como anterior el chain_hash real del evento previo.
         tuples.append((event_dict, e.self_hash, e.chain_hash, e.prev_chain_hash))
 
-    valid, failing = verify_chain_integrity(tuples)
-    message = (
-        "Cadena íntegra"
-        if valid
-        else f"Cadena rota en seq={failing}: recomputado no coincide con persistido"
-    )
+    check = verify_chain_against_episode(tuples, ep.events_count, ep.last_chain_hash)
 
     return ChainVerificationResult(
         episode_id=episode_id,
-        valid=valid,
+        valid=check.valid,
         events_count=len(events),
-        failing_seq=failing,
+        failing_seq=check.failing_seq,
         integrity_compromised=ep.integrity_compromised,
-        message=message,
+        message=check.message(),
+        hashes_validos=check.hashes_validos,
+        seq_contiguo=check.seq_contiguo,
+        conteo_coincide=check.conteo_coincide,
+        ancla_coincide=check.ancla_coincide,
     )
 
 

@@ -25,6 +25,8 @@ class FakeEpisode:
     estado: str
     integrity_compromised: bool = False
     closed_at: datetime | None = None
+    events_count: int = 0
+    last_chain_hash: str = GENESIS_HASH
 
 
 @dataclass
@@ -38,6 +40,7 @@ class FakeEvent:
     payload: dict
     self_hash: str
     chain_hash: str
+    prev_chain_hash: str = GENESIS_HASH
     prompt_system_hash: str = "a" * 64
     prompt_system_version: str = "v1.0.0"
     classifier_config_hash: str = "b" * 64
@@ -157,6 +160,7 @@ def _valid_chain_events(episode_id: UUID, tenant_id: UUID, n: int) -> list[FakeE
                 payload=raw["payload"],
                 self_hash=self_h,
                 chain_hash=chain_h,
+                prev_chain_hash=prev_chain,
             )
         )
         prev_chain = chain_h
@@ -169,8 +173,14 @@ def _valid_chain_events(episode_id: UUID, tenant_id: UUID, n: int) -> list[FakeE
 async def test_cadena_valida_se_reporta_integra() -> None:
     tenant = uuid4()
     ep_id = uuid4()
-    ep = FakeEpisode(id=ep_id, tenant_id=tenant, estado="closed")
     events = _valid_chain_events(ep_id, tenant, n=3)
+    ep = FakeEpisode(
+        id=ep_id,
+        tenant_id=tenant,
+        estado="closed",
+        events_count=len(events),
+        last_chain_hash=events[-1].chain_hash,
+    )
 
     factory = _FakeSessionFactory([ep], events)
     checker = IntegrityChecker(factory)
@@ -188,8 +198,14 @@ async def test_cadena_manipulada_se_detecta_y_marca() -> None:
     el checker lo detecta y marca el episodio como comprometido."""
     tenant = uuid4()
     ep_id = uuid4()
-    ep = FakeEpisode(id=ep_id, tenant_id=tenant, estado="closed")
     events = _valid_chain_events(ep_id, tenant, n=3)
+    ep = FakeEpisode(
+        id=ep_id,
+        tenant_id=tenant,
+        estado="closed",
+        events_count=len(events),
+        last_chain_hash=events[-1].chain_hash,
+    )
 
     # Manipular payload del segundo evento sin actualizar self_hash
     events[1].payload = {"content": "CONTENIDO_MODIFICADO"}
@@ -237,6 +253,8 @@ async def test_reporte_summary_legible() -> None:
     tenant = uuid4()
     ep = FakeEpisode(id=uuid4(), tenant_id=tenant, estado="closed")
     events = _valid_chain_events(ep.id, tenant, n=2)
+    ep.events_count = len(events)
+    ep.last_chain_hash = events[-1].chain_hash
     factory = _FakeSessionFactory([ep], events)
     checker = IntegrityChecker(factory)
 
