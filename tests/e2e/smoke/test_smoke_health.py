@@ -69,14 +69,16 @@ def test_api_gateway_routes_to_academic_via_proxy(client: httpx.Client, auth_hea
     Atrapa: ROUTE_MAP roto, headers no inyectados aguas abajo, casbin negando
     al docente lo que debería poder leer.
     """
-    resp = client.get("/api/v1/comisiones", headers=auth_headers("docente"))
+    # El docente pide SUS comisiones: el listado general (`/comisiones`) es solo
+    # para la supervisión y al resto le devuelve lista vacía.
+    resp = client.get("/api/v1/comisiones/mis", headers=auth_headers("docente"))
     assert resp.status_code == 200, (
-        f"GET /api/v1/comisiones via gateway debería estar OK para docente. "
+        f"GET /api/v1/comisiones/mis via gateway debería estar OK para docente. "
         f"status={resp.status_code} body={resp.text[:300]}"
     )
     body = resp.json()
     # academic-service usa envelope {data, meta} en list endpoints (paginado).
     items = body["data"] if isinstance(body, dict) and "data" in body else body
     assert isinstance(items, list), f"esperado list, got {type(items).__name__}"
-    # En el seed-3-comisiones.py hay 3 comisiones del tenant demo.
-    assert len(items) >= 1, "Esperaba al menos una comisión seedeada"
+    # En el seed-3-comisiones.py el docente demo es staff de las 3 comisiones.
+    assert len(items) >= 1, "Esperaba al menos una comisión del docente seedeado"
