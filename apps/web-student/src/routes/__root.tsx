@@ -9,7 +9,13 @@ import {
 import { HelpButton } from "@platform/ui"
 import { createRootRouteWithContext } from "@tanstack/react-router"
 import { type ReactNode, useCallback, useEffect, useState } from "react"
-import { DEV_NO_CLERK, DEV_STUDENT_UUID, clearClerkUserId, setClerkUserId } from "../auth"
+import {
+  DEV_NO_CLERK,
+  DEV_STUDENT_UUID,
+  clearClerkUserId,
+  olvidarBorradores,
+  setClerkUserId,
+} from "../auth"
 import { BotonVolverPanelDocente } from "../components/BotonVolverPanelDocente"
 import { CampusShell } from "../components/CampusShell"
 import { OlvidarModoVista } from "../components/OlvidarModoVista"
@@ -298,6 +304,11 @@ function ClerkRootLayout() {
         }
       : null
   const { state, error, enroll, esDocente } = useEnrollment(authUser, false)
+
+  // Cierre de sesion: `isSignedIn` es `undefined` mientras Clerk carga.
+  useEffect(() => {
+    if (isLoaded && isSignedIn === false) olvidarBorradores()
+  }, [isLoaded, isSignedIn])
 
   // P7 (revision de la comision Test del Pre, 07/12/2026): al recargar, Clerk
   // tarda uno o dos segundos en confirmar la sesion y `isSignedIn` vale
