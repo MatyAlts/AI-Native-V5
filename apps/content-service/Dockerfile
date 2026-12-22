@@ -24,4 +24,9 @@ ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONDONTWRITEBYTECODE=1
 
 
+# Proceso sin privilegios: el codigo en /app queda de solo lectura y el
+# servicio no escribe en disco (PYTHONDONTWRITEBYTECODE=1).
+RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin app
+USER app
+
 ENTRYPOINT ["sh", "-c", "cd /app/apps/content-service 2>/dev/null || cd /app; python -m alembic upgrade head || echo 'WARN: alembic failed, continuing'; exec python -m uvicorn content_service.main:app --host 0.0.0.0 --port 8009"]

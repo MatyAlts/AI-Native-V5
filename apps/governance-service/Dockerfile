@@ -24,4 +24,9 @@ ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONDONTWRITEBYTECODE=1
 
 
+# Proceso sin privilegios: el codigo en /app queda de solo lectura y el
+# servicio no escribe en disco (PYTHONDONTWRITEBYTECODE=1).
+RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin app
+USER app
+
 ENTRYPOINT ["/app/.venv/bin/python", "-m", "uvicorn", "governance_service.main:app", "--host", "0.0.0.0", "--port", "8010"]
