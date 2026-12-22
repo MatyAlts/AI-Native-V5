@@ -8,7 +8,8 @@
 #       (el literal solo se permite como fallback de dev via \set).
 #   scripts/check-default-db-passwords.sh <host> [puerto]
 #       Con base: intenta conectar con psql como cada usuario y la contrasena
-#       historica. Sale con error si ALGUNA entra.
+#       historica. Sale con 0 solo si TODAS son rechazadas por autenticacion,
+#       1 si alguna entra, 2 si no se pudo comprobar (host, puerto, red, etc.).
 set -u
 
 USUARIOS="academic classifier content ctr"
@@ -34,13 +35,27 @@ fi
 if ! command -v psql >/dev/null 2>&1; then echo "[FAIL] falta psql"; exit 2; fi
 
 malas=0
+sin_comprobar=0
 for u in $USUARIOS; do
-  if PGPASSWORD="${u}_pass" PGCONNECT_TIMEOUT=5 psql -h "$HOST" -p "$PORT" \
-       -U "${u}_user" -d postgres -Atc 'select 1' >/dev/null 2>&1; then
+  if salida="$(LC_ALL=C PGPASSWORD="${u}_pass" PGCONNECT_TIMEOUT=5 psql -w -h "$HOST" -p "$PORT" \
+       -U "${u}_user" -d postgres -Atc 'select 1' 2>&1)"; then
     echo "[FAIL] ${u}_user ENTRA con la contrasena por defecto"
     malas=$((malas + 1))
-  else
-    echo "[OK] ${u}_user rechaza la contrasena por defecto"
+    continue
   fi
+  case "$salida" in
+    *"password authentication failed"*)
+      echo "[OK] ${u}_user rechaza la contrasena por defecto" ;;
+    *"permission denied for database"*)
+      # La contrasena fue aceptada; solo falta CONNECT sobre la base.
+      echo "[FAIL] ${u}_user ENTRA con la contrasena por defecto"
+      malas=$((malas + 1)) ;;
+    *)
+      echo "[ERROR] ${u}_user: no se pudo comprobar"
+      printf '%s\n' "$salida" | sed 's/^/  /'
+      sin_comprobar=$((sin_comprobar + 1)) ;;
+  esac
 done
-[ "$malas" -eq 0 ]
+if [ "$malas" -gt 0 ]; then exit 1; fi
+if [ "$sin_comprobar" -gt 0 ]; then exit 2; fi
+exit 0
