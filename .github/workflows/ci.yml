@@ -676,6 +676,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: init-dbs.sql sin contrasenas escritas
+        run: bash scripts/check-default-db-passwords.sh --static
+
       - name: Trivy filesystem scan
         uses: aquasecurity/trivy-action@master
         with:
