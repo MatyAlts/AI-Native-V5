@@ -129,11 +129,24 @@ async def _pull(imagen: str) -> None:
 _BARRIDO_INTERVALO_SECONDS = 60.0
 
 
+def _edad_de_huerfano() -> float:
+    """Segundos a partir de los cuales un contenedor de ejecucion esta de mas.
+
+    Una corrida legitima nunca pasa del wall-time, asi que con ese margen mas
+    30 s no se toca ninguna que siga viva.
+    """
+    return settings.execution_wall_time_limit_seconds + 30.0
+
+
 async def _barrer_al_arrancar() -> None:
-    """Quita los contenedores de corridas anteriores. Recien levantado, no hay
-    corridas en vuelo, asi que todos los que existan son viejos."""
+    """Quita los contenedores de corridas anteriores.
+
+    Usa la misma antiguedad minima que el barrido periodico: en el mismo daemon
+    puede haber corridas en curso de otro proceso (por ejemplo, durante un
+    redespliegue).
+    """
     try:
-        n = await asyncio.wait_for(barrer_huerfanos(0), timeout=30.0)
+        n = await asyncio.wait_for(barrer_huerfanos(_edad_de_huerfano()), timeout=30.0)
         if n:
             logger.info("barrido_arranque contenedores=%s", n)
     except Exception as exc:
@@ -141,12 +154,8 @@ async def _barrer_al_arrancar() -> None:
 
 
 async def _barrido_periodico() -> None:
-    """Limpia cada minuto los contenedores que superan el tiempo de una corrida.
-
-    Una corrida legitima nunca pasa del wall-time, asi que con ese margen mas
-    30 s no se toca ninguna que siga viva.
-    """
-    edad = settings.execution_wall_time_limit_seconds + 30.0
+    """Limpia cada minuto los contenedores que superan el tiempo de una corrida."""
+    edad = _edad_de_huerfano()
     while True:
         await asyncio.sleep(_BARRIDO_INTERVALO_SECONDS)
         try:

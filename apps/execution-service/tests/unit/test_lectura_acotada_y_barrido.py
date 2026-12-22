@@ -12,6 +12,7 @@ import asyncio
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from execution_service import runner_main
 from execution_service.config import settings
 from execution_service.services import docker_runner
 
@@ -179,6 +180,20 @@ async def test_barrido_con_edad_cero_mata_todos(monkeypatch: pytest.MonkeyPatch)
     await docker_runner.barrer_huerfanos(0, ahora=ahora)
 
     assert sorted(fake.kills) == ["a", "b"]
+
+
+async def test_barrido_de_arranque_no_toca_los_recientes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ahora = datetime.now(UTC)
+    fake = _FakeDocker(
+        {"viejo": ahora - timedelta(seconds=300), "joven": ahora - timedelta(seconds=5)}
+    )
+    monkeypatch.setattr(docker_runner, "_docker", fake)
+
+    await runner_main._barrer_al_arrancar()
+
+    assert fake.kills == ["viejo"]
 
 
 async def test_barrido_no_propaga_errores_del_daemon(monkeypatch: pytest.MonkeyPatch) -> None:
