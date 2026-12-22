@@ -163,17 +163,29 @@ class _Res:
     def scalar_one_or_none(self) -> Any:
         return self._scalar
 
+    def scalar_one(self) -> Any:
+        return self._scalar
+
     def scalars(self) -> Any:
         return types.SimpleNamespace(all=lambda: self._items)
 
 
-class _DB:
-    def __init__(self, ep: Any, filas: list[Any]) -> None:
-        self._ep, self._filas, self._n = ep, filas, 0
+def _con_bloqueo(stmt: Any) -> bool:
+    return getattr(stmt, "_for_update_arg", None) is not None
 
-    async def execute(self, _stmt: Any) -> _Res:
-        self._n += 1
-        return _Res(self._ep) if self._n == 1 else _Res(items=self._filas)
+
+class _DB:
+    """`actual` es la fila que se ve al releer el episodio con bloqueo."""
+
+    def __init__(self, ep: Any, filas: list[Any], actual: Any = None) -> None:
+        self._ep, self._filas, self._actual = ep, filas, actual or ep
+        self.consultas: list[Any] = []
+
+    async def execute(self, stmt: Any) -> _Res:
+        self.consultas.append(stmt)
+        if "from events" in str(stmt).lower():
+            return _Res(items=self._filas)
+        return _Res(self._actual if _con_bloqueo(stmt) else self._ep)
 
 
 def _ep(events_count: int, last: str) -> types.SimpleNamespace:
@@ -186,7 +198,7 @@ def _ep(events_count: int, last: str) -> types.SimpleNamespace:
     )
 
 
-async def _verificar(monkeypatch, ep: Any, filas: list[Any]) -> Any:
+async def _verificar(monkeypatch, ep: Any, filas: list[Any], db: Any = None) -> Any:
     async def _ok(_user: Any, _ep: Any) -> None:
         return None
 
@@ -199,7 +211,7 @@ async def _verificar(monkeypatch, ep: Any, filas: list[Any]) -> Any:
         realm=str(TENANT),
     )
     assert deps  # el modulo de auth sigue siendo el mismo que usa la ruta
-    return await events_route.verify_episode_chain(ep.id, user=user, db=_DB(ep, filas))
+    return await events_route.verify_episode_chain(ep.id, user=user, db=db or _DB(ep, filas))
 
 
 async def test_handler_cadena_completa(monkeypatch) -> None:
@@ -229,6 +241,22 @@ async def test_handler_hueco(monkeypatch) -> None:
     assert not r.valid and not r.seq_contiguo
 
 
+async def test_handler_evento_agregado_entre_lecturas(monkeypatch) -> None:
+    f = _cadena(4)
+    antes = _ep(3, f[2].chain_hash)
+    ahora = types.SimpleNamespace(**{**vars(antes), "events_count": 4})
+    ahora.last_chain_hash = f[-1].chain_hash
+    db = _DB(antes, f, actual=ahora)
+    r = await _verificar(monkeypatch, antes, f, db=db)
+    assert r.valid, r.message
+
+    # La relectura bloquea la fila, pisa lo cargado y va antes de los eventos.
+    relectura, eventos = db.consultas[-2], db.consultas[-1]
+    assert relectura._for_update_arg.read
+    assert relectura.get_execution_options()["populate_existing"]
+    assert "from events" in str(eventos).lower()
+
+
 # -- Verificador periodico ----------------------------------------------
 
 
@@ -242,6 +270,8 @@ class _Sess:
         if "set_config" in txt:
             self.tenant = params["t"]
             return _Res()
+        if _con_bloqueo(stmt):
+            return _Res(self.fab.actual or self.fab.episodios[0])
         if "update" in txt:
             self.fab.marcados.append(self.tenant)
             return _Res()
@@ -265,6 +295,7 @@ class _Fab:
         self.episodios, self.eventos = episodios, eventos
         self.marcados: list[str | None] = []
         self.sin_filtro_tenant = False
+        self.actual: Any = None
 
     def __call__(self) -> Any:
         @asynccontextmanager
@@ -325,6 +356,17 @@ async def test_checker_sin_episodios_visibles_se_reporta() -> None:
     assert r.episodes_scanned == 0
     assert r.cerrados_visibles == 0
     assert r.sin_episodios_visibles
+
+
+async def test_checker_evento_posterior_al_listado_no_marca() -> None:
+    f = _cadena(6)
+    listado = _ep_cerrado(f[:5])
+    fab = _Fab([listado], f)
+    fab.actual = _ep_cerrado(f)
+    r = await IntegrityChecker(fab).run(tenant_ids=[TENANT])
+    assert r.new_compromised == []
+    assert r.episodes_valid == 1
+    assert fab.marcados == []
 
 
 @pytest.mark.parametrize("hay", [True, False])

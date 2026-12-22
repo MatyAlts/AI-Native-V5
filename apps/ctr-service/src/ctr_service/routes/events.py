@@ -276,6 +276,18 @@ async def verify_episode_chain(
     # verificación de la cadena — solo autoriza antes de recomputar/servir.
     await assert_puede_leer_episodio(user, ep)
 
+    # Relee el episodio con bloqueo compartido antes de leer los eventos: el
+    # worker escribe con FOR UPDATE, así que hasta el fin de la transacción el
+    # conteo, el último hash y los eventos corresponden al mismo momento.
+    # `populate_existing` pisa lo cargado en la primera lectura.
+    locked_result = await db.execute(
+        select(Episode)
+        .where(Episode.id == episode_id)
+        .with_for_update(read=True)
+        .execution_options(populate_existing=True)
+    )
+    ep = locked_result.scalar_one()
+
     events_result = await db.execute(
         select(Event).where(Event.episode_id == episode_id).order_by(Event.seq)
     )

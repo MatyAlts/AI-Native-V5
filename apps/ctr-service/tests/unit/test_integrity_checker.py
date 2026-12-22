@@ -55,6 +55,10 @@ class FakeSession:
     async def execute(self, stmt, params=None):
         # Parser muy simple del caso: si es update → registrar; si es select → devolver
         text_stmt = str(stmt).lower()
+        # Relectura del episodio antes de leer sus eventos. Va primero porque
+        # "FOR UPDATE" contiene "update".
+        if getattr(stmt, "_for_update_arg", None) is not None:
+            return _EpisodeResult(self.episodes[0])
         if "update" in text_stmt:
             return _NoopResult()
         if "set_config" in text_stmt:
@@ -75,6 +79,14 @@ class _NoopResult:
 
     def scalars(self):
         return _Scalars([])
+
+
+class _EpisodeResult:
+    def __init__(self, episode: FakeEpisode) -> None:
+        self.episode = episode
+
+    def scalar_one(self) -> FakeEpisode:
+        return self.episode
 
 
 class _SelectResult:

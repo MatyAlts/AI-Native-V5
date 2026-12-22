@@ -178,6 +178,17 @@ class IntegrityChecker:
                 {"t": str(episode.tenant_id)},
             )
 
+            # El `episode` recibido viene del listado y puede haber cambiado.
+            # Se relee con bloqueo compartido (el worker escribe con FOR UPDATE)
+            # para comparar los eventos contra el estado del mismo momento.
+            locked = await session.execute(
+                select(Episode)
+                .where(Episode.id == episode.id)
+                .with_for_update(read=True)
+                .execution_options(populate_existing=True)
+            )
+            current = locked.scalar_one()
+
             result = await session.execute(
                 select(Event).where(Event.episode_id == episode.id).order_by(Event.seq)
             )
@@ -203,7 +214,7 @@ class IntegrityChecker:
             )
             for ev in events
         ]
-        check = verify_chain_against_episode(tuples, episode.events_count, episode.last_chain_hash)
+        check = verify_chain_against_episode(tuples, current.events_count, current.last_chain_hash)
         return check.valid
 
     async def _mark_compromised(self, episode_id: UUID, tenant_id: UUID) -> None:
