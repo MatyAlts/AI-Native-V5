@@ -81,6 +81,9 @@ class _Res:
     def scalar_one_or_none(self) -> Any:
         return self._scalar
 
+    def scalar_one(self) -> Any:
+        return self._scalar
+
     def scalars(self) -> Any:
         return types.SimpleNamespace(all=lambda: [])
 
@@ -90,8 +93,10 @@ class _DB:
         self._ep = ep
         self._n = 0
 
-    async def execute(self, _stmt: Any) -> _Res:
+    async def execute(self, stmt: Any) -> _Res:
         self._n += 1
+        if getattr(stmt, "_for_update_arg", None) is not None:
+            return _Res(self._ep)  # relectura con bloqueo del verify
         return _Res(self._ep if self._n == 1 else None)
 
 

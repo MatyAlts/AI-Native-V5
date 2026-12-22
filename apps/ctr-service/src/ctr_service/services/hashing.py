@@ -14,6 +14,7 @@ import hashlib
 import json
 import time
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -135,3 +136,67 @@ def verify_chain_integrity(
             return False, i
         prev_chain = declared_chain
     return True, None
+
+
+@dataclass(frozen=True)
+class EpisodeChainCheck:
+    """Resultado de contrastar una cadena con el estado del episodio."""
+
+    hashes_validos: bool
+    seq_contiguo: bool
+    conteo_coincide: bool
+    ancla_coincide: bool
+    failing_seq: int | None = None
+
+    @property
+    def valid(self) -> bool:
+        return (
+            self.hashes_validos
+            and self.seq_contiguo
+            and self.conteo_coincide
+            and self.ancla_coincide
+        )
+
+    def message(self) -> str:
+        if self.valid:
+            return "Cadena íntegra"
+        fallos: list[str] = []
+        if not self.hashes_validos:
+            fallos.append(
+                f"hashes: recomputado no coincide con persistido en seq={self.failing_seq}"
+            )
+        if not self.seq_contiguo:
+            fallos.append("secuencia: seq no contiguo desde 0")
+        if not self.conteo_coincide:
+            fallos.append("conteo: no coincide con events_count del episodio")
+        if not self.ancla_coincide:
+            fallos.append("ancla: el último chain_hash no coincide con last_chain_hash")
+        return "Cadena inválida (" + "; ".join(fallos) + ")"
+
+
+def verify_chain_against_episode(
+    events: Sequence[tuple[dict[str, Any], str, str, str]],
+    events_count: int,
+    last_chain_hash: str | None,
+) -> EpisodeChainCheck:
+    """Verifica la cadena y la contrasta con el estado del episodio.
+
+    Además de la coherencia eslabón a eslabón (`verify_chain_integrity`, que
+    no se modifica), exige que `seq` sea 0..n-1 sin huecos, que `n` sea el
+    `events_count` del episodio y que el último `chain_hash` sea el
+    `last_chain_hash` registrado (GENESIS_HASH si no hay eventos).
+    """
+    hashes_validos, failing = verify_chain_integrity(events)
+    seqs = [ev[0].get("seq") for ev in events]
+    seq_contiguo = seqs == list(range(len(events)))
+    conteo_coincide = len(events) == events_count
+    ultimo = events[-1][2] if events else GENESIS_HASH
+    esperado = last_chain_hash if last_chain_hash is not None else GENESIS_HASH
+    ancla_coincide = ultimo == esperado
+    return EpisodeChainCheck(
+        hashes_validos=hashes_validos,
+        seq_contiguo=seq_contiguo,
+        conteo_coincide=conteo_coincide,
+        ancla_coincide=ancla_coincide,
+        failing_seq=failing,
+    )

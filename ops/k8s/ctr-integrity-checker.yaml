@@ -35,6 +35,11 @@ spec:
                 - ctr_service.workers.integrity_checker
                 - --since-hours
                 - "24"
+                # Lista explicita de tenants a verificar (reemplazar por los
+                # UUID reales del despliegue). Primera corrida: agregar
+                # `--dry-run` hasta revisar el recuento de episodios inválidos.
+                - --tenant-ids
+                - "00000000-0000-0000-0000-000000000000"
               env:
                 - name: CTR_DB_URL
                   valueFrom:
