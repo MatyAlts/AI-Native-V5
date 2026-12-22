@@ -58,7 +58,7 @@ Variables de `src/integrity_attestation_service/config.py`:
 | Variable | Default | Para qué |
 |---|---|---|
 | `SERVICE_PORT` | `8012` | Puerto declarado. |
-| `ENVIRONMENT` | `development` | Con `production` el servicio se niega a arrancar si la clave activa es la de desarrollo. |
+| `ENVIRONMENT` | `development` | La clave de ejemplo solo se acepta con `development` o `test`; con cualquier otro valor el servicio se niega a arrancar. Tambien se niega si la publica no corresponde a la privada. |
 | `LOG_LEVEL` / `LOG_FORMAT` | `info` / `json` | Logging. |
 | `CORS_ORIGINS` | `[]` | Sin CORS por default. |
 | `OTEL_ENDPOINT` | `http://127.0.0.1:4317` | Exportador OTLP. |
@@ -76,7 +76,7 @@ Variables de `src/integrity_attestation_service/config.py`:
 - **Buffer canónico bit-exact** (ADR-021, RN-128): cambiar separador, orden, mayúsculas o el formato del `ts` (`Z`, no `+00:00`) rompe la verificación de todo lo firmado. Un cambio de formato exige nuevo `SCHEMA_VERSION`.
 - **Eventualmente consistente**: SLO de 24 h. Su ausencia no bloquea el cierre del episodio; el productor es fail-soft.
 - **Un solo consumer**: el journal agrega con `open("a")` sin lock de archivo. Con dos réplicas puede haber líneas duplicadas. Un duplicado no es un problema de seguridad (las dos firmas validan) y el verificador deduplica por `episode_id`.
-- **Failsafe de clave**: `DEV_PUBKEY_ID = "26f7cf0749b5"` identifica la clave de desarrollo; con `ENVIRONMENT=production` y esa clave, el arranque falla con `DevKeyInProductionError`. Lo cubre `tests/unit/test_signing.py`.
+- **Failsafe de clave**: `DEV_PUBKEY_ID = "26f7cf0749b5"` identifica la clave de desarrollo; con esa clave y un `ENVIRONMENT` distinto de `development`/`test`, el arranque falla con `DevKeyInProductionError`; si la publica no deriva de la privada, con `KeyPairMismatchError`. Lo cubre `tests/unit/test_signing.py`.
 - **Los GET son públicos a propósito**: la clave pública y los JSONL (hashes y firmas, sin contenido de los episodios) tienen que poder verificarse sin credenciales.
 - **Rotación de clave**: cada línea guarda su `signer_pubkey_id`, así que el registro viejo sigue verificable con la clave anterior.
 - Para activar `REQUIRE_GATEWAY_SIGNATURE`, primero configurar el secreto o el token en los callers legítimos y recién después prender el flag.
