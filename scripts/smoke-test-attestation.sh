@@ -120,12 +120,14 @@ check "POST con hash invalido" "$status" "422"
 echo ""
 echo "[5] GET JSONL del dia"
 today=$(date -u +%Y-%m-%d)
-status=$(curl -o "$TMP_DIR/journal.jsonl" -s -w "%{http_code}" -m 5 \
+# El verificador solo lee archivos attestations-*.jsonl.
+journal="$TMP_DIR/attestations-$today.jsonl"
+status=$(curl -o "$journal" -s -w "%{http_code}" -m 5 \
     "$ATT_URL/api/v1/attestations/$today" || echo "000")
 check "GET /attestations/$today" "$status" "200"
 
-if [ -s "$TMP_DIR/journal.jsonl" ]; then
-    lines=$(wc -l < "$TMP_DIR/journal.jsonl")
+if [ -s "$journal" ]; then
+    lines=$(wc -l < "$journal")
     echo "  [OK]   Journal con $lines linea(s)"
 else
     echo "  [FAIL] Journal vacio"
