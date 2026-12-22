@@ -116,9 +116,13 @@ Códigos de salida:
 
 | Código | Significado |
 |---|---|
-| 0 | Todas las firmas validan (o no hay archivos `attestations-*.jsonl` en el directorio, caso que avisa con `[WARN]`). |
-| 1 | Al menos una firma inválida. |
-| 2 | Error de entrada: directorio o PEM inexistente o ilegible. |
+| 0 | Todas las firmas validan con claves del llavero. |
+| 1 | Al menos una línea no se pudo verificar: firma inválida, firmante fuera del llavero o registro malformado. |
+| 2 | Error de entrada: directorio o PEM inexistente o ilegible, o ningún archivo `attestations-*.jsonl` en el directorio (con `--permitir-vacio` este caso sale con 0). |
+
+El llavero se arma repitiendo `--pubkey-pem` o con `--keyring-dir` (todos los
+`*.pem` del directorio, que tienen que ser claves públicas). Si hubo rotación
+de clave, hay que incluir también las anteriores.
 
 El reporte lista además los `episode_id` firmados más de una vez. Los
 duplicados se informan pero **no** cambian el código de salida: el consumidor
