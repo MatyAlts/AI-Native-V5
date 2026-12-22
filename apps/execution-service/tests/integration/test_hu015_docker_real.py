@@ -104,6 +104,31 @@ async def test_c08_una_corrida_normal_sigue_andando(docker_real) -> None:
     assert _esperar_sin_contenedores(PYTHON_IMAGE_LOCAL, 3.0) == []
 
 
+async def test_programa_que_imprime_sin_fin_se_corta_y_no_deja_contenedor(
+    docker_real, monkeypatch
+) -> None:
+    monkeypatch.setattr(settings, "execution_wall_time_limit_seconds", 10.0)
+    r = await docker_runner.run_python("while True:\n    print('x')", "")
+    assert r.salida_excedida is True
+    assert r.timed_out is False
+    assert r.exit_code != 0
+    assert "salida cortada" in r.stdout
+    deadline = time.time() + 5
+    while time.time() < deadline and _vivos_por_etiqueta():
+        time.sleep(0.3)
+    assert _vivos_por_etiqueta() == []
+
+
+def _vivos_por_etiqueta() -> list[str]:
+    r = subprocess.run(
+        ["docker", "ps", "-q", "--filter", "label=sandbox=exec"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return r.stdout.split()
+
+
 # ── C10 ────────────────────────────────────────────────────────────────
 
 

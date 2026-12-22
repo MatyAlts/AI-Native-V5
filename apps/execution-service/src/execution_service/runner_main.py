@@ -51,7 +51,12 @@ from platform_observability import setup_error_reporting
 from pydantic import BaseModel, Field
 
 from execution_service.config import settings
-from execution_service.services.docker_runner import run_java, run_pseint, run_python
+from execution_service.services.docker_runner import (
+    barrer_huerfanos,
+    run_java,
+    run_pseint,
+    run_python,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -118,6 +123,45 @@ async def _pull(imagen: str) -> None:
     except OSError as exc:
         # Sin cliente de Docker en el PATH. No es fatal para el proceso.
         logger.warning("warmup_pull_sin_docker image=%s err=%s", imagen, exc)
+
+
+# Cada cuanto se limpian los contenedores de ejecucion que quedaron vivos.
+_BARRIDO_INTERVALO_SECONDS = 60.0
+
+
+def _edad_de_huerfano() -> float:
+    """Segundos a partir de los cuales un contenedor de ejecucion esta de mas.
+
+    Una corrida legitima nunca pasa del wall-time, asi que con ese margen mas
+    30 s no se toca ninguna que siga viva.
+    """
+    return settings.execution_wall_time_limit_seconds + 30.0
+
+
+async def _barrer_al_arrancar() -> None:
+    """Quita los contenedores de corridas anteriores.
+
+    Usa la misma antiguedad minima que el barrido periodico: en el mismo daemon
+    puede haber corridas en curso de otro proceso (por ejemplo, durante un
+    redespliegue).
+    """
+    try:
+        n = await asyncio.wait_for(barrer_huerfanos(_edad_de_huerfano()), timeout=30.0)
+        if n:
+            logger.info("barrido_arranque contenedores=%s", n)
+    except Exception as exc:
+        logger.warning("barrido_arranque_fallo err=%s", exc)
+
+
+async def _barrido_periodico() -> None:
+    """Limpia cada minuto los contenedores que superan el tiempo de una corrida."""
+    edad = _edad_de_huerfano()
+    while True:
+        await asyncio.sleep(_BARRIDO_INTERVALO_SECONDS)
+        try:
+            await barrer_huerfanos(edad)
+        except Exception as exc:
+            logger.warning("barrido_periodico_fallo err=%s", exc)
 
 
 class ArranqueInseguroError(RuntimeError):
@@ -234,13 +278,17 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
             "de PSeInt salen sin ejecutar (lenguaje_no_disponible) hasta configurarla."
         )
 
+    await _barrer_al_arrancar()
     tarea = asyncio.create_task(_warmup_image())
+    barrido = asyncio.create_task(_barrido_periodico())
     try:
         yield
     finally:
-        tarea.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await tarea
+        for t in (tarea, barrido):
+            t.cancel()
+        for t in (tarea, barrido):
+            with contextlib.suppress(asyncio.CancelledError):
+                await t
 
 
 app = FastAPI(

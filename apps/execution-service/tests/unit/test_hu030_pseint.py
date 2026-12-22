@@ -174,15 +174,37 @@ async def test_el_cliente_manda_language_pseint(monkeypatch) -> None:
 # ── C07: docker con las mismas protecciones ────────────────────────────
 
 
+class _Pipe:
+    """Pipe falso de solo lectura: entrega `datos` y despues EOF."""
+
+    def __init__(self, datos: bytes = b"") -> None:
+        self._datos = datos
+
+    async def read(self, n: int = -1) -> bytes:
+        bloque, self._datos = self._datos[:n], self._datos[n:]
+        return bloque
+
+
+class _Entrada:
+    def __init__(self, capturado: dict, clave: str, como_lista: bool = False) -> None:
+        self._c, self._k, self._l = capturado, clave, como_lista
+
+    def write(self, datos: bytes) -> None:
+        self._c[self._k] = [datos.decode()] if self._l else datos.decode()
+
+    async def drain(self) -> None:
+        pass
+
+    def close(self) -> None:
+        pass
+
+
 class _Proc:
     def __init__(self, code: int, out: bytes, capturado: dict) -> None:
         self.returncode = code
-        self._out = out
-        self._capturado = capturado
-
-    async def communicate(self, data: bytes) -> tuple[bytes, bytes]:
-        self._capturado["stdin"] = data.decode()
-        return self._out, b""
+        self.stdin = _Entrada(capturado, "stdin")
+        self.stdout = _Pipe(out)
+        self.stderr = _Pipe()
 
     def kill(self) -> None:
         pass
@@ -364,6 +386,7 @@ def test_n06_el_runner_sin_imagen_responde_lenguaje_no_disponible(monkeypatch) -
         return None
 
     monkeypatch.setattr(runner_main, "_warmup_image", _sin_warmup)
+    monkeypatch.setattr(runner_main, "_barrer_al_arrancar", _sin_warmup)
     monkeypatch.setattr(asyncio, "create_subprocess_exec", _no_docker)
     with TestClient(runner_main.app) as c:
         r = c.post("/run", json={"source_code": DOBLE, "stdin": "3", "language": "pseint"})

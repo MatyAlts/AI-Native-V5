@@ -13,7 +13,10 @@ from execution_service.config import settings
 from execution_service.services import docker_runner, executor
 from execution_service.services.docker_runner import DockerRunResult
 
-COMANDO_JAVA = 'printf %s "$SRC" > Main.java && javac Main.java 2>&1 || exit 101; java Main'
+COMANDO_JAVA = (
+    'printf %s "$SRC" > Main.java && javac Main.java 2>&1 || exit 101; '
+    f"timeout -s KILL {int(settings.execution_wall_time_limit_seconds) + 2} java Main"
+)
 
 
 def test_el_comando_de_java_no_cambio() -> None:
