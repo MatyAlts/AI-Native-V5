@@ -22,11 +22,13 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 
-const FUENTE = readFileSync(join(__dirname, "../src/components/CodeEditor.tsx"), "utf-8")
+// el Python del runner se movio de CodeEditor.tsx a lib/pythonBootstrap.ts.
+const FUENTE = readFileSync(join(__dirname, "../src/lib/pythonBootstrap.ts"), "utf-8")
+const FUENTE_EDITOR = readFileSync(join(__dirname, "../src/components/CodeEditor.tsx"), "utf-8")
 
 /** El harness de `__tutor_run_tests`, el runner de test cases del alumno. */
 function bloqueDeRunTests(): string {
-  const m = FUENTE.match(/runPythonAsync\(`\n(import io as _tutor_io[\s\S]*?)`\)/)
+  const m = FUENTE.match(/bloque\(`\n(import io as _tutor_io[\s\S]*?)`\)/)
   const bloque = m?.[1]
   if (!bloque) throw new Error("no se encontro __tutor_run_tests en CodeEditor.tsx")
   return bloque
@@ -105,7 +107,7 @@ describe("__tutor_run_tests — dos buffers, no centinelas", () => {
 describe("la rama remota (Java) no deja `comparacion` en vacio", () => {
   /** El `.map` que arma los TestCaseResult desde la respuesta del servidor. */
   function bloqueRemoto(): string {
-    const m = FUENTE.match(/result\.cases\.map\(\(c\) => \(\{([\s\S]*?)\}\)\),/)
+    const m = FUENTE_EDITOR.match(/result\.cases\.map\(\(c\) => \(\{([\s\S]*?)\}\)\),/)
     const bloque = m?.[1]
     if (!bloque) throw new Error("no se encontro el map de runTestsRemoto en CodeEditor.tsx")
     return bloque

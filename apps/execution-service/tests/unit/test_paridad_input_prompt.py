@@ -55,7 +55,7 @@ from pathlib import Path
 import pytest
 
 _RAIZ = Path(__file__).resolve().parents[4]
-_EDITOR_ALUMNO = _RAIZ / "apps/web-student/src/components/CodeEditor.tsx"
+_EDITOR_ALUMNO = _RAIZ / "apps/web-student/src/lib/pythonBootstrap.ts"
 _PANEL_DOCENTE = _RAIZ / "apps/web-teacher/src/lib/pyodideRunner.ts"
 
 # Un programa que pide dos datos, como los del PID.
@@ -103,7 +103,7 @@ def _correr_con_feed(cuerpo_feed: str) -> str:
 
 
 class TestElRunnerDelAlumno:
-    """El frasco: `CodeEditor.tsx::_feed`."""
+    """El frasco: `pythonBootstrap.ts::_feed`."""
 
     def _feed_del_alumno(self) -> str:
         cuerpo = _extraer(
@@ -215,7 +215,7 @@ def _lineas_que_arma_el_alumno(stdin_text: str) -> list[str]:
         re.M | re.S,
     )
     if not m:
-        pytest.fail("no se encontro el codigo que parte el stdin en CodeEditor.tsx")
+        pytest.fail("no se encontro el codigo que parte el stdin en pythonBootstrap.ts")
     # Vive en un template literal de JS: los `\n` estan escapados.
     codigo = "\n".join(l[8:] for l in m.group(1).split("\n")).replace("\\\\n", "\\n")
     scope: dict = {"stdin_text": stdin_text}
