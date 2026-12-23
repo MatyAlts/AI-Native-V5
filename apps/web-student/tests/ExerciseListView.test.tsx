@@ -238,6 +238,55 @@ describe("ExerciseListView", () => {
       expect(screen.queryByTestId("ejercicio-start-2")).toBeNull()
     })
 
+    // Pedido 22/12: el docente asignado (o un admin) que prueba el TP con
+    // "Ver como alumno" abre los ejercicios en cualquier orden. Lo decide el
+    // servidor (GET /episodes/orden-libre); la lista solo no dibuja el candado.
+    it("con orden libre el ejercicio 2 se puede empezar sin completar el 1", async () => {
+      const entrega = makeEntrega()
+      setupFetchMock({
+        "/orden-libre": () => ({ orden_libre: true }),
+        "/ejercicios": () => makePairs(),
+        "/api/v1/entregas": () => entrega,
+      })
+      render(
+        <ExerciseListView
+          tarea={makeTarea()}
+          comisionId={COMISION_ID}
+          onSelectEjercicio={vi.fn()}
+          onViewGrade={vi.fn()}
+          onBack={vi.fn()}
+        />,
+        { wrapper: ConfirmProvider },
+      )
+      await waitFor(() => {
+        expect(screen.getByTestId("ejercicio-start-2")).toBeDefined()
+      })
+      expect(screen.getByTestId("ejercicio-start-1")).toBeDefined()
+    })
+
+    it("si el servidor dice que no, o falla, el candado queda", async () => {
+      const entrega = makeEntrega()
+      setupFetchMock({
+        "/orden-libre": { ok: false, status: 500, body: () => ({}) },
+        "/ejercicios": () => makePairs(),
+        "/api/v1/entregas": () => entrega,
+      })
+      render(
+        <ExerciseListView
+          tarea={makeTarea()}
+          comisionId={COMISION_ID}
+          onSelectEjercicio={vi.fn()}
+          onViewGrade={vi.fn()}
+          onBack={vi.fn()}
+        />,
+        { wrapper: ConfirmProvider },
+      )
+      await waitFor(() => {
+        expect(screen.getByTestId("ejercicio-start-1")).toBeDefined()
+      })
+      expect(screen.queryByTestId("ejercicio-start-2")).toBeNull()
+    })
+
     it("muestra boton de empezar en ejercicio 1", async () => {
       const entrega = makeEntrega()
       setupFetchMock({

@@ -193,6 +193,28 @@ export async function fetchConfigHashes(
 }
 
 /**
+ * Si quien mira puede abrir los ejercicios de los TP de esta comision en
+ * cualquier orden: admins y docentes asignados que prueban el TP con "Ver como
+ * alumno". La regla vive en el tutor-service (es la misma que aplica al abrir
+ * el episodio); la pantalla solo pregunta para no dibujar el candado.
+ *
+ * Ante cualquier error devuelve `false`: se ve el candado de siempre.
+ */
+export async function getOrdenLibre(comisionId: string, getToken?: TokenGetter): Promise<boolean> {
+  try {
+    const r = await fetch(
+      `/api/v1/episodes/orden-libre?comision_id=${encodeURIComponent(comisionId)}`,
+      { headers: await authHeaders(getToken) },
+    )
+    if (!r.ok) return false
+    const body = (await r.json()) as { orden_libre?: unknown }
+    return body.orden_libre === true
+  } catch {
+    return false
+  }
+}
+
+/**
  * HU-096: el alumno sale de la comision. Baja logica de SU inscripcion (el
  * servidor usa la identidad del que llama; no se manda cuerpo ni pseudonimo).
  * Su trabajo queda guardado y volver con el codigo la reactiva.

@@ -27,6 +27,7 @@ import {
   esDeclaracionPendiente,
   getEntregaArtefacto,
   getEpisodeState,
+  getOrdenLibre,
   listEjerciciosTp,
   reabrirEjercicio,
 } from "../lib/api"
@@ -164,6 +165,9 @@ export function ExerciseListView({
   const [pairs, setPairs] = useState<TpEjercicio[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+  // Docente asignado o admin probando el TP ("Ver como alumno"): sin candado.
+  // Lo decide el servidor; si no responde, candado de siempre.
+  const [ordenLibre, setOrdenLibre] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
   // HU-089: unidad cuya declaración falta para empezar el TP (403 del servidor).
@@ -210,6 +214,17 @@ export function ExerciseListView({
       cancelled = true
     }
   }, [tarea.id, comisionId])
+
+  useEffect(() => {
+    let cancelled = false
+    setOrdenLibre(false)
+    getOrdenLibre(comisionId).then((libre) => {
+      if (!cancelled) setOrdenLibre(libre)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [comisionId])
 
   /**
    * Devuelve un ejercicio completado al estado pendiente para que el alumno
@@ -421,7 +436,8 @@ export function ExerciseListView({
 
   // Secuencial solo entre pendientes (ver `estaBloqueado`): con una devolucion
   // parcial los completados no bloquean ni se bloquean.
-  const isLocked = (orden: number): boolean => estaBloqueado(orden, ejercicioEstados)
+  // El docente/admin que prueba el TP no tiene candado (`ordenLibre`).
+  const isLocked = (orden: number): boolean => !ordenLibre && estaBloqueado(orden, ejercicioEstados)
   const devolucionParcial = devolucionParcialVigente(entrega?.estado ?? "", ejercicioEstados)
   const aCorregir = ordenesACorregir(ejercicioEstados)
   // HU-020 (F20): con la TP vencida, reabrir un ejercicio en `draft` lo dejaba
