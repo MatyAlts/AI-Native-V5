@@ -477,6 +477,11 @@ export interface InscripcionCreate {
   fecha_cierre?: string
 }
 
+// ── Acceso al panel ──────────────────────────────────────────────────
+
+/** Lectura que el servidor solo permite a superadmin o docente_admin. */
+export const verificarAccesoAdmin = () => request<unknown>("/analytics/governance/events?limit=1")
+
 // ── BYOK Keys ────────────────────────────────────────────────────────
 
 export interface ByokKey {
