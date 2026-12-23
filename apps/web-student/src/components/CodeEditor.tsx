@@ -11,7 +11,7 @@ import {
   ejecutar as ejecutarPseint,
   ejecutarConEntrada as ejecutarPseintConEntrada,
 } from "@platform/pseint"
-import { DiagramaFlujo, Modal } from "@platform/ui"
+import { DiagramaFlujo, type InterpreteAislado, Modal } from "@platform/ui"
 /**
  * Editor de código con Monaco + ejecución Python en Pyodide.
  *
@@ -26,7 +26,9 @@ import { DiagramaFlujo, Modal } from "@platform/ui"
  * ese dato, con la misma semilla de `random`.
  *
  * Pyodide corre Python completo en el navegador vía WebAssembly. Se
- * carga desde CDN la primera vez (~6 MB) y queda cacheado.
+ * carga desde CDN la primera vez (~6 MB) y queda cacheado. Corre en un
+ * recuadro de origen opaco (`lib/interpretePython.ts`, `@platform/ui`), no en
+ * el hilo ni en el origen de la app.
  *
  * Ventajas respecto a ejecución backend:
  *  - Cero costo por ejecución (no consume budget de LLM ni infra)
@@ -36,8 +38,8 @@ import { DiagramaFlujo, Modal } from "@platform/ui"
  * Limitaciones:
  *  - Network calls bloqueadas (Pyodide corre en worker aislado)
  *  - Stdlib completa, pero paquetes PyPI requieren micropip
- *  - Ejecución sincrónica en el main thread: un bucle infinito congela la
- *    pestaña, pero el watchdog (sys.settrace + deadline de 3s) lo corta con
+ *  - Un bucle infinito lo corta el watchdog (y, por encima, un plazo duro que
+ *    destruye el recuadro). El watchdog (sys.settrace + deadline de 3s) lo corta con
  *    TimeoutError. Solo cubre loops a nivel Python — una única llamada C
  *    larga (ej. 10**10**8) no dispara trace events y no es interrumpible.
  */
@@ -79,17 +81,11 @@ import {
 import { salidaCoincide } from "../lib/comparacionSalida"
 import { mensajeDeCorrida } from "../lib/corridaRemota"
 import { type PasteOrigen, resolverEdicionPendiente } from "../lib/edicionPendiente"
-import { type CorridaConEntradas, ENTRADA_PYTHON } from "../lib/entradaPython"
-import { armarMensajeDeInput } from "../lib/inputDialogo"
+import type { CorridaConEntradas } from "../lib/entradaPython"
+import { interpretePython, plazoDuroMs } from "../lib/interpretePython"
 import { parseJavaError } from "../lib/javaError"
 import { registerJavaSnippets } from "../lib/javaSnippets"
-import { EXPLICAR_ASSERT_PYTHON } from "../lib/mensajeAssertPython"
-import {
-  MAX_PASOS_PYTHON,
-  TRAZADOR_PYTHON,
-  type TrazaPython,
-  crearDepuradorPython,
-} from "../lib/pasoAPasoPython"
+import { MAX_PASOS_PYTHON, type TrazaPython, crearDepuradorPython } from "../lib/pasoAPasoPython"
 import {
   explicarDiferencia,
   explicarDiferenciaSinTildes,
@@ -97,47 +93,31 @@ import {
 } from "../lib/primeraDiferencia"
 import { registerPseintSnippets, registrarLenguajePseint } from "../lib/pseintSnippets"
 import { extractPyodideErrorLine, extractPyodideErrorLineNumber } from "../lib/pyodideError"
+import { EXECUTION_TIMEOUT_SECONDS } from "../lib/pythonBootstrap"
 import { registerPythonSnippets } from "../lib/pythonSnippets"
 import { runRemote } from "../lib/runRemote"
 import { SINTAXIS_EN_VIVO_DEBOUNCE_MS, errorDeSintaxisEnVivo } from "../lib/sintaxisEnVivo"
 import { type TestCaseResult, contarTests, resolverVeredictosPython } from "../lib/veredictoTests"
 
-type PyodideAPI = {
-  runPythonAsync(code: string): Promise<unknown>
-  setStdout(opts: { batched: (text: string) => void }): void
-  setStderr(opts: { batched: (text: string) => void }): void
-  setStdin(opts: { stdin: () => string | null }): void
-  globals: { set(name: string, value: unknown): void }
-}
-
-type PyodideLoader = (options?: { indexURL?: string }) => Promise<PyodideAPI>
-
-declare global {
-  interface Window {
-    loadPyodide?: PyodideLoader
-  }
-}
-
-const PYODIDE_VERSION = "0.26.3"
 /** Runtime que viaja al CTR en `codigo_ejecutado` (HU-030, C09). */
 const RUNTIME_PYODIDE = "pyodide-0.26"
 const RUNTIME_PSEINT = `pseint-ts-${PSEINT_VERSION}`
-const PYODIDE_URL = `https://cdn.jsdelivr.net/pyodide/v${PYODIDE_VERSION}/full/`
+/** Plazo para que el recuadro cargue Pyodide y el bootstrap (red + ~6 MB). */
+const PLAZO_CARGA_MS = 120_000
 
 // Fix plataforma 2026-06-10 #1: presupuesto de ejecución del código del
 // alumno. Desde HU-083 Ejecutar lo aplica en `lib/entradaPython.ts` a cada
 // pasada (cada pasada corre de nuevo, sin esperas humanas adentro). Pasado
 // este tiempo, el watchdog Python (sys.settrace) aborta la
-// corrida con TimeoutError — protege contra bucles infinitos sin mover
-// Pyodide a un Web Worker (que rompería input() vía window.prompt y
-// exigiría COOP/COEP para SharedArrayBuffer).
+// corrida con TimeoutError — protege contra bucles infinitos. Desde el aislamiento
+// Pyodide corre en un recuadro aislado (con un Worker adentro) y no hace falta
+// SharedArrayBuffer ni COOP/COEP: Ejecutar re-corre con los datos ya escritos.
 //
 // IMPORTANTE: es presupuesto de CÓMPUTO, no de tiempo real. Mientras el
 // programa espera input() (tiempo humano), el watchdog se pausa por completo
 // y al volver arranca un presupuesto fresco (ver __tutor_input). Antes el
 // reloj corría durante el input y, si el alumno tardaba > timeout en tipear,
 // lo mataba con un falso "bucle infinito" (bug reportado por alumnos 2026-06).
-const EXECUTION_TIMEOUT_SECONDS = 5
 
 export interface CodeEditorProps {
   initialCode?: string
@@ -424,7 +404,7 @@ export function CodeEditor({
   // ED-4: guardamos el modulo monaco para poder pintar markers de error en la
   // linea exacta (setModelMarkers) sin re-importarlo.
   const monacoRef = useRef<typeof Monaco | null>(null)
-  const pyodideRef = useRef<PyodideAPI | null>(null)
+  const interpreteListoRef = useRef<InterpreteAislado | null>(null)
   // Espejo síncrono de `output`: window.prompt() bloquea el event loop, así que
   // React no alcanza a repintar el panel con los print() previos antes de que
   // aparezca la ventanita de input(). Leemos de este ref para mostrarle al
@@ -1171,467 +1151,38 @@ export function CodeEditor({
     return () => window.clearInterval(t)
   }, [loading])
 
-  // 2. Cargar Pyodide en background — SOLO para Python. Un lenguaje remoto, o
-  //    PSeInt (que tiene su propio interprete), no necesita los ~6 MB.
+  // 2. Cargar el interprete de Python en background — SOLO para Python. Un
+  //    lenguaje remoto, o PSeInt (que tiene su propio interprete), no necesita
+  //    los ~6 MB. Pyodide vive en un recuadro de origen opaco
+  //    (`lib/interpretePython.ts`), no en el hilo ni en el origen de la app; el
+  //    bootstrap Python (watchdog, input, runner, trazador...) se carga ahi, en
+  //    `lib/pythonBootstrap.ts`. Aca solo se espera a que este listo.
   useEffect(() => {
     if (!usaPyodide) {
       setLoading(false)
       return
     }
-    if (pyodideRef.current) {
+    const interprete = interpretePython()
+    if (interprete.estaListo()) {
+      interpreteListoRef.current = interprete
       setLoading(false)
       return
     }
 
     let cancelled = false
-    ;(async () => {
-      if (!window.loadPyodide) {
-        // Inyectar el script de Pyodide del CDN
-        await new Promise<void>((resolve, reject) => {
-          const script = document.createElement("script")
-          script.src = `${PYODIDE_URL}pyodide.js`
-          script.onload = () => resolve()
-          script.onerror = () => reject(new Error("Failed to load Pyodide"))
-          document.head.appendChild(script)
-        })
-      }
-
-      if (cancelled || !window.loadPyodide) return
-      const py = await window.loadPyodide({ indexURL: PYODIDE_URL })
-      if (cancelled) return
-
-      // Capturar stdout/stderr con saltos de línea. Mantenemos el espejo
-      // síncrono (outputBufferRef) además del state de React.
-      py.setStdout({
-        batched: (text: string) => {
-          outputBufferRef.current += `${text}\n`
-          setOutput((prev) => `${prev}${text}\n`)
-        },
-      })
-      py.setStderr({
-        batched: (text: string) => {
-          outputBufferRef.current += `${text}\n`
-          setOutput((prev) => `${prev}${text}\n`)
-        },
-      })
-      // Soporte para input(). Pyodide manda el prompt inline de input("texto")
-      // a stdout SIN salto de línea, así que el handler `batched` lo bufferea y
-      // no llega a la ventanita a tiempo. Para no depender de stdout,
-      // interceptamos input() en Python (override de builtins.input) y recibimos
-      // el texto del prompt como argumento, explícito.
-      //
-      // HU-083: «Ejecutar» ya no pasa por acá (usa `__tutor_correr_con_entradas`
-      // de `lib/entradaPython.ts`, sin `window.prompt`). Esto queda para el
-      // `sys.stdin` crudo fuera de Ejecutar (setStdin, abajo).
-      const askForInput = (promptText: string): string | null => {
-        const raw = promptText ?? ""
-        const inline = raw.trim()
-        // Lo que el programa imprimió DESDE EL ÚLTIMO input, no todo el buffer:
-        // repetir la salida entera en cada diálogo sepulta el mensaje que
-        // importa bajo las diez iteraciones anteriores.
-        const pendiente = outputBufferRef.current.slice(outputMostradoRef.current).trim()
-        // CONCATENAR, NO ALTERNAR (QA 2026-08-31). Acá había un `||`, o sea una
-        // ALTERNATIVA: `inline || pendiente`. Y `inline` es el texto de
-        // `input("...")` — que TODO alumno pasa; nadie escribe `input()` pelado.
-        // Así que `inline` siempre ganaba el cortocircuito y `pendiente` no se
-        // mostraba NUNCA. La mitigación estaba escrita, era la correcta, y sólo
-        // funcionaba en el único caso que no ocurre.
-        //
-        // Y hace falta, porque `window.prompt` es SÍNCRONO: congela el event
-        // loop, React no repinta el panel SALIDA, y los `print()` del programa
-        // —incluidos los mensajes de error de un `except`— son invisibles hasta
-        // que la corrida termina. Sobre el patrón que enseña la cátedra
-        //
-        //     while True:
-        //         try:
-        //             nombre = input("Ingrese su nombre: ")
-        //             if nombre == "": raise ValueError("no puede quedar vacio")
-        //             break
-        //         except ValueError as e:
-        //             print(e); continue
-        //
-        // el try/except corría PERFECTO y el alumno no veía un solo mensaje.
-        // Se reportó como "pide todos los inputs de una y se saltea el try".
-        const mensaje = armarMensajeDeInput(pendiente, inline)
-
-        const value = window.prompt(mensaje)
-
-        // `null` = el alumno canceló o apretó Escape. Acá había un `?? ""`, que
-        // volvía CANCELAR y "acepté sin escribir nada" indistinguibles para
-        // Python. La intención de abandonar se perdía en dos caracteres.
-        //
-        // Y no era cosmético: con el patrón de arriba, cancelar devolvía "", el
-        // `raise ValueError` saltaba, el `except` hacía `continue` y el bucle
-        // REINICIABA en vez de romperse. El watchdog no rescataba: se pausa
-        // durante `input()` por diseño (para no matar al alumno que tarda en
-        // tipear), así que un ciclo prompt→cancelar→prompt nunca acumula
-        // cómputo y la única protección contra bucles infinitos está
-        // estructuralmente ciega justo a éste. La única salida era cerrar la
-        // pestaña — que dispara `beforeunload` → `POST /episodes/{id}/abandoned`
-        // → episodio cerrado sin código guardado, que es la materia prima de
-        // BUG-1. Los dos bugs eran uno produciendo al otro.
-        //
-        // Devolvemos `null` y `__tutor_input` lo convierte en la BaseException
-        // del watchdog: aborta la corrida y NINGÚN `except` del alumno la traga.
-        // Con un `EOFError` normal, un `except Exception` la tragaría y el
-        // bucle seguiría girando igual.
-        if (value === null) {
-          const aviso = `${raw}\n[Cancelaste el pedido de dato. La ejecución se detuvo.]\n`
-          outputBufferRef.current += aviso
-          setOutput((prev) => `${prev}${aviso}`)
-          outputMostradoRef.current = outputBufferRef.current.length
-          return null
-        }
-
-        // Echo del prompt inline (que no pasó por stdout) + el valor, para que la
-        // terminal muestre la interacción completa, como una consola real.
-        const echo = `${raw}${value}\n`
-        outputBufferRef.current += echo
-        setOutput((prev) => `${prev}${echo}`)
-        // Todo lo de arriba ya se mostró: el próximo diálogo arranca de acá.
-        outputMostradoRef.current = outputBufferRef.current.length
-        return value
-      }
-      py.globals.set("__tutor_ask_input", askForInput)
-
-      // Watchdog de ejecución (fix 2026-06-10 #1, endurecido 2026-06-19):
-      // sys.settrace chequea un deadline en cada trace event y aborta con una
-      // BaseException propia (un `except Exception:` del alumno no la traga).
-      // El límite es de 5s de cómputo CONTINUO entre inputs (NO acumulado en
-      // toda la sesión): mientras el programa espera input() —que bloquea en
-      // window.prompt, tiempo humano— el watchdog se pausa (deadline=None) y al
-      // volver arranca un presupuesto fresco. Así una sesión interactiva larga
-      // (muchos input, el alumno tardando lo que quiera en tipear) NO da falso
-      // positivo; solo se corta una ráfaga de cómputo ininterrumpida > 5s.
-      //
-      // Refuerzo 2026-06-19: tracing por OPCODE (f_trace_opcodes). Sin esto
-      // settrace solo dispara al CAMBIAR de línea, y un loop apretado de una
-      // sola línea (ej. `while True: pass`) nunca re-invocaba el watchdog → no
-      // cortaba. Con opcodes dispara en cada bytecode y corta igual.
-      // (Sigue sin cubrir una única llamada C eterna —ej. time.sleep(1e9)—:
-      // eso requeriría mover Pyodide a un Web Worker con terminate().)
-      // `exec(..., globals())` preserva que las variables persistan entre corridas.
-      await py.runPythonAsync(`
-import sys as _tutor_wd_sys
-import time as _tutor_time
-
-_TUTOR_TIMEOUT_SECONDS = ${EXECUTION_TIMEOUT_SECONDS}.0
-
-
-class _TutorTimeout(BaseException):
-    pass
-
-
-class _TutorCancelado(BaseException):
-    """El alumno canceló el diálogo de input().
-
-    Hereda de BaseException y NO de Exception a propósito: el patrón que
-    enseña la cátedra envuelve el input() en un try/except dentro de un
-    while True, y con una excepción normal el except la traga, hace continue
-    y el bucle vuelve a pedir el dato. Cancelar dejaría de cancelar — que es
-    exactamente el bug que esto viene a cerrar.
-    """
-
-
-_tutor_watchdog = {"deadline": None}
-
-
-def _tutor_trace(frame, event, arg):
-    # Tracing por opcode: dispara en cada bytecode, no solo al cambiar de
-    # línea, para cortar también loops apretados de una sola línea.
-    frame.f_trace_opcodes = True
-    deadline = _tutor_watchdog["deadline"]
-    if deadline is not None and _tutor_time.monotonic() > deadline:
-        raise _TutorTimeout()
-    return _tutor_trace
-
-
-def _tutor_pause_deadline():
-    # Suspende el watchdog mientras input() bloquea en window.prompt (tiempo
-    # humano): con deadline=None, _tutor_trace nunca aborta.
-    _tutor_watchdog["deadline"] = None
-
-
-def _tutor_reset_deadline():
-    # Presupuesto de cómputo fresco. Se llama al volver de un input(): el tiempo
-    # que el alumno tardó en tipear no cuenta, y el tramo de cómputo siguiente
-    # arranca con _TUTOR_TIMEOUT_SECONDS completos.
-    _tutor_watchdog["deadline"] = _tutor_time.monotonic() + _TUTOR_TIMEOUT_SECONDS
-
-
-def __tutor_run_student_code(code):
-    _tutor_watchdog["deadline"] = _tutor_time.monotonic() + _TUTOR_TIMEOUT_SECONDS
-    _tutor_wd_sys.settrace(_tutor_trace)
-    try:
-        exec(compile(code, "<editor>", "exec"), globals())
-    except _TutorCancelado:
-        raise KeyboardInterrupt(
-            "Cancelaste el pedido de dato, asi que la ejecucion se detuvo. "
-            "Volve a apretar Ejecutar cuando quieras correrlo de nuevo."
-        ) from None
-    except _TutorTimeout:
-        raise TimeoutError(
-            f"La ejecucion supero los {int(_TUTOR_TIMEOUT_SECONDS)} segundos y fue interrumpida. "
-            "Revisa si tenes un bucle infinito (por ejemplo, un while cuya condicion nunca cambia)."
-        ) from None
-    finally:
-        _tutor_wd_sys.settrace(None)
-        _tutor_watchdog["deadline"] = None
-`)
-
-      await py.runPythonAsync(
-        "import builtins as __tutor_builtins\n" +
-          "def __tutor_input(prompt=''):\n" +
-          "    # Pausamos el watchdog mientras el alumno tipea (tiempo humano):\n" +
-          "    # sin esto, si tardaba mas que el timeout lo mataba con un falso\n" +
-          "    # 'bucle infinito'. Al volver, presupuesto de computo fresco.\n" +
-          "    _tutor_pause_deadline()\n" +
-          "    try:\n" +
-          "        valor = __tutor_ask_input(str(prompt))\n" +
-          "    finally:\n" +
-          "        _tutor_reset_deadline()\n" +
-          "    # None = el alumno cancelo o apreto Escape en window.prompt.\n" +
-          "    # Antes JS lo convertia en '' con un `?? \"\"`, y para Python\n" +
-          "    # cancelar y 'acepte sin escribir nada' eran lo mismo.\n" +
-          "    if valor is None:\n" +
-          "        raise _TutorCancelado()\n" +
-          "    return valor\n" +
-          "__tutor_builtins.input = __tutor_input\n",
-      )
-      // Fallback para sys.stdin.read() crudo (sin prompt inline).
-      // `null` acá es EOF para Pyodide, que es la semántica correcta de un
-      // `sys.stdin.read()` cancelado. No pasa por `__tutor_input`, así que no
-      // aborta la corrida: levanta el `EOFError` normal de Python.
-      py.setStdin({ stdin: () => askForInput("") })
-
-      // FIX-22 (F-13): sandbox del editor. En Pyodide `import js` le da al
-      // código del alumno acceso al navegador (DOM, cookies, localStorage).
-      // Lo cerramos con un finder que rechaza js / pyodide_js + lo sacamos de
-      // sys.modules (sino `import js` devuelve la copia cacheada sin pasar por
-      // el finder). Los imports normales (math, random, etc.) no se tocan.
-      await py.runPythonAsync(`
-import sys as _tutor_sys
-
-_TUTOR_BLOCKED = {"js", "pyodide_js"}
-
-
-class _TutorImportGuard:
-    def find_spec(self, name, path=None, target=None):
-        if name.split(".")[0] in _TUTOR_BLOCKED:
-            raise ImportError("El acceso al navegador esta bloqueado en este editor")
-        return None
-
-
-_tutor_sys.meta_path.insert(0, _TutorImportGuard())
-for _m in [k for k in list(_tutor_sys.modules) if k.split(".")[0] in _TUTOR_BLOCKED]:
-    del _tutor_sys.modules[_m]
-`)
-
-      // F1: runner de test cases publicos. Corre el codigo del alumno contra
-      // cada caso en un NAMESPACE FRESCO (aislado entre casos) capturando su
-      // propia stdout (no toca la terminal interactiva) y alimentando input()
-      // desde el `code` del caso (NO window.prompt). Reusa el mismo watchdog de
-      // computo (_tutor_trace) que la corrida interactiva. Dos tipos:
-      //   - stdin_stdout: compara stdout (trim) contra `expected`.
-      //   - pytest_assert: corre el snippet de asercion tras el codigo; pasa si
-      //     no levanta excepcion.
-      // Devuelve JSON (lista de dicts) para que el lado JS lo parsee.
-      await py.runPythonAsync(`
-import io as _tutor_io
-import json as _tutor_json
-import contextlib as _tutor_contextlib
-
-
-def __tutor_run_tests(student_code, cases_json):
-    cases = _tutor_json.loads(cases_json)
-    results = []
-    for case in cases:
-        ctype = case.get("type") or "stdin_stdout"
-        stdin_text = (case.get("code") or "") if ctype == "stdin_stdout" else ""
-        assert_code = (case.get("code") or "") if ctype == "pytest_assert" else ""
-        expected = case.get("expected")
-        # El ultimo "" que regala el split NO se le entrega a nadie.
-        #
-        # \`"1\\n2\\n".split("\\n")\` da \`["1","2",""]\`, y ese "" terminaba en un
-        # tercer \`input()\` que en CPython habria recibido EOFError. O sea que un
-        # programa que lee de mas —un \`for\` con un rango de mas, un \`while\` que
-        # no corta— seguia de largo con un string vacio en vez de fallar, y el
-        # caso podia dar verde por una razon que no existe fuera del frasco.
-        # Con el stdin vacio es peor: \`"".split("\\n")\` da \`[""]\`, asi que el
-        # PRIMER \`input()\` recibia "" en lugar del EOFError.
-        #
-        # NO se usa \`splitlines()\`, que seria lo obvio: ese ademas se come el
-        # "\\r" de un caso escrito en Windows, y CPython SI se lo entrega al
-        # programa (verificado contra \`python p.py < archivo-crlf\`: \`input()\`
-        # devuelve "Juan\\r"). Cambiarlo romperia la paridad en vez de arreglarla.
-        _partes = stdin_text.split("\\n")
-        if _partes and _partes[-1] == "":
-            _partes.pop()
-        _lines = iter(_partes)
-        # DOS BUFFERS, NO CENTINELAS (comparacion-ignora-el-prompt-del-input).
-        #
-        # buf es el buffer de PANTALLA: prompts + prints, lo que el alumno
-        # veria si mirara la salida completa. Sigue viajando en "actual" para
-        # el panel "Obtenido". NO CAMBIA.
-        #
-        # buf_comparacion es lo unico que se coteja contra el expected del
-        # banco (ver resolverVeredictosPython en lib/veredictoTests.ts). Recibe
-        # el print()/sys.stdout.write() del alumno via el redirect_stdout de
-        # abajo, pero el prompt de input() NUNCA llega aca: _feed lo escribe
-        # directo en buf, nunca en buf_comparacion.
-        buf = _tutor_io.StringIO()
-        buf_comparacion = _tutor_io.StringIO()
-
-        class _DualOut:
-            # stdout "normal" del alumno (print, sys.stdout.write) tiene que
-            # verse en los DOS buffers por igual. Solo el prompt de _feed
-            # (abajo) se escribe aparte, directo a buf.
-            def write(_self, s):
-                buf.write(s)
-                buf_comparacion.write(s)
-                return len(s)
-
-            def flush(_self):
-                pass
-
-        def _feed(prompt="", _it=_lines, _out=buf):
-            # EL PROMPT DE input() ES SALIDA DEL PROGRAMA, Y VA A stdout.
-            #
-            # CPython lo escribe: \`python p.py < entrada\` sobre
-            # \`input("Nombre: ")\` imprime "Nombre: " y NO hace eco del valor
-            # tipeado (eso lo hace la terminal, no el programa).
-            #
-            # Esta funcion lo TIRABA, y era el unico de los tres runners que lo
-            # hacia. Reportado por un docente el 2026-09-10: "tenia todo bien y
-            # me daba mal las pruebas".
-            #
-            #   - \`web-teacher/lib/pyodideRunner.ts::_fake_input\` — donde el
-            #     docente valida el ejercicio ANTES de asignarlo — SI lo escribe,
-            #     con un comentario que explica exactamente esto.
-            #   - El \`execution-service\` de Java devuelve \`result.stdout\` crudo
-            #     del contenedor, asi que el \`System.out.print("Nombre: ")\` VA.
-            #   - Este lo descartaba.
-            #
-            # O sea que el docente validaba en VERDE, el \`expected_output\`
-            # quedaba guardado CON los prompts, y despues el alumno apretaba el
-            # frasco y le daba ROJO con el mismo codigo correcto. Y en silencio:
-            # nadie ve la diferencia mirando la pantalla, porque lo que falta es
-            # justo el texto que el alumno da por sentado que esta.
-            #
-            # Es la MISMA falla que \`comparacionSalida.ts\` documenta —"Probar da
-            # verde, la cohorte entera recibe WRONG_ANSWER con codigo correcto"—
-            # una capa mas arriba: ahi se unifico el COMPARADOR y quedo sin
-            # unificar lo que se compara.
-            #
-            # Y no es solo UI: mueve \`test_count_passed/failed\`, que es la senal
-            # con la que el labeler v1.2.0 separa N3 de N4.
-            if prompt:
-                _out.write(str(prompt))
-            try:
-                return next(_it)
-            except StopIteration:
-                raise EOFError(
-                    "El programa pidio mas datos (input) de los que este test provee."
-                )
-
-        ns = {"__name__": "__main__", "input": _feed}
-        error = None
-        _explicar_assert = False
-        passed = False
-        actual = ""
-        comparacion = ""
-        _tutor_watchdog["deadline"] = _tutor_time.monotonic() + _TUTOR_TIMEOUT_SECONDS
-        _tutor_wd_sys.settrace(_tutor_trace)
-        try:
-            with _tutor_contextlib.redirect_stdout(_DualOut()):
-                exec(compile(student_code, "<editor>", "exec"), ns)
-                if ctype == "pytest_assert":
-                    exec(compile(assert_code, "<test>", "exec"), ns)
-            actual = buf.getvalue()
-            comparacion = buf_comparacion.getvalue()
-            if ctype == "stdin_stdout":
-                # JAVA-1: la comparacion NO se decide aca. La resuelve
-                # salidaCoincide() de comparacionSalida.ts, del lado JS, que es
-                # el gemelo exacto de la que aplica el execution-service para
-                # Java. Un solo criterio por runtime: dos implementaciones de
-                # la misma regla se separan con el tiempo y el mismo codigo
-                # termina aprobando en un lenguaje y fallando en el otro.
-                # Este False es un placeholder que el lado JS pisa.
-                passed = False
-            else:
-                passed = True
-        except _TutorTimeout:
-            actual = buf.getvalue()
-            comparacion = buf_comparacion.getvalue()
-            error = "La ejecucion supero el limite de tiempo (posible bucle infinito)."
-        except AssertionError as _e:
-            actual = buf.getvalue()
-            comparacion = buf_comparacion.getvalue()
-            _msg = str(_e)
-            error = "La comprobacion no se cumplio" + (": " + _msg if _msg else "")
-            # HU-081: un assert sin mensaje propio se explica despues del
-            # finally, con el trace de este caso ya apagado.
-            _explicar_assert = not _msg and ctype == "pytest_assert"
-        except BaseException as _e:
-            actual = buf.getvalue()
-            comparacion = buf_comparacion.getvalue()
-            error = type(_e).__name__ + ": " + str(_e)
-        finally:
-            _tutor_wd_sys.settrace(None)
-            _tutor_watchdog["deadline"] = None
-        if _explicar_assert:
-            # HU-081: "se esperaba X y dio Y". Re-evalua la prueba sobre ns
-            # (vuelve a llamar al codigo del alumno), asi que corre con su
-            # propio plazo del watchdog; el stdout lo silencia el explicador.
-            # Si se corta o lanza, queda el texto de siempre.
-            _explicacion = None
-            _tutor_watchdog["deadline"] = _tutor_time.monotonic() + _TUTOR_TIMEOUT_SECONDS
-            _tutor_wd_sys.settrace(_tutor_trace)
-            try:
-                _explicacion = __tutor_explicar_assert(assert_code, ns)
-            except BaseException:
-                _explicacion = None
-            finally:
-                _tutor_wd_sys.settrace(None)
-                _tutor_watchdog["deadline"] = None
-            if _explicacion:
-                error = "La comprobacion no se cumplio: " + str(_explicacion)
-        results.append({
-            "id": case.get("id"),
-            "name": case.get("name"),
-            "type": ctype,
-            "passed": passed,
-            "expected": expected,
-            "actual": actual,
-            "comparacion": comparacion,
-            "stdin": stdin_text,
-            "error": error,
-            # ignorar-tildes-en-tests: el runner no compara, solo devuelve la
-            # opcion del caso para que \`resolverVeredictosPython\` la aplique.
-            "ignorar_tildes": case.get("ignorar_tildes") is True,
-        })
-    return _tutor_json.dumps(results)
-`)
-
-      // HU-056: trazador del Paso a paso de Python. Autocontenido: no usa el
-      // watchdog ni el input() de arriba (lee los datos de una lista).
-      await py.runPythonAsync(TRAZADOR_PYTHON)
-      // HU-083: Ejecutar de Python. Corre con los datos ya escritos y avisa
-      // cuando falta uno, en vez de abrir `window.prompt`.
-      await py.runPythonAsync(ENTRADA_PYTHON)
-
-      // HU-081: explicador de los assert sin mensaje que usa el harness de
-      // Probar ("se esperaba X y dio Y").
-      await py.runPythonAsync(EXPLICAR_ASSERT_PYTHON)
-
-      pyodideRef.current = py
-      setLoading(false)
-    })().catch((e: unknown) => {
-      if (!cancelled) {
-        setError(`Error cargando Pyodide: ${String(e)}`)
+    interprete
+      .llamar("__tutor_listo", [], { timeoutMs: PLAZO_CARGA_MS })
+      .then(() => {
+        if (cancelled) return
+        interpreteListoRef.current = interprete
         setLoading(false)
-      }
-    })
+      })
+      .catch((e: unknown) => {
+        if (!cancelled) {
+          setError(`Error cargando Pyodide: ${String(e)}`)
+          setLoading(false)
+        }
+      })
 
     return () => {
       cancelled = true
@@ -1893,7 +1444,7 @@ def __tutor_run_tests(student_code, cases_json):
       return
     }
     cerrarPasoAPaso()
-    if (!pyodideRef.current) return
+    if (!interpreteListoRef.current) return
     setRunning(true)
     setOutput("")
     outputBufferRef.current = ""
@@ -1907,7 +1458,7 @@ def __tutor_run_tests(student_code, cases_json):
     clearErrorMarkers() // ED-4: limpiar markers de la corrida anterior
     const started = performance.now()
 
-    const py = pyodideRef.current
+    const py = interpreteListoRef.current
     // HU-083: sin `window.prompt`. El programa corre con los datos ya
     // escritos; si pide uno mas, se muestra el campo "Dato para input" en la
     // consola y se vuelve a correr desde el principio con ese dato. La semilla
@@ -1934,15 +1485,13 @@ def __tutor_run_tests(student_code, cases_json):
 
     try {
       for (;;) {
-        // El código viaja por globals para no escaparlo dentro de un literal
-        // Python. Cada pasada corre en un namespace nuevo, con su propio
-        // limite de tiempo (EXECUTION_TIMEOUT_SECONDS).
-        py.globals.set("__tutor_entrada_codigo", code)
-        py.globals.set("__tutor_entrada_datos", JSON.stringify(entradas))
-        py.globals.set("__tutor_entrada_semilla", semilla)
-        py.globals.set("__tutor_entrada_max", EXECUTION_TIMEOUT_SECONDS)
-        const crudo = await py.runPythonAsync(
-          "__tutor_correr_con_entradas(__tutor_entrada_codigo, __tutor_entrada_datos, __tutor_entrada_semilla, __tutor_entrada_max)",
+        // El código viaja como argumento (string) al recuadro aislado. Cada
+        // pasada corre en un namespace nuevo, con su propio limite de tiempo
+        // (EXECUTION_TIMEOUT_SECONDS) y un plazo duro por encima.
+        const crudo = await py.llamar(
+          "__tutor_correr_con_entradas",
+          [code, JSON.stringify(entradas), String(semilla), String(EXECUTION_TIMEOUT_SECONDS)],
+          { timeoutMs: plazoDuroMs(EXECUTION_TIMEOUT_SECONDS) },
         )
         let r: CorridaConEntradas
         try {
@@ -2157,7 +1706,7 @@ def __tutor_run_tests(student_code, cases_json):
    */
   const iniciandoPasoPythonRef = useRef(false)
   const iniciarPasoAPasoPython = async () => {
-    const py = pyodideRef.current
+    const py = interpreteListoRef.current
     if (!py || running || testing || sesionPasoRef.current || iniciandoPasoPythonRef.current) return
     iniciandoPasoPythonRef.current = true
     reiniciarConsolaPseint()
@@ -2168,11 +1717,10 @@ def __tutor_run_tests(student_code, cases_json):
       eco: false,
     })
     const trazar = async (entradas: string[]): Promise<TrazaPython> => {
-      py.globals.set("__tutor_paso_codigo", codigoSesion)
-      py.globals.set("__tutor_paso_entradas", JSON.stringify(entradas))
-      py.globals.set("__tutor_paso_max", MAX_PASOS_PYTHON)
-      const crudo = await py.runPythonAsync(
-        "__tutor_trazar(__tutor_paso_codigo, __tutor_paso_entradas, __tutor_paso_max)",
+      const crudo = await py.llamar(
+        "__tutor_trazar",
+        [codigoSesion, JSON.stringify(entradas), String(MAX_PASOS_PYTHON)],
+        { timeoutMs: plazoDuroMs(EXECUTION_TIMEOUT_SECONDS) },
       )
       return JSON.parse(String(crudo)) as TrazaPython
     }
@@ -2402,29 +1950,28 @@ def __tutor_run_tests(student_code, cases_json):
       return
     }
     cerrarPasoAPaso()
-    if (!pyodideRef.current) return
+    const interprete = interpreteListoRef.current
+    if (!interprete) return
     setTesting(true)
     setOutputTab("pruebas")
     clearErrorMarkers()
     const started = performance.now()
     try {
-      pyodideRef.current.globals.set("__tutor_test_code", code)
-      pyodideRef.current.globals.set(
-        "__tutor_test_cases_json",
-        JSON.stringify(
-          publicTestCases.map((tc) => ({
-            id: tc.id ?? null,
-            name: tc.name ?? null,
-            type: tc.type ?? "stdin_stdout",
-            code: tc.code ?? "",
-            expected: tc.expected ?? null,
-            ignorar_tildes: tc.ignorar_tildes === true,
-          })),
-        ),
+      const casosJson = JSON.stringify(
+        publicTestCases.map((tc) => ({
+          id: tc.id ?? null,
+          name: tc.name ?? null,
+          type: tc.type ?? "stdin_stdout",
+          code: tc.code ?? "",
+          expected: tc.expected ?? null,
+          ignorar_tildes: tc.ignorar_tildes === true,
+        })),
       )
-      const raw = await pyodideRef.current.runPythonAsync(
-        "__tutor_run_tests(__tutor_test_code, __tutor_test_cases_json)",
-      )
+      // Plazo duro: un presupuesto de computo por caso. Vencido, el recuadro se
+      // destruye y esto cae al catch como falla del runner, nunca como veredicto.
+      const raw = await interprete.llamar("__tutor_run_tests", [code, casosJson], {
+        timeoutMs: plazoDuroMs(EXECUTION_TIMEOUT_SECONDS, Math.max(1, publicTestCases.length)),
+      })
       // JAVA-1: el runner Python devuelve la salida cruda y `passed: False`
       // fijo para los casos `stdin_stdout`; el veredicto real lo pone
       // `resolverVeredictosPython`. Vive en `lib/veredictoTests` y no acá

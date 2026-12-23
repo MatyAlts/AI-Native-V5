@@ -68,4 +68,12 @@ describe("MarkdownRenderer", () => {
     expect(despues).toBe(caja)
     expect((despues as HTMLElement).scrollLeft).toBe(120)
   })
+
+  it("muestra las imagenes remotas como enlace y no las carga", () => {
+    const { container } = render(<MarkdownRenderer content="![logo](https://a.example/b.png)" />)
+    expect(container.querySelector("img")).toBeNull()
+    const a = screen.getByRole("link", { name: "logo" })
+    expect(a).toHaveAttribute("href", "https://a.example/b.png")
+    expect(a).toHaveAttribute("rel", "noopener noreferrer")
+  })
 })

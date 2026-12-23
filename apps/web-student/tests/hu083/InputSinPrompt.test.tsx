@@ -17,6 +17,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { CodeEditor } from "../../src/components/CodeEditor"
+import { reemplazarInterpretePythonParaTests } from "../../src/lib/interpretePython"
 import { editoresCreados, resetMonacoMock } from "../_monacoMock"
 
 vi.mock("../../src/lib/runRemote", () => ({ runRemote: vi.fn() }))
@@ -26,7 +27,6 @@ const SUMA = 'a = int(input("Ingresá a: "))\nprint("El doble es", a * 2)\n'
 
 let promptOriginal: typeof window.prompt
 let promptEspia: ReturnType<typeof vi.fn>
-let anteriorLoad: typeof window.loadPyodide
 let llamadas: string[]
 let respuestas: string[]
 
@@ -45,26 +45,22 @@ beforeEach(() => {
       mensaje: null,
     }),
   ]
-  anteriorLoad = window.loadPyodide
-  const api = {
-    runPythonAsync: async (code: string): Promise<unknown> => {
-      if (code.includes("__tutor_correr_con_entradas(")) {
-        llamadas.push(code)
-        return respuestas.shift() ?? respuestas[respuestas.length - 1]
+  reemplazarInterpretePythonParaTests({
+    llamar: async (fn: string, args: string[]): Promise<string> => {
+      if (fn === "__tutor_correr_con_entradas") {
+        llamadas.push(`${fn}(${args.length})`)
+        return respuestas.shift() ?? respuestas[respuestas.length - 1] ?? ""
       }
-      return undefined
+      return ""
     },
-    setStdout: () => {},
-    setStderr: () => {},
-    setStdin: () => {},
-    globals: { set: () => {}, get: () => undefined },
-  }
-  window.loadPyodide = (async () => api) as unknown as NonNullable<typeof window.loadPyodide>
+    destruir: () => {},
+    estaListo: () => false,
+  })
 })
 
 afterEach(() => {
   window.prompt = promptOriginal
-  window.loadPyodide = anteriorLoad as NonNullable<typeof window.loadPyodide>
+  reemplazarInterpretePythonParaTests(null)
 })
 
 describe("HU-083 C03 · Ejecutar Python pide el input() en la consola, sin window.prompt", () => {

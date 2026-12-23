@@ -1,17 +1,19 @@
 /**
- * Doble de Pyodide para los tests del editor.
+ * Doble del interprete de Python para los tests del editor.
  *
- * `CodeEditor` carga Pyodide del CDN y, si no lo consigue, deja los controles
- * deshabilitados para siempre — con lo cual en jsdom no se puede apretar
- * "Ejecutar" ni "Probar". Instalando `window.loadPyodide` ANTES del render, el
- * componente toma este doble y salta la inyeccion del script.
+ * `CodeEditor` usa el interprete aislado (`lib/interpretePython.ts`, un recuadro
+ * de origen opaco con Pyodide adentro). En jsdom no hay Pyodide ni
+ * red: si no carga, los controles quedan deshabilitados para siempre. Este
+ * doble reemplaza al interprete ANTES del render.
  *
- * El doble ignora todos los scripts de bootstrap (watchdog, sandbox de
- * imports, runner de tests) y solo responde a la llamada real:
- * `__tutor_run_tests(...)` devuelve el JSON de resultados que se le configuro.
+ * El doble no ejecuta el bootstrap: solo responde a la llamada real.
+ * `__tutor_run_tests` devuelve el JSON de resultados que se le configuro.
  * No ejecuta Python: lo que estos tests observan es el cableado del componente
  * (orden de los eventos, conteos que viajan al CTR), no la corrida.
  */
+
+import type { InterpreteAislado } from "@platform/ui"
+import { reemplazarInterpretePythonParaTests } from "../src/lib/interpretePython"
 
 export interface ResultadoCasoFalso {
   id: string | null
@@ -29,40 +31,27 @@ export interface ResultadoCasoFalso {
 export interface PyodideFake {
   /** Resultados que devolvera la proxima llamada a `__tutor_run_tests`. */
   resultadosDeTests: ResultadoCasoFalso[]
-  /** Deshace el parcheo de `window.loadPyodide`. */
+  /** Restaura el interprete real. */
   desinstalar(): void
 }
 
 export function instalarPyodideFake(): PyodideFake {
-  const anterior = window.loadPyodide
   const control: PyodideFake = {
     resultadosDeTests: [],
     desinstalar() {
-      if (anterior) {
-        window.loadPyodide = anterior
-        return
-      }
-      // `exactOptionalPropertyTypes` no deja asignar `undefined` a una prop
-      // opcional: hay que sacarla, que es justo el estado previo (no existia).
-      window.loadPyodide = undefined as unknown as NonNullable<typeof window.loadPyodide>
+      reemplazarInterpretePythonParaTests(null)
     },
   }
 
-  const api = {
-    runPythonAsync: async (code: string): Promise<unknown> => {
-      if (code.includes("__tutor_run_tests(")) {
-        return JSON.stringify(control.resultadosDeTests)
-      }
-      return undefined
+  const doble: InterpreteAislado = {
+    llamar: async (fn: string): Promise<string> => {
+      if (fn === "__tutor_run_tests") return JSON.stringify(control.resultadosDeTests)
+      return ""
     },
-    setStdout: () => {},
-    setStderr: () => {},
-    setStdin: () => {},
-    globals: { set: () => {} },
+    destruir: () => {},
+    estaListo: () => false,
   }
-
-  window.loadPyodide = async () =>
-    api as unknown as Awaited<ReturnType<NonNullable<typeof window.loadPyodide>>>
+  reemplazarInterpretePythonParaTests(doble)
 
   return control
 }

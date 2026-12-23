@@ -19,7 +19,7 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 
-const FUENTE = readFileSync(join(__dirname, "../src/components/CodeEditor.tsx"), "utf-8")
+const FUENTE = readFileSync(join(__dirname, "../src/lib/pythonBootstrap.ts"), "utf-8")
 
 /**
  * Chequeo de indentación estructural, que es la clase de error que un string
@@ -83,9 +83,9 @@ function erroresDeIndentacion(codigo: string): string[] {
 
 /** El bootstrap del watchdog: el template literal grande. */
 function bloqueDelWatchdog(): string {
-  const m = FUENTE.match(/runPythonAsync\(`\n(import sys as _tutor_wd_sys[\s\S]*?)`\)/)
+  const m = FUENTE.match(/bloque\(`\n(import sys as _tutor_wd_sys[\s\S]*?)`\)/)
   const bloque = m?.[1]
-  if (!bloque) throw new Error("no se encontro el bootstrap del watchdog en CodeEditor.tsx")
+  if (!bloque) throw new Error("no se encontro el bootstrap del watchdog en pythonBootstrap.ts")
   return bloque
 }
 
@@ -93,7 +93,7 @@ function bloqueDelWatchdog(): string {
 function bloqueDelInput(): string {
   const m = FUENTE.match(/"import builtins as __tutor_builtins\\n" \+\n([\s\S]*?)\n\s*\)/)
   const cuerpo = m?.[1]
-  if (!cuerpo) throw new Error("no se encontro el override de input() en CodeEditor.tsx")
+  if (!cuerpo) throw new Error("no se encontro el override de input() en pythonBootstrap.ts")
   const trozos = cuerpo.match(/"((?:[^"\\]|\\.)*)"/g) ?? []
   return `import builtins as __tutor_builtins\n${trozos
     .map((t) => JSON.parse(t) as string)

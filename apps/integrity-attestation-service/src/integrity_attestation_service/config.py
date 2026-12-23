@@ -5,8 +5,8 @@ ADR-021 — registro externo auditable. La separacion dev/produccion es central:
   `make test` y el dev loop funcionen sin claves reales ni red.
 - Produccion (piloto UTN): clave generada por director de informatica UTN,
   vive en infraestructura institucional separada del cluster del piloto. Si la
-  pubkey activa coincide con la dev key Y `environment=production`, el servicio
-  rechaza arrancar (failsafe contra deploy accidental con clave de juguete).
+  pubkey activa coincide con la dev key y `environment` no es `development` ni
+  `test`, el servicio rechaza arrancar (failsafe contra deploy accidental con clave de juguete).
 """
 
 from functools import lru_cache

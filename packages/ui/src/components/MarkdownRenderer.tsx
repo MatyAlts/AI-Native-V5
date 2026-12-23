@@ -81,6 +81,13 @@ const COMPONENTES: Components = {
     if (fuente !== null) return <DiagramaFlujo fuente={fuente} className="my-3" />
     return <pre {...props}>{children}</pre>
   },
+  // Las imagenes remotas no se cargan: se muestran como enlace.
+  img: ({ src, alt }) =>
+    typeof src === "string" && src ? (
+      <a href={src} target="_blank" rel="noopener noreferrer" className="underline">
+        {alt || src}
+      </a>
+    ) : null,
   // Override code para distinguir bloque vs inline.
   code: ({ className, children, ...props }) => {
     const match = /language-(\w+)/.exec(className ?? "")

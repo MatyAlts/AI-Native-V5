@@ -42,8 +42,16 @@ DEV_PUBKEY_ID = "26f7cf0749b5"  # golden, verificado por test_dev_pubkey_id_es_e
 _FINAL_CHAIN_HASH_LEN = 64
 
 
+# Unicos entornos en los que se admite la clave de ejemplo del repo.
+_ENTORNOS_CON_CLAVE_DE_EJEMPLO = frozenset({"development", "test"})
+
+
 class DevKeyInProductionError(RuntimeError):
-    """Failsafe: deploy con dev key en environment=production."""
+    """Failsafe: clave de ejemplo fuera de los entornos development y test."""
+
+
+class KeyPairMismatchError(RuntimeError):
+    """La clave publica del archivo no corresponde a la privada cargada."""
 
 
 def compute_canonical_buffer(
@@ -122,22 +130,33 @@ def load_keypair_with_failsafe(
     public_path: Path,
     environment: str,
 ) -> tuple[Ed25519PrivateKey, Ed25519PublicKey, str]:
-    """Carga el keypair y aplica failsafe contra deploy con dev key en produccion.
+    """Carga el keypair, comprueba que coincide y rechaza la clave de ejemplo fuera de development/test.
 
     Devuelve (private_key, public_key, signer_pubkey_id).
 
     Raises:
-        DevKeyInProductionError: si environment=='production' y la pubkey
-            activa coincide con la dev key conocida (DEV_PUBKEY_ID).
+        DevKeyInProductionError: si la clave activa es la de ejemplo y el
+            entorno no es exactamente development o test.
+        KeyPairMismatchError: si la publica del archivo no deriva de la privada.
     """
     private_key = load_private_key(private_path)
-    public_key = load_public_key(public_path)
-    pubkey_id = compute_signer_pubkey_id(public_key)
+    file_public_key = load_public_key(public_path)
 
-    if environment == "production" and pubkey_id == DEV_PUBKEY_ID:
+    # La publica efectiva se deriva de la privada: es la que verifica las firmas.
+    public_key = private_key.public_key()
+    pubkey_id = compute_signer_pubkey_id(public_key)
+    if compute_signer_pubkey_id(file_public_key) != pubkey_id:
+        raise KeyPairMismatchError(
+            "Refusing to start: the public key file does not match the loaded private key."
+        )
+
+    if (
+        pubkey_id == DEV_PUBKEY_ID
+        and environment.strip().lower() not in _ENTORNOS_CON_CLAVE_DE_EJEMPLO
+    ):
         raise DevKeyInProductionError(
-            f"Refusing to start: dev key (pubkey_id={pubkey_id}) detected with "
-            f"environment=production. Set ATTESTATION_PRIVATE_KEY_PATH and "
+            f"Refusing to start: dev key (pubkey_id={pubkey_id}) is only allowed with "
+            f"environment=development or test. Set ATTESTATION_PRIVATE_KEY_PATH and "
             f"ATTESTATION_PUBLIC_KEY_PATH to institutional keys."
         )
 

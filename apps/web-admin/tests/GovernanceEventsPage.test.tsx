@@ -303,3 +303,15 @@ describe("GovernanceEventsPage — la otra mitad del \"solo\"", () => {
     }
   })
 })
+
+describe("escapeCsvCell", () => {
+  it("antepone comilla simple a celdas que parecen formulas", async () => {
+    const { escapeCsvCell } = await import("../src/pages/GovernanceEventsPage")
+    expect(escapeCsvCell("=1+1")).toBe("'=1+1")
+    expect(escapeCsvCell("@x")).toBe("'@x")
+    expect(escapeCsvCell("-2")).toBe("'-2")
+    expect(escapeCsvCell("+2")).toBe("'+2")
+    expect(escapeCsvCell('=a,"b"')).toBe('"\'=a,""b"""')
+    expect(escapeCsvCell("normal")).toBe("normal")
+  })
+})

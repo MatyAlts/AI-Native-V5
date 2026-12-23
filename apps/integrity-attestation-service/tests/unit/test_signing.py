@@ -12,10 +12,13 @@ from pathlib import Path
 from uuid import UUID
 
 import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from integrity_attestation_service.services.signing import (
     DEV_PUBKEY_ID,
     SCHEMA_VERSION,
     DevKeyInProductionError,
+    KeyPairMismatchError,
     compute_canonical_buffer,
     compute_signer_pubkey_id,
     load_keypair_with_failsafe,
@@ -264,3 +267,62 @@ def test_load_keypair_failsafe_dev_key_en_production_falla() -> None:
 def test_load_private_key_falla_con_archivo_inexistente() -> None:
     with pytest.raises(FileNotFoundError):
         load_private_key(Path("/nonexistent/path/key.pem"))
+
+
+def _escribir_par(
+    directorio: Path, nombre: str, priv: Ed25519PrivateKey, pub_de: Ed25519PrivateKey
+) -> tuple[Path, Path]:
+    """Escribe un par efimero: privada de `priv`, publica derivada de `pub_de`."""
+    priv_path = directorio / f"{nombre}-private.pem"
+    pub_path = directorio / f"{nombre}-public.pem"
+    priv_path.write_bytes(
+        priv.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+    )
+    pub_path.write_bytes(
+        pub_de.public_key().public_bytes(
+            serialization.Encoding.PEM,
+            serialization.PublicFormat.SubjectPublicKeyInfo,
+        )
+    )
+    return priv_path, pub_path
+
+
+@pytest.mark.parametrize("entorno", ["prod", "staging", "", "Production", "  production "])
+def test_clave_de_ejemplo_se_rechaza_fuera_de_development_y_test(entorno: str) -> None:
+    with pytest.raises(DevKeyInProductionError):
+        load_keypair_with_failsafe(_DEV_PRIVATE, _DEV_PUBLIC, entorno)
+
+
+@pytest.mark.parametrize("entorno", ["development", "test", " Test ", "DEVELOPMENT"])
+def test_clave_de_ejemplo_se_acepta_en_development_y_test(entorno: str) -> None:
+    _, _, pubkey_id = load_keypair_with_failsafe(_DEV_PRIVATE, _DEV_PUBLIC, entorno)
+    assert pubkey_id == DEV_PUBKEY_ID
+
+
+def test_par_que_no_coincide_se_rechaza(tmp_path: Path) -> None:
+    a = Ed25519PrivateKey.generate()
+    b = Ed25519PrivateKey.generate()
+    priv_path, pub_path = _escribir_par(tmp_path, "mezcla", a, b)
+    with pytest.raises(KeyPairMismatchError):
+        load_keypair_with_failsafe(priv_path, pub_path, "production")
+
+
+def test_privada_de_ejemplo_con_publica_distinta_se_rechaza(tmp_path: Path) -> None:
+    dev = load_private_key(_DEV_PRIVATE)
+    otra = Ed25519PrivateKey.generate()
+    priv_path, pub_path = _escribir_par(tmp_path, "mezcla2", dev, otra)
+    with pytest.raises(KeyPairMismatchError):
+        load_keypair_with_failsafe(priv_path, pub_path, "production")
+
+
+def test_par_coherente_propio_carga_en_production(tmp_path: Path) -> None:
+    k = Ed25519PrivateKey.generate()
+    priv_path, pub_path = _escribir_par(tmp_path, "propio", k, k)
+    _, pub, pubkey_id = load_keypair_with_failsafe(priv_path, pub_path, "production")
+    assert pubkey_id == compute_signer_pubkey_id(k.public_key())
+    assert pubkey_id != DEV_PUBKEY_ID
+    assert pub is not None

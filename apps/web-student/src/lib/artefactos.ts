@@ -74,6 +74,20 @@ function pruneViejos(ahora: number): void {
   }
 }
 
+/** Borra todos los borradores locales (se usa al cerrar sesión). Best-effort. */
+export function limpiarArtefactos(): void {
+  try {
+    const claves: string[] = []
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const k = window.localStorage.key(i)
+      if (k?.startsWith(PREFIX)) claves.push(k)
+    }
+    for (const k of claves) window.localStorage.removeItem(k)
+  } catch {
+    // sin storage disponible: nada que limpiar
+  }
+}
+
 /** Guarda (pisando) el código del ejercicio. Best-effort: nunca tira. */
 export function saveArtefactoDraft(scopeId: string, draft: ArtefactoDraft): void {
   const saved_at = Date.now()

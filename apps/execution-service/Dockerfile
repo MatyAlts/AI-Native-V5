@@ -28,4 +28,9 @@ ENV PATH="/app/.venv/bin:$PATH" \
 # alguna vez la tuviera, la migracion NO va acá con tolerancia a error — el
 # patron de "arrancar igual si la migracion falla" convierte un despliegue roto
 # en uno aparentemente exitoso (tarea 2.5 de la change).
+# Proceso sin privilegios: el codigo en /app queda de solo lectura y el
+# servicio no escribe en disco (PYTHONDONTWRITEBYTECODE=1).
+RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin app
+USER app
+
 ENTRYPOINT ["/app/.venv/bin/python", "-m", "uvicorn", "execution_service.main:app", "--host", "0.0.0.0", "--port", "8013"]
