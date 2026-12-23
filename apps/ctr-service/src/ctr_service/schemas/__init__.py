@@ -118,3 +118,7 @@ class ChainVerificationResult(BaseModel):
     failing_seq: int | None = None
     integrity_compromised: bool
     message: str
+    hashes_validos: bool = True
+    seq_contiguo: bool = True
+    conteo_coincide: bool = True
+    ancla_coincide: bool = True

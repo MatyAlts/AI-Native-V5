@@ -45,6 +45,31 @@ BANDERAS = [
 ]
 
 
+class _Pipe:
+    """Pipe falso de solo lectura: entrega `datos` y despues EOF."""
+
+    def __init__(self, datos: bytes = b"") -> None:
+        self._datos = datos
+
+    async def read(self, n: int = -1) -> bytes:
+        bloque, self._datos = self._datos[:n], self._datos[n:]
+        return bloque
+
+
+class _Entrada:
+    def __init__(self, capturado: dict, clave: str, como_lista: bool = False) -> None:
+        self._c, self._k, self._l = capturado, clave, como_lista
+
+    def write(self, datos: bytes) -> None:
+        self._c[self._k] = [datos.decode()] if self._l else datos.decode()
+
+    async def drain(self) -> None:
+        pass
+
+    def close(self) -> None:
+        pass
+
+
 def _tc(i: int, stdin: str, expected: str, publico: bool = True) -> TestCase:
     return TestCase(
         id=f"t{i}",
@@ -105,10 +130,9 @@ async def test_c04_python_corre_con_las_mismas_banderas_que_java(monkeypatch) ->
 
     class _Proc:
         returncode = 0
-
-        async def communicate(self, data: bytes) -> tuple[bytes, bytes]:
-            capturado["stdin"] = [data.decode()]
-            return b"6\n", b""
+        stdin = _Entrada(capturado, "stdin", como_lista=True)
+        stdout = _Pipe(b"6\n")
+        stderr = _Pipe()
 
         def kill(self) -> None:
             pass
@@ -243,9 +267,9 @@ async def test_n03_los_ocultos_de_python_no_filtran(runner_falso) -> None:
 async def test_n05_sys_exit_101_en_python_no_es_error_de_compilacion(monkeypatch) -> None:
     class _Proc:
         returncode = 101
-
-        async def communicate(self, data: bytes) -> tuple[bytes, bytes]:
-            return b"", b""
+        stdin = _Entrada({}, "stdin")
+        stdout = _Pipe()
+        stderr = _Pipe()
 
         def kill(self) -> None:
             pass

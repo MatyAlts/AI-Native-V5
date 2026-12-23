@@ -136,6 +136,11 @@ services:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD requerido}
       POSTGRES_DB: postgres
+      # Las lee init-dbs.sql (\getenv) en el primer arranque del volumen.
+      ACADEMIC_DB_PASSWORD: ${ACADEMIC_DB_PASSWORD:?ACADEMIC_DB_PASSWORD requerido}
+      CTR_DB_PASSWORD: ${CTR_DB_PASSWORD:?CTR_DB_PASSWORD requerido}
+      CLASSIFIER_DB_PASSWORD: ${CLASSIFIER_DB_PASSWORD:?CLASSIFIER_DB_PASSWORD requerido}
+      CONTENT_DB_PASSWORD: ${CONTENT_DB_PASSWORD:?CONTENT_DB_PASSWORD requerido}
     volumes:
       - pg_data:/var/lib/postgresql/data
       - ./postgres/init-dbs.sql:/docker-entrypoint-initdb.d/01-init-dbs.sql:ro
@@ -296,8 +301,9 @@ services:
       # PDF de las correcciones (services/correccion_pdf.py), bucket propio.
       STORAGE: s3
       S3_ENDPOINT: http://minio:9000
-      S3_ACCESS_KEY: ${MINIO_ROOT_USER}
-      S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
+      # Usuario propio de este servicio; si no se define, usa el de MinIO.
+      S3_ACCESS_KEY: ${MINIO_EVALUATION_ACCESS_KEY:-${MINIO_ROOT_USER}}
+      S3_SECRET_KEY: ${MINIO_EVALUATION_SECRET_KEY:-${MINIO_ROOT_PASSWORD}}
       S3_BUCKET_CORRECCIONES: correcciones
     depends_on:
       postgres:
@@ -420,8 +426,9 @@ services:
       # platform_ops.storage.build_storage lee STORAGE y S3_*, no MINIO_*.
       STORAGE: s3
       S3_ENDPOINT: http://minio:9000
-      S3_ACCESS_KEY: ${MINIO_ROOT_USER}
-      S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
+      # Usuario propio de este servicio; si no se define, usa el de MinIO.
+      S3_ACCESS_KEY: ${MINIO_CONTENT_ACCESS_KEY:-${MINIO_ROOT_USER}}
+      S3_SECRET_KEY: ${MINIO_CONTENT_SECRET_KEY:-${MINIO_ROOT_PASSWORD}}
       S3_BUCKET_MATERIALS: materials
       AI_GATEWAY_URL: http://ai-gateway:8011
     depends_on:

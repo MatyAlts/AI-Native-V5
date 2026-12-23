@@ -35,10 +35,12 @@
 import { createHash } from "node:crypto"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
+import type { InterpreteAislado } from "@platform/ui"
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { CodeEditor } from "../src/components/CodeEditor"
 import type { TestCasePublic } from "../src/lib/api"
+import { reemplazarInterpretePythonParaTests } from "../src/lib/interpretePython"
 import { editoresCreados, resetMonacoMock } from "./_monacoMock"
 import { correrConPython3 } from "./_python3"
 
@@ -48,7 +50,6 @@ vi.mock("../src/lib/runRemote", () => ({ runRemote: vi.fn() }))
 
 let trazadorPython = ""
 const llamadas: string[] = []
-let anteriorLoadPyodide: typeof window.loadPyodide
 
 async function cargarTrazador(): Promise<void> {
   const ruta = "../src/lib/pasoAPasoPython"
@@ -59,30 +60,30 @@ async function cargarTrazador(): Promise<void> {
 }
 
 function instalarPyodidePython3(): void {
-  anteriorLoadPyodide = window.loadPyodide
+  // el editor llama al interprete aislado (`llamar(fn, args)`). El doble
+  // arma la misma expresion que el recuadro (`fn(__ia_a0, ...)`, args como
+  // globales) y la corre con python3 local.
   const globales: Record<string, unknown> = {}
-  const api = {
-    runPythonAsync: async (codigo: string): Promise<unknown> => {
+  const doble: InterpreteAislado = {
+    llamar: async (fn: string, args: string[]): Promise<string> => {
+      const nombres = args.map((_, i) => `__ia_a${i}`)
+      args.forEach((a, i) => {
+        globales[`__ia_a${i}`] = a
+      })
+      const codigo = `${fn}(${nombres.join(", ")})`
       llamadas.push(codigo)
-      if (codigo.includes("def __tutor_trazar(")) return undefined // bootstrap
-      if (codigo.includes("__tutor_trazar(")) {
+      if (fn === "__tutor_listo") return "listo"
+      if (fn === "__tutor_trazar") {
         if (!trazadorPython) throw new Error("falta TRAZADOR_PYTHON")
-        return correrConPython3(trazadorPython, globales, codigo).valor
+        return String(correrConPython3(trazadorPython, globales, codigo).valor)
       }
-      if (codigo.includes("__tutor_run_tests(")) return "[]"
-      return undefined
+      if (fn === "__tutor_run_tests") return "[]"
+      return ""
     },
-    setStdout: () => {},
-    setStderr: () => {},
-    setStdin: () => {},
-    globals: {
-      set: (nombre: string, valor: unknown) => {
-        globales[nombre] = valor
-      },
-    },
+    destruir: () => {},
+    estaListo: () => false,
   }
-  window.loadPyodide = async () =>
-    api as unknown as Awaited<ReturnType<NonNullable<typeof window.loadPyodide>>>
+  reemplazarInterpretePythonParaTests(doble)
 }
 
 let promptOriginal: typeof window.prompt
@@ -97,7 +98,7 @@ beforeEach(async () => {
 })
 
 afterEach(() => {
-  window.loadPyodide = anteriorLoadPyodide as NonNullable<typeof window.loadPyodide>
+  reemplazarInterpretePythonParaTests(null)
   window.prompt = promptOriginal
 })
 
@@ -328,19 +329,23 @@ describe("N01 · Ejecutar y Probar en Python no cambian", () => {
     expect(llamo("__tutor_trazar")).toBe(false)
   })
 
+  // aislamiento de Pyodide: los tres bloques Python se MOVIERON de
+  // `CodeEditor.tsx` a `lib/pythonBootstrap.ts` byte a byte, porque el editor ya
+  // no los ejecuta en el hilo de la app sino que los carga en el recuadro de
+  // origen opaco. Los HASH_* NO cambian; lo que cambia, a proposito, es el
+  // archivo fuente y las anclas del regex (`bloque(...)` en vez de
+  // `runPythonAsync(...)`).
   it("el Python de Ejecutar y Probar (watchdog, input, runner) queda byte a byte", () => {
-    const fuente = readFileSync(join(__dirname, "../src/components/CodeEditor.tsx"), "utf-8")
+    const fuente = readFileSync(join(__dirname, "../src/lib/pythonBootstrap.ts"), "utf-8")
     const sha = (s: string | undefined) => {
-      expect(s, "no se encontró el bloque en CodeEditor.tsx").toBeTruthy()
+      expect(s, "no se encontró el bloque en pythonBootstrap.ts").toBeTruthy()
       return createHash("sha256").update(s!).digest("hex")
     }
-    const watchdog = fuente.match(
-      /runPythonAsync\(`\n(import sys as _tutor_wd_sys[\s\S]*?)`\)/,
-    )?.[1]
+    const watchdog = fuente.match(/bloque\(`\n(import sys as _tutor_wd_sys[\s\S]*?)`\)/)?.[1]
     const input = fuente.match(
       /"import builtins as __tutor_builtins\\n" \+\n([\s\S]*?)\n\s*\)/,
     )?.[1]
-    const runner = fuente.match(/runPythonAsync\(`\n(import io as _tutor_io[\s\S]*?)`\)/)?.[1]
+    const runner = fuente.match(/bloque\(`\n(import io as _tutor_io[\s\S]*?)`\)/)?.[1]
     expect({ watchdog: sha(watchdog), input: sha(input), runner: sha(runner) }).toEqual({
       watchdog: HASH_WATCHDOG,
       input: HASH_INPUT,

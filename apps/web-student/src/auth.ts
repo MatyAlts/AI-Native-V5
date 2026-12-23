@@ -3,6 +3,7 @@
 // -> main.tsx, que causaba "Cannot access 'routeTree' before initialization" al
 // re-evaluar el entry via HMR.
 import { v5 as uuidv5 } from "uuid"
+import { limpiarArtefactos } from "./lib/artefactos"
 
 const CLERK_PUBLISHABLE_KEY = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY as string
 // Dev sin Clerk: si no hay publishable key, hardcodeamos un alumno del seed.
@@ -31,6 +32,9 @@ const CLERK_PSEUDONYM_NAMESPACE = "8f9d2c4a-7b1e-5d3f-9a8c-1e2b3c4d5e6f"
 const CLERK_PSEUDONYM_STORAGE_KEY = "clerkDerivedUserId"
 const LEGACY_PSEUDONYM_VERSION_KEY = "clerkDerivedUserIdVersion"
 const PSEUDONYM_ALGO_VERSION = "v5-2026-05-29"
+// Dueño de los borradores locales. Clave aparte: sobrevive a
+// `clearClerkUserId`, que corre tambien mientras Clerk todavia carga.
+const DUENO_BORRADORES_KEY = "borradoresDueno"
 
 /**
  * UUID determinista desde Clerk user.id → student_pseudonym valido para el CTR.
@@ -71,6 +75,11 @@ export function setClerkUserId(clerkId: string) {
   // No existe ninguna cadena CTR legacy que preservar, asi que derivar siempre
   // es seguro y NO rompe el append-only.
   const uuid = clerkIdToUuid(clerkId)
+  // Entra otro usuario en este navegador: sus borradores no son los que hay.
+  // Sin dueño registrado (borradores previos a esta clave) se conservan.
+  const dueno = localStorage.getItem(DUENO_BORRADORES_KEY)
+  if (dueno && dueno !== uuid) limpiarArtefactos()
+  localStorage.setItem(DUENO_BORRADORES_KEY, uuid)
   _currentUserUuid = uuid
   localStorage.setItem(CLERK_PSEUDONYM_STORAGE_KEY, uuid)
   localStorage.setItem(LEGACY_PSEUDONYM_VERSION_KEY, PSEUDONYM_ALGO_VERSION)
@@ -80,6 +89,13 @@ export function clearClerkUserId() {
   _currentUserUuid = null
   localStorage.removeItem(CLERK_PSEUDONYM_STORAGE_KEY)
   localStorage.removeItem(LEGACY_PSEUDONYM_VERSION_KEY)
+}
+
+// Solo con la sesion cerrada de verdad (Clerk cargado y sin sesion), nunca
+// por el solo hecho de no tener usuario todavia.
+export function olvidarBorradores() {
+  limpiarArtefactos()
+  localStorage.removeItem(DUENO_BORRADORES_KEY)
 }
 
 // Dev sin Clerk: fija el UUID del alumno hardcodeado SIN pasar por

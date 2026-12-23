@@ -79,4 +79,14 @@ describe("HU-033 · recuadro aislado para el HTML del campus", () => {
     )
     expect(titulos).toHaveLength(0)
   })
+
+  it("la politica no admite marcos ni medios remotos y el recuadro esta rotulado", () => {
+    const doc = recuadro().getAttribute("srcdoc") ?? ""
+    const csp = /content="([^"]+)"/i.exec(doc)?.[1] ?? ""
+    expect(csp).not.toMatch(/frame-src/)
+    expect(csp).not.toMatch(/media-src https/)
+    expect(csp).not.toMatch(/font-src https/)
+    expect(csp).toMatch(/connect-src 'none'/)
+    expect(document.body.textContent).toContain("Contenido del docente")
+  })
 })

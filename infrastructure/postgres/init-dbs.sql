@@ -16,10 +16,23 @@
 
 -- ── Usuarios ─────────────────────────────────────────────────────────
 
-CREATE USER academic_user   WITH PASSWORD 'academic_pass';
-CREATE USER ctr_user        WITH PASSWORD 'ctr_pass';
-CREATE USER classifier_user WITH PASSWORD 'classifier_pass';
-CREATE USER content_user    WITH PASSWORD 'content_pass';
+-- Las contrasenas salen del entorno del contenedor (\getenv, psql >= 15; la imagen
+-- es pg16). En produccion el compose las exige (ACADEMIC_DB_PASSWORD, etc.).
+-- Si la variable no esta definida (dev local, CI) se usa el default de desarrollo,
+-- que NO debe usarse en produccion: scripts/check-default-db-passwords.sh lo detecta.
+\getenv acad_pw ACADEMIC_DB_PASSWORD
+\if :{?acad_pw} \else \set acad_pw academic_pass \endif
+\getenv ctr_pw CTR_DB_PASSWORD
+\if :{?ctr_pw} \else \set ctr_pw ctr_pass \endif
+\getenv clf_pw CLASSIFIER_DB_PASSWORD
+\if :{?clf_pw} \else \set clf_pw classifier_pass \endif
+\getenv cnt_pw CONTENT_DB_PASSWORD
+\if :{?cnt_pw} \else \set cnt_pw content_pass \endif
+
+CREATE USER academic_user   WITH PASSWORD :'acad_pw';
+CREATE USER ctr_user        WITH PASSWORD :'ctr_pw';
+CREATE USER classifier_user WITH PASSWORD :'clf_pw';
+CREATE USER content_user    WITH PASSWORD :'cnt_pw';
 -- identity_user role removed alongside identity_store (BUG-25, Option A,
 -- session 2026-04-21). Restore here if F8+ reintroduces the identity DB.
 

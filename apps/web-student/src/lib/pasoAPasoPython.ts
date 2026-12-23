@@ -66,6 +66,8 @@ export interface OpcionesDepuradorPython {
 
 export const TRAZADOR_PYTHON = String.raw`
 def __tutor_trazar(codigo, entradas_json, max_pasos):
+    # el recuadro aislado recibe todo como string (postMessage).
+    max_pasos = int(max_pasos)
     import ast as _t_ast
     import builtins as _t_builtins
     import json as _t_json

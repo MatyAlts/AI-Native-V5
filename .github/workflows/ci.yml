@@ -48,6 +48,9 @@ jobs:
       - name: Ruff format check
         run: uv run ruff format --check .
 
+      - name: Dockerfiles con usuario sin root
+        run: python3 scripts/check-dockerfiles-user.py
+
   check-docs:
     name: Docs drift (CLAUDE.md)
     runs-on: ubuntu-latest
@@ -585,10 +588,12 @@ jobs:
       - name: Alembic upgrade academic
         # working-directory a nivel step PISA el default del workflow y es
         # relativo al workspace root — por eso lleva el prefijo completo.
+        # Se migra con el administrador del servicio: las migraciones definen
+        # parametros de sesion y crean extensiones.
         working-directory: apps/academic-service
         env:
-          ACADEMIC_DB_URL: postgresql+asyncpg://academic_user:academic_pass@localhost:5432/academic_main
-        run: uv run alembic upgrade head || echo "No migrations yet (expected in F0)"
+          ACADEMIC_DB_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/academic_main
+        run: uv run alembic upgrade head
 
   build:
     name: Build Docker images
@@ -693,12 +698,39 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+  contenido-imagen:
+    name: Contenido de la imagen
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: [test-unit]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - name: Build de una imagen representativa
+        uses: docker/build-push-action@ca052bb54ab0790a636c9b5f226502c73d547a25 # v5
+        with:
+          context: .
+          file: apps/api-gateway/Dockerfile
+          load: true
+          push: false
+          tags: platform/api-gateway:contenido
+
+      - name: La imagen no lleva .git ni archivos .env
+        run: |
+          docker run --rm --entrypoint sh platform/api-gateway:contenido -c \
+            'test ! -e /app/.git && [ -z "$(find /app -maxdepth 3 -name ".env*" -not -path "*/.venv/*")" ]'
+
   security-scan:
     name: Security scan
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: init-dbs.sql sin contrasenas escritas
+        run: bash scripts/check-default-db-passwords.sh --static
 
       - name: Trivy filesystem scan
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
@@ -711,3 +743,69 @@ jobs:
           # commiteada a proposito (ADR-021) — ver .trivyignore.yaml, que la
           # ignora SOLO por su ruta (cualquier otra private key sigue fallando).
           trivyignores: ".trivyignore.yaml"
+
+  rls-cuatro-bases:
+    name: Aislamiento por tenant (4 bases)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: localhost
+      PGPORT: "5432"
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      AISLAMIENTO_BASE_DESCARTABLE: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@caf0cab7a618c569241d31dcd442f54681755d39 # v3
+
+      - name: Setup Python
+        run: uv python install ${{ env.PYTHON_VERSION }}
+
+      - name: Install deps
+        run: uv sync --all-packages --locked
+
+      - name: Pruebas del normalizador de policies
+        run: uv run pytest tests/scripts/test_check_rls.py -q
+
+      - name: Generar contrasenas efimeras de los roles de aplicacion
+        # Se generan en este job, se enmascaran y viven solo en su entorno.
+        run: |
+          for v in ACADEMIC CTR CLASSIFIER CONTENT; do
+            p="$(openssl rand -hex 16)"
+            echo "::add-mask::$p"
+            echo "RLS_PWD_$v=$p" >> "$GITHUB_ENV"
+          done
+
+      - name: Crear bases, migrar y crear roles de aplicacion
+        # Las migraciones se corren con el administrador del servicio de
+        # Postgres (crean extensiones y definen parametros de sesion). Los roles
+        # de aplicacion se crean despues, sin superusuario ni BYPASSRLS.
+        run: |
+          PATH="$PWD/.venv/bin:$PATH" bash scripts/preparar-bases-rls.sh > "$RUNNER_TEMP/urls-app.env"
+          while IFS= read -r linea; do
+            echo "::add-mask::${linea#*=}"
+            echo "$linea" >> "$GITHUB_ENV"
+          done < "$RUNNER_TEMP/urls-app.env"
+          for par in ACADEMIC:academic_main CTR:ctr_store CLASSIFIER:classifier_db CONTENT:content_db; do
+            echo "${par%%:*}_ADMIN_URL=postgresql+asyncpg://postgres:postgres@localhost:5432/${par##*:}" >> "$GITHUB_ENV"
+          done
+
+      - name: Verificar policies, RLS forzado y rol sin privilegios
+        run: uv run python scripts/check-rls.py --runtime --strict
+
+      - name: Prueba de aislamiento entre tenants y entre bases
+        run: uv run python scripts/test-aislamiento-cruzado.py

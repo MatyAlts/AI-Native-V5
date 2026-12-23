@@ -119,6 +119,24 @@ describe("2.1 · vista de solo lectura", () => {
     // Sólo GET.
     expect(metodos().every((m) => m === "GET")).toBe(true)
   })
+
+  it("la vista scrollea: el código no queda cortado debajo de una consigna larga", async () => {
+    // El layout raíz es `h-dvh overflow-hidden` y no scrollea: cada página
+    // tiene que traer su propio scroll (como ExerciseListView). Sin esto, con
+    // una consigna larga «Tu código» quedaba fuera de pantalla y sin barra
+    // (reporte de un docente con rol alumno, 21/12/2026).
+    setupFetchMock({
+      [`/api/v1/episodes/${EP}`]: () => ESTADO_CERRADO,
+      [`/api/v1/tareas-practicas/${TP}/ejercicios`]: () => EJERCICIOS_TP,
+    })
+    montar()
+    const scroll = await screen.findByTestId("lectura-scroll")
+    expect(scroll.className).toContain("overflow-y-auto")
+    expect(scroll.className).toContain("flex-1")
+    expect(scroll.className).toContain("min-h-0")
+    expect(scroll.contains(screen.getByTestId("lectura-codigo"))).toBe(true)
+    expect(scroll.contains(screen.getByTestId("lectura-conversacion"))).toBe(true)
+  })
 })
 
 describe("2.2 · episodio abierto o ajeno", () => {
