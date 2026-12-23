@@ -568,6 +568,9 @@ async def seed_episodes_y_eventos(
             await _set_tenant(session, TENANT_UTN)
 
             # Limpieza idempotente — solo episodios de nuestros alumnos
+            # events es append-only en la base (trigger): solo en dev el
+            # seed lo saltea dentro de esta transaccion (requiere superusuario).
+            await session.execute(text("SET LOCAL session_replication_role = replica"))
             await session.execute(
                 text(
                     "DELETE FROM events WHERE episode_id IN ("
@@ -578,6 +581,7 @@ async def seed_episodes_y_eventos(
                 ),
                 {"t": str(TENANT_UTN), "c": str(COMISION_1)},
             )
+            await session.execute(text("SET LOCAL session_replication_role = DEFAULT"))
             await session.execute(
                 text(
                     "DELETE FROM episodes WHERE tenant_id = :t "

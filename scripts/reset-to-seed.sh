@@ -27,6 +27,10 @@ echo "==> Borrando estado generado (preserva seeds canonicos)..."
 # Episodios + eventos CTR (cascada: events -> episodes)
 docker exec platform-postgres psql -U postgres -d "$DB_CTR" -c "
   SET row_security = off;
+  -- events es append-only en la base (trigger). Este script es solo
+  -- de desarrollo y corre como superusuario: saltea los triggers de usuario
+  -- unicamente en esta sesion. Nunca contra una base de produccion.
+  SET session_replication_role = replica;
   TRUNCATE TABLE events, episodes RESTART IDENTITY CASCADE;
 " >/dev/null
 echo "  [OK] ctr_store: events + episodes vacios"

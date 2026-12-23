@@ -393,10 +393,14 @@ async def seed_ctr(ctr_url: str) -> list[tuple[UUID, UUID, datetime]]:
             await set_tenant(session, TENANT_ID)
 
             # Limpiar eventos + dead_letters + episodios del tenant
+            # events es append-only en la base (trigger): solo en dev el
+            # seed lo saltea dentro de esta transaccion (requiere superusuario).
+            await session.execute(text("SET LOCAL session_replication_role = replica"))
             await session.execute(
                 text("DELETE FROM events WHERE tenant_id = :t"),
                 {"t": str(TENANT_ID)},
             )
+            await session.execute(text("SET LOCAL session_replication_role = DEFAULT"))
             await session.execute(
                 text("DELETE FROM dead_letters WHERE tenant_id = :t"),
                 {"t": str(TENANT_ID)},
