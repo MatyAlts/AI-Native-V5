@@ -37,3 +37,32 @@ def ejercicio_anterior_completado(
     """True si todos los ejercicios que existen con orden menor estan
     completados (sin anteriores, True)."""
     return primer_anterior_sin_completar(ejercicio_orden, estados) is None
+
+
+# ── Quien puede abrir los ejercicios en cualquier orden ────────────────
+#
+# El docente que entra con "Ver como alumno" (HU-022) usa SU cuenta, inscripta
+# como un alumno mas, asi que le tocaba el mismo orden obligatorio que al
+# alumno. Para probar un TP necesita saltar al ejercicio que quiera.
+#
+# Quedan libres del orden: los admins y los docentes ASIGNADOS a la comision.
+# NUNCA "cualquiera con rol docente": el api-gateway corre con
+# `clerk_base_roles = "estudiante,docente"`, o sea que TODO usuario logueado
+# trae el rol `docente`; eximir por ese rol liberaria a todos los alumnos.
+# `superadmin` y `docente_admin` si son seguros: el gateway solo los da a los
+# emails de `CLERK_ADMIN_EMAILS`.
+
+ROLES_ADMIN: frozenset[str] = frozenset({"superadmin", "docente_admin"})
+
+
+def es_admin(roles: Iterable[str]) -> bool:
+    """True si entre los roles hay alguno de admin (nunca por `docente`)."""
+    return any(r in ROLES_ADMIN for r in roles)
+
+
+def es_docente_de_la_comision(user_id: object, docentes: Iterable[Mapping[str, Any]]) -> bool:
+    """True si `user_id` figura en `docentes` (la lista de `usuarios_comision`
+    de la comision, con la forma de `UsuarioComisionOut`). Un docente asignado
+    que todavia no se logueo viene con `user_id` None: no matchea a nadie."""
+    buscado = str(user_id)
+    return any(d.get("user_id") is not None and str(d.get("user_id")) == buscado for d in docentes)

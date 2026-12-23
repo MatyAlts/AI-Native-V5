@@ -60,6 +60,8 @@ from tutor_service.services.guardrails import (
 from tutor_service.services.guardrails import detect as detect_adversarial_default
 from tutor_service.services.orden_ejercicios import (
     ejercicio_anterior_completado,
+    es_admin,
+    es_docente_de_la_comision,
     primer_anterior_sin_completar,
 )
 from tutor_service.services.postprocess import infer_prompt_kind
@@ -318,12 +320,16 @@ class TutorCore:
         classifier_config_hash: str,
         model: str | None = None,
         ejercicio_id: UUID | None = None,
+        caller_roles: frozenset[str] = frozenset(),
     ) -> UUID:
         """Crea un nuevo episodio y emite EpisodioAbierto al CTR.
 
         Args:
             ejercicio_id: UUID del Ejercicio reusable del banco (ADR-047).
               None = TP monolítica sin ejercicio específico.
+            caller_roles: roles de quien abre. Con rol de admin, o si es
+              docente asignado a la comisión, no se exige el orden de los
+              ejercicios (ver `puede_abrir_en_cualquier_orden`).
             model: override del modelo para este episodio (F6 feature flags).
               Si None, usa self.default_model.
 
@@ -388,7 +394,18 @@ class TutorCore:
         # Si el ejercicio resuelto tiene orden N>1, los ejercicios que existen
         # con orden menor deben estar completados (HU-038). Falla soft: si el evaluation-service no responde,
         # se permite abrir el episodio.
-        if ejercicio_orden is not None and ejercicio_orden > 1:
+        # El docente que prueba el TP con "Ver como alumno" (HU-022) y los
+        # admins abren en cualquier orden; el alumno sigue con el orden.
+        if (
+            ejercicio_orden is not None
+            and ejercicio_orden > 1
+            and not await self.puede_abrir_en_cualquier_orden(
+                user_id=student_pseudonym,
+                roles=caller_roles,
+                comision_id=comision_id,
+                tenant_id=tenant_id,
+            )
+        ):
             await self._validate_ejercicio_secuencialidad(
                 problema_id=problema_id,
                 student_pseudonym=student_pseudonym,
@@ -2289,6 +2306,43 @@ class TutorCore:
                 )
             )
         return tarea
+
+    async def puede_abrir_en_cualquier_orden(
+        self,
+        user_id: UUID,
+        roles: frozenset[str],
+        comision_id: UUID,
+        tenant_id: UUID,
+    ) -> bool:
+        """True si quien abre no tiene que respetar el orden de los ejercicios.
+
+        Libres del orden: los admins (`superadmin`/`docente_admin`) y los
+        docentes asignados a la comisión (`usuarios_comision`). NUNCA por el
+        rol `docente`, que el gateway le da a todo usuario logueado (ver
+        `orden_ejercicios.py`).
+
+        Falla CERRADA: si el academic-service no responde, se trata como
+        alumno y se aplica el orden. Al revés, una caída liberaría el orden a
+        todos los alumnos.
+        """
+        if es_admin(roles):
+            return True
+        if self.academic is None:
+            return False
+        try:
+            docentes = await self.academic.list_docentes_comision(
+                comision_id=comision_id,
+                tenant_id=tenant_id,
+                caller_id=TUTOR_SERVICE_USER_ID,
+            )
+        except Exception:
+            logger.warning(
+                "list_docentes_comision failed for comision=%s; se aplica el orden",
+                comision_id,
+                exc_info=True,
+            )
+            return False
+        return es_docente_de_la_comision(user_id, docentes)
 
     async def _validate_ejercicio_secuencialidad(
         self,

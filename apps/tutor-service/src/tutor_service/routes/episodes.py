@@ -254,8 +254,37 @@ async def open_episode(
         classifier_config_hash=req.classifier_config_hash,
         model=model,
         ejercicio_id=req.ejercicio_id,
+        caller_roles=user.roles,
     )
     return OpenEpisodeResponse(episode_id=episode_id)
+
+
+class OrdenLibreResponse(BaseModel):
+    orden_libre: bool
+
+
+@router.get("/orden-libre", response_model=OrdenLibreResponse)
+async def orden_libre(
+    comision_id: UUID,
+    user: User = Depends(require_role("estudiante", "docente", "docente_admin", "superadmin")),
+) -> OrdenLibreResponse:
+    """Dice si quien llama puede abrir los ejercicios de los TP de la comisión
+    en cualquier orden (admins y docentes asignados; ver
+    `TutorCore.puede_abrir_en_cualquier_orden`).
+
+    Lo usa la lista de ejercicios del web-student para no dibujar el candado.
+    Es la MISMA regla que aplica `open_episode`: la pantalla no decide nada,
+    solo pregunta. Declarada antes de `GET /{episode_id}` para que
+    "orden-libre" no se lea como un episode_id.
+    """
+    tutor = _get_tutor()
+    libre = await tutor.puede_abrir_en_cualquier_orden(
+        user_id=user.id,
+        roles=user.roles,
+        comision_id=comision_id,
+        tenant_id=user.tenant_id,
+    )
+    return OrdenLibreResponse(orden_libre=libre)
 
 
 async def _emitir_con_heal(
