@@ -133,7 +133,7 @@ describe("FormularioEsquema con regla", () => {
     render(<FormularioEsquema esquema={CON_REGLA} inicial={null} onGuardar={onGuardar} />)
     fireEvent.click(screen.getByRole("button", { name: "Guardar" }))
     const caja = await screen.findByTestId("regimen-regla")
-    expect(caja.textContent).toContain("Regimen Verde")
+    await waitFor(() => expect(caja.textContent).toContain("Regimen Verde"))
     expect(caja.textContent).toContain("según la regla")
   })
 
