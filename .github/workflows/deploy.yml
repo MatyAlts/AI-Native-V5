@@ -26,6 +26,9 @@ on:
           - staging
           - production
 
+permissions:
+  contents: read
+
 jobs:
   deploy-staging:
     if: github.ref == 'refs/heads/main' && (github.event.inputs.environment == 'staging' || github.event_name == 'push')
@@ -33,11 +36,11 @@ jobs:
     timeout-minutes: 20
     environment: staging
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Setup kubectl and helm
-        uses: azure/setup-kubectl@v4
-      - uses: azure/setup-helm@v4
+        uses: azure/setup-kubectl@776406bce94f63e41d621b960d78ee25c8b76ede # v4
+      - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4
 
       - name: Configure kubeconfig
         run: echo "${{ secrets.KUBECONFIG_STAGING }}" | base64 -d > kubeconfig
@@ -65,15 +68,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: production  # requiere approval manual
-    needs: []
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Require 24h in staging
         run: scripts/check-staging-stability.sh 24
 
       - name: Setup tools
-        uses: azure/setup-helm@v4
+        uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4
 
       - name: Configure kubeconfig
         run: echo "${{ secrets.KUBECONFIG_PRODUCTION }}" | base64 -d > kubeconfig
