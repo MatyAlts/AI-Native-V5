@@ -1,3 +1,4 @@
+import "./zodSinEval"
 import { ClerkProvider, SignIn, SignedIn, SignedOut } from "@clerk/clerk-react"
 import { installApiFetchInterceptor } from "@platform/auth-client/fetch"
 import { ConfirmProvider, ErrorBoundary, initSentry } from "@platform/ui"
