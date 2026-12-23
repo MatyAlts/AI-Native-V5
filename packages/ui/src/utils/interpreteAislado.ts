@@ -18,9 +18,28 @@
  * infraestructura, nunca un veredicto: el siguiente `llamar` crea uno nuevo.
  */
 
-const CSP =
-  "default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' https://cdn.jsdelivr.net blob:; " +
-  "worker-src blob:; connect-src https://cdn.jsdelivr.net"
+export const PYODIDE_VERSION = "0.26.3"
+
+/**
+ * URL base de Pyodide. En los builds la sirve la propia app (`/pyodide/`, ver
+ * nginx-frontends.conf); el dev server de Vite no la tiene y usa el CDN.
+ * Tiene que ser absoluta: el recuadro tiene origen opaco.
+ */
+export function urlPyodide(servidaPorLaApp: boolean): string {
+  return servidaPorLaApp
+    ? `${window.location.origin}/pyodide/v${PYODIDE_VERSION}/`
+    : `https://cdn.jsdelivr.net/pyodide/v${PYODIDE_VERSION}/full/`
+}
+
+/** CSP del recuadro: solo puede cargar y pedir lo que cuelga de `pyodideUrl`. */
+function csp(pyodideUrl: string): string {
+  const { origin, pathname } = new URL(pyodideUrl)
+  const fuente = `${origin}${pathname}`
+  return (
+    `default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' ${fuente} blob:; ` +
+    `worker-src blob:; connect-src ${fuente}`
+  )
+}
 
 const IDENTIFICADOR = /^[A-Za-z_][A-Za-z0-9_]*$/
 const PLAZO_CARGA_MS = 120_000
@@ -112,9 +131,9 @@ const PUENTE = `(function(){
 })();`
 
 /** Documento (srcdoc) del recuadro: CSP primero, despues el puente. */
-export function documentoInterprete(): string {
+export function documentoInterprete(pyodideUrl: string): string {
   return (
-    `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${CSP}">` +
+    `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${csp(pyodideUrl)}">` +
     `<meta charset="utf-8"></head><body><script>${PUENTE.replace(/<\/script/gi, "<\\/script")}</script></body></html>`
   )
 }
@@ -202,7 +221,7 @@ export function crearInterpreteAislado(opciones: InterpreteAisladoOpciones): Int
     f.setAttribute("aria-hidden", "true")
     f.title = "Interprete de Python aislado"
     f.style.cssText = "position:absolute;width:0;height:0;border:0;visibility:hidden"
-    f.srcdoc = documentoInterprete()
+    f.srcdoc = documentoInterprete(opciones.pyodideUrl)
     iframe = f
     carga = new Promise<void>((ok, ko) => {
       cargaOk = ok

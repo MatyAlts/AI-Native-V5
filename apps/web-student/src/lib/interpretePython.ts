@@ -10,11 +10,16 @@
  * plazo vencido. La pagina nunca le pasa funciones ni referencias: solo
  * strings, y el veredicto se arma de este lado con el JSON que vuelve.
  */
-import { type InterpreteAislado, crearInterpreteAislado } from "@platform/ui"
+import {
+  type InterpreteAislado,
+  PYODIDE_VERSION,
+  crearInterpreteAislado,
+  urlPyodide,
+} from "@platform/ui"
 import { BOOTSTRAP_EDITOR_PYTHON } from "./pythonBootstrap"
 
-export const PYODIDE_VERSION = "0.26.3"
-export const PYODIDE_URL = `https://cdn.jsdelivr.net/pyodide/v${PYODIDE_VERSION}/full/`
+export { PYODIDE_VERSION }
+export const PYODIDE_URL = urlPyodide(import.meta.env.PROD)
 
 /** Margen sobre el presupuesto de computo antes de cortar el recuadro. */
 export const MARGEN_PLAZO_MS = 10_000

@@ -110,6 +110,11 @@ RUN if [ -z "${VITE_STUDENT_APP_URL:-}" ]; then unset VITE_STUDENT_APP_URL; else
  && pnpm --filter @platform/web-student build \
  && pnpm --filter @platform/web-landing build
 
+# Pyodide sale del paquete npm fijado en el lockfile (hash verificado al
+# instalar). Solo el nucleo: no se cargan paquetes adicionales.
+RUN mkdir /pyodide-dist && cd packages/ui/node_modules/pyodide \
+ && cp pyodide.js pyodide.asm.js pyodide.asm.wasm python_stdlib.zip pyodide-lock.json /pyodide-dist/
+
 # ─────────────────────────────────────────────────────────────────────
 # Stage 2: runtime nginx
 # ─────────────────────────────────────────────────────────────────────
@@ -134,6 +139,7 @@ COPY --from=builder /repo/apps/web-admin/dist/   /usr/share/nginx/html/admin/
 COPY --from=builder /repo/apps/web-teacher/dist/ /usr/share/nginx/html/teacher/
 COPY --from=builder /repo/apps/web-student/dist/ /usr/share/nginx/html/student/
 COPY --from=builder /repo/apps/web-landing/dist/ /usr/share/nginx/html/landing/
+COPY --from=builder /pyodide-dist/ /usr/share/nginx/html/pyodide/v0.26.3/
 # Red de seguridad: ningun sourcemap se sirve.
 RUN find /usr/share/nginx/html -name '*.map' -delete
 

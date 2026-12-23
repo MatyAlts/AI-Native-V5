@@ -44,10 +44,9 @@
  */
 
 import { salidaCoincide } from "@platform/contracts/comparacion-salida"
-import { crearInterpreteAislado } from "@platform/ui"
+import { crearInterpreteAislado, urlPyodide } from "@platform/ui"
 
-const PYODIDE_VERSION = "0.26.3"
-const PYODIDE_URL = `https://cdn.jsdelivr.net/pyodide/v${PYODIDE_VERSION}/full/`
+const PYODIDE_URL = urlPyodide(import.meta.env.PROD)
 // Presupuesto de computo por test_case (no de tiempo real: no hay input humano
 // aca). Protege el tab del docente contra un bucle infinito en la solucion.
 const CASE_TIMEOUT_SECONDS = 5
