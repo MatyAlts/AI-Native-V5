@@ -1,8 +1,10 @@
 """Configuración del servicio academic-service."""
 
 from functools import lru_cache
+from typing import Self
 
-from pydantic import Field, field_validator
+from platform_observability.arranque import exigir_configuracion
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -16,7 +18,9 @@ class Settings(BaseSettings):
     # Service
     service_name: str = "academic-service"
     service_port: int = 8002
-    environment: str = Field(default="development")
+    # Default `production`: si nadie declara el entorno se valida la configuracion
+    # (ver `_configuracion_segura`). Desarrollo local lo declara explicito.
+    environment: str = Field(default="production")
     log_level: str = Field(default="info")
     log_format: str = Field(default="json")
 
@@ -146,6 +150,15 @@ class Settings(BaseSettings):
     # endpoints /generate.
     # Override por env AI_GENERATION_MAX_CONCURRENCY.
     ai_generation_max_concurrency: int = Field(default=4, ge=1)
+
+    @model_validator(mode="after")
+    def _configuracion_segura(self) -> Self:
+        """Fuera de desarrollo no arranca con valores faltantes o de desarrollo."""
+        problemas: list[str] = []
+        if self.academic_db_url in ("", type(self).model_fields["academic_db_url"].default):
+            problemas.append("ACADEMIC_DB_URL: falta o es la de desarrollo")
+        exigir_configuracion("academic-service", self.environment, problemas)
+        return self
 
 
 @lru_cache

@@ -9,7 +9,7 @@ CRUD autoritativo del dominio académico: jerarquía institucional, períodos, c
 Desde la raíz del repo (los servicios leen `.env` relativo al CWD):
 
 ```bash
-uv run uvicorn academic_service.main:app --host 127.0.0.1 --port 8002 --reload
+ENVIRONMENT=development uv run uvicorn academic_service.main:app --host 127.0.0.1 --port 8002 --reload
 curl http://127.0.0.1:8002/health/live
 ```
 

@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import os
 from dataclasses import dataclass
 from functools import lru_cache
 from uuid import UUID
@@ -42,14 +41,14 @@ def get_job_store() -> ExportJobStore:
 
 
 def get_worker_salt() -> str:
-    """Salt de anonimización para el worker, desde env var.
+    """Salt de anonimización para el worker (``EXPORT_WORKER_SALT``).
 
-    Default dev (solo testing). Producción DEBE setear EXPORT_WORKER_SALT.
+    Fuera de desarrollo el servicio no arranca sin una propia: lo valida
+    ``Settings`` en ``config.py``.
     """
-    return os.environ.get(
-        "EXPORT_WORKER_SALT",
-        "default_dev_salt_change_in_production_please",
-    )
+    from analytics_service.config import settings
+
+    return settings.export_worker_salt
 
 
 # ── Factory que elige real vs stub ────────────────────────────────────

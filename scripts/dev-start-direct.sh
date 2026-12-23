@@ -11,6 +11,7 @@ mkdir -p .dev-logs
 UVICORN="$PWD/.venv/bin/uvicorn"
 PY="$PWD/.venv/bin/python"
 
+export ENVIRONMENT="${ENVIRONMENT:-development}"
 export LLM_PROVIDER="${LLM_PROVIDER:-mock}"
 export EMBEDDER="${EMBEDDER:-mock}"
 export RERANKER="${RERANKER:-identity}"

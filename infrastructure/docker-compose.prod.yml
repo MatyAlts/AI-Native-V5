@@ -325,6 +325,8 @@ services:
       ACADEMIC_DB_URL: postgresql+asyncpg://academic_user:${ACADEMIC_DB_PASSWORD}@postgres:5432/academic_main
       CTR_STORE_URL: postgresql+asyncpg://ctr_user:${CTR_DB_PASSWORD:?CTR_DB_PASSWORD requerido}@postgres:5432/ctr_store
       CLASSIFIER_DB_URL: postgresql+asyncpg://classifier_user:${CLASSIFIER_DB_PASSWORD:?CLASSIFIER_DB_PASSWORD requerido}@postgres:5432/classifier_db
+      # Sin una salt propia el servicio no arranca.
+      EXPORT_WORKER_SALT: ${EXPORT_WORKER_SALT:?EXPORT_WORKER_SALT requerido}
     depends_on:
       postgres:
         condition: service_healthy

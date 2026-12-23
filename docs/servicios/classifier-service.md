@@ -174,7 +174,7 @@ Después, en el handler, el juez LLM puede reemplazar la etiqueta (sección 6) y
 | Variable | Default | Para qué |
 |---|---|---|
 | `SERVICE_PORT` | `8008` | Puerto declarado (el `Dockerfile` arranca uvicorn en 8008) |
-| `ENVIRONMENT`, `LOG_LEVEL`, `LOG_FORMAT` | `development`, `info`, `json` | Logging |
+| `ENVIRONMENT`, `LOG_LEVEL`, `LOG_FORMAT` | `production`, `info`, `json` | Entorno y logging. En desarrollo, declarar `ENVIRONMENT=development`: con cualquier otro valor el servicio no arranca si `CLASSIFIER_DB_URL` es la de desarrollo o falta `ACADEMIC_DB_URL` |
 | `CORS_ORIGINS` | `[]` | Vacío: solo lo llama el gateway |
 | `OTEL_ENDPOINT` | `http://127.0.0.1:4317` | OpenTelemetry |
 | `SENTRY_DSN` | vacío | Sentry |
@@ -228,7 +228,7 @@ Desde el root del repo (el `.env` se busca relativo al CWD):
 
 ```bash
 uv run alembic -c apps/classifier-service/alembic.ini upgrade head
-uv run uvicorn classifier_service.main:app --port 8008 --reload
+ENVIRONMENT=development uv run uvicorn classifier_service.main:app --port 8008 --reload
 curl http://127.0.0.1:8008/health/ready
 ```
 

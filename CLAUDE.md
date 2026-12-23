@@ -36,7 +36,7 @@ Toda la orquestación va por `Makefile`. Defaults clave (`EMBEDDER=mock`, `RERAN
 
 Para targets cotidianos correr `make help`. Casos especiales que valen documentar acá:
 
-- **`make dev`** levanta SÓLO los 3 frontends Vite. Los 13 servicios Python se arrancan a mano desde el **root del repo** (no desde `apps/<svc>/` — `pydantic_settings` busca `.env` relativo al CWD): `uv run uvicorn <svc_snake>.main:app --port <port> --reload`.
+- **`make dev`** levanta SÓLO los 3 frontends Vite. Los 13 servicios Python se arrancan a mano desde el **root del repo** (no desde `apps/<svc>/` — `pydantic_settings` busca `.env` relativo al CWD): `ENVIRONMENT=development uv run uvicorn <svc_snake>.main:app --port <port> --reload`. Sin `ENVIRONMENT`, academic, analytics, classifier, content y execution asumen `production` y no arrancan con valores de desarrollo (`platform_observability/arranque.py`).
 - **`make test-rls`** exige `CTR_STORE_URL_FOR_RLS_TESTS` apuntando a una base con usuario non-superuser; sin esa var los 4 tests RLS reales se skippean en silencio.
 - **Tests individuales**: `uv run pytest apps/<svc>/tests/unit/test_X.py::test_Y -v` y `cd apps/web-X && pnpm test -- src/components/Foo.test.tsx`.
 

@@ -9,7 +9,7 @@ Agregados analíticos de solo lectura para los paneles y la investigación del p
 Desde la raíz del repo. Sin `CTR_STORE_URL` y `CLASSIFIER_DB_URL` corre en modo stub (respuestas vacías):
 
 ```bash
-uv run uvicorn analytics_service.main:app --host 127.0.0.1 --port 8005 --reload
+ENVIRONMENT=development uv run uvicorn analytics_service.main:app --host 127.0.0.1 --port 8005 --reload
 curl http://127.0.0.1:8005/health/live
 ```
 

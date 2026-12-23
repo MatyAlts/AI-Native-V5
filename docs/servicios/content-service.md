@@ -97,7 +97,7 @@ Declaradas en `config.py` (`Settings`, leen `.env`):
 |---|---|---|
 | `CONTENT_DB_URL` | `postgresql+asyncpg://content_user:content_pass@127.0.0.1:5432/content_db` | Base del servicio. |
 | `DB_ECHO` | `false` | Log de SQL. |
-| `ENVIRONMENT` | `development` | Entorno (ver guard del embedder). |
+| `ENVIRONMENT` | `production` | Entorno (ver guard del embedder). En desarrollo, declarar `development`: con cualquier otro valor el servicio no arranca si `CONTENT_DB_URL` es la de desarrollo o si las claves S3 son las de fábrica de MinIO (salvo `STORAGE=mock`). |
 | `LOG_LEVEL` / `LOG_FORMAT` | `info` / `json` | Logging. |
 | `CORS_ORIGINS` | `[]` | Orígenes permitidos (vacío: solo server-to-server). |
 | `OTEL_ENDPOINT` | `http://127.0.0.1:4317` | OpenTelemetry. |
@@ -137,7 +137,7 @@ Leídas con `os.environ` (no están en `Settings`: tenerlas en `.env` **no alcan
 Desde la raíz del repo (para que `pydantic_settings` encuentre `.env`):
 
 ```bash
-EMBEDDER=mock RERANKER=identity STORAGE=mock \
+ENVIRONMENT=development EMBEDDER=mock RERANKER=identity STORAGE=mock \
   uv run uvicorn content_service.main:app --port 8009 --reload
 curl http://127.0.0.1:8009/health/ready
 ```

@@ -155,7 +155,7 @@ Variables de [`config.py`](../../apps/academic-service/src/academic_service/conf
 
 ```bash
 # Desde la raíz del repo
-uv run uvicorn academic_service.main:app --host 127.0.0.1 --port 8002 --reload
+ENVIRONMENT=development uv run uvicorn academic_service.main:app --host 127.0.0.1 --port 8002 --reload
 
 uv run pytest apps/academic-service/tests/unit -v
 uv run pytest apps/academic-service/tests/integration -v   # Postgres vía testcontainers

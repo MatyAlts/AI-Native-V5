@@ -11,7 +11,7 @@ Ingesta de material de cátedra (PDF, Markdown, ZIP de código, texto) y retriev
 Desde la raíz del repo (el `.env` se busca relativo al directorio actual):
 
 ```bash
-EMBEDDER=mock RERANKER=identity STORAGE=mock \
+ENVIRONMENT=development EMBEDDER=mock RERANKER=identity STORAGE=mock \
   uv run uvicorn content_service.main:app --port 8009 --reload
 curl http://127.0.0.1:8009/health/ready
 ```
