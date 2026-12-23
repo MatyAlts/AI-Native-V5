@@ -477,6 +477,15 @@ export interface InscripcionCreate {
   fecha_cierre?: string
 }
 
+// ── Acceso al panel ──────────────────────────────────────────────────
+
+/**
+ * Lectura que el servidor solo permite a superadmin o docente_admin
+ * (`require_admin` de analytics-service): si cambian esos roles, cambia quien
+ * entra al panel. Devuelve materias y conteos, sin datos de alumnos.
+ */
+export const verificarAccesoAdmin = () => request<unknown>("/analytics/pedagogia/scopes")
+
 // ── BYOK Keys ────────────────────────────────────────────────────────
 
 export interface ByokKey {

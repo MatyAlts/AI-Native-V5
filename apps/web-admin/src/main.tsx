@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 import App from "./App"
+import { AccesoAdmin } from "./components/AccesoAdmin"
 import "./index.css"
 import { SELECTED_TENANT_STORAGE_KEY } from "./constants"
 
@@ -58,14 +59,16 @@ createRoot(rootElement).render(
       appTree
     ) : (
       <ClerkProvider publishableKey={CLERK_PUBLISHABLE_KEY}>
-        {/* Sin sesión: pantalla de login de Clerk. Con sesión: la app. El acceso
-            real al panel lo da el rol superadmin (gateway CLERK_ADMIN_EMAILS). */}
+        {/* Sin sesión: pantalla de login de Clerk. Con sesión: la app, solo para
+            cuentas administradoras (gateway CLERK_ADMIN_EMAILS). */}
         <SignedOut>
           <div className="min-h-screen flex items-center justify-center">
             <SignIn forceRedirectUrl="/admin/" signUpForceRedirectUrl="/admin/" />
           </div>
         </SignedOut>
-        <SignedIn>{appTree}</SignedIn>
+        <SignedIn>
+          <AccesoAdmin>{appTree}</AccesoAdmin>
+        </SignedIn>
       </ClerkProvider>
     )}
   </StrictMode>,
