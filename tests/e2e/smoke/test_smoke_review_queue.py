@@ -300,6 +300,9 @@ def _cleanup_episode(episode_id: UUID) -> None:
     )
     _pg_write(
         "ctr_store",
+        # events es append-only (trigger): la limpieza del test lo saltea solo
+        # en esta transaccion.
+        "SET LOCAL session_replication_role = replica; "
         "DELETE FROM events WHERE episode_id = %(eid)s",
         {"eid": str(episode_id)},
     )
