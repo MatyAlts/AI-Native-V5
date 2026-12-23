@@ -36,3 +36,9 @@ def test_proxy_api_vacia_encabezados_de_usuario() -> None:
     bloque = _bloque_api()
     for h in HEADERS:
         assert re.search(rf'proxy_set_header\s+{h}\s+"";', bloque), h
+
+
+def test_proxy_api_vacia_encabezados_entre_servicios() -> None:
+    bloque = _bloque_api()
+    for h in ("X-Internal-Service-Token", "X-Gateway-Signature", "X-Gateway-Ts"):
+        assert re.search(rf'proxy_set_header\s+{h}\s+"";', bloque), h
