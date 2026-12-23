@@ -100,6 +100,9 @@ COPY tests/fixtures/ tests/fixtures/
 COPY scripts/check-clerk-key.sh scripts/check-clerk-key.sh
 RUN sh scripts/check-clerk-key.sh
 
+COPY scripts/generar-csp.sh scripts/generar-csp.sh
+RUN mkdir /csp && sh scripts/generar-csp.sh > /csp/reporte.conf
+
 # Build de los 4 frontends. Cada uno produce apps/<name>/dist/.
 RUN if [ -z "${VITE_STUDENT_APP_URL:-}" ]; then unset VITE_STUDENT_APP_URL; else export VITE_STUDENT_APP_URL; fi \
  && pnpm --filter @platform/web-admin   build \
@@ -123,6 +126,7 @@ RUN echo "stage2 cachebust: $FRONTEND_CACHEBUST"
 # Quita config default y mete la nuestra.
 RUN rm -f /etc/nginx/conf.d/default.conf
 COPY infrastructure/nginx-frontends.conf /etc/nginx/conf.d/frontends.conf
+COPY --from=builder /csp/ /etc/nginx/csp/
 # Basic Auth: montar /etc/nginx/.htpasswd en runtime, fuera de la imagen.
 
 # Copia los 4 builds a paths separados dentro de /usr/share/nginx/html.
