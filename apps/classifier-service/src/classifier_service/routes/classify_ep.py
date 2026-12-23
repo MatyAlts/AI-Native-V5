@@ -29,7 +29,10 @@ from classifier_service.auth import (
     require_gateway_auth,
     require_role,
 )
-from classifier_service.auth.acceso import assert_puede_ver_clasificacion
+from classifier_service.auth.acceso import (
+    assert_docente_de_comision,
+    assert_puede_ver_clasificacion,
+)
 from classifier_service.config import settings
 from classifier_service.db import tenant_session
 from classifier_service.models import Classification
@@ -774,7 +777,11 @@ async def get_aggregated_classifications(
     las 3 coherencias y evolución temporal. Solo considera clasificaciones
     `is_current=true` (la reclasificación con nuevo config preserva la vieja
     con `is_current=false`, pero solo la actual cuenta para estadísticas).
+
+    Acceso: staff de la comisión o supervisión (`assert_docente_de_comision`).
     """
+    await assert_docente_de_comision(user, comision_id)
+
     async with tenant_session(user.tenant_id) as session:
         stats = await aggregate_by_comision(session, comision_id, period_days)
 

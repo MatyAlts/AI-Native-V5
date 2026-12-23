@@ -143,6 +143,8 @@ def _copypaste_events() -> list[dict]:
 _AB_HEADERS = {
     "X-Tenant-Id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
     "X-User-Id": "11111111-1111-1111-1111-111111111111",
+    # El A/B de perfiles es solo de administracion (AUTHZ-009).
+    "X-User-Roles": "docente_admin",
 }
 
 

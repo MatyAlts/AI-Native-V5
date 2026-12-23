@@ -23,6 +23,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ctr_service.auth import (
+    CTR_OVERSIGHT_ROLES,
     PUBLISH_ROLES,
     READ_ROLES,
     User,
@@ -104,6 +105,23 @@ async def publish_event(
     return EventPublishResponse(message_id=msg_id, partition=partition)
 
 
+def _assert_puede_buscar_episodios_de(user: User, student_pseudonym: UUID) -> None:
+    """Lanza 403 si `user` no puede buscar episodios de `student_pseudonym`.
+
+    Las búsquedas por contexto de apertura las hace el tutor-service con su
+    cuenta de servicio. Pasan `CTR_OVERSIGHT_ROLES` y quien pregunta por su
+    propio pseudónimo; el rol `docente` solo no alcanza (toda cuenta lo trae).
+    """
+    if user.roles & CTR_OVERSIGHT_ROLES:
+        return
+    if str(student_pseudonym) == str(user.id):
+        return
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="No podes buscar episodios de otro alumno.",
+    )
+
+
 @router.get("/episodes/open-match", response_model=OpenEpisodeMatch | None)
 async def find_open_episode(
     student_pseudonym: UUID,
@@ -130,6 +148,7 @@ async def find_open_episode(
     pasar una vez que la idempotencia está activa, pero cubre fantasmas legacy).
     Devuelve `null` (204-equivalente como body) si no hay match.
     """
+    _assert_puede_buscar_episodios_de(user, student_pseudonym)
     stmt = (
         select(Episode)
         .where(Episode.tenant_id == user.tenant_id)
@@ -177,6 +196,7 @@ async def find_closed_episode(
     ordenando por `closed_at` descendente — el cierre más reciente gana.
     Devuelve `null` si no hay match.
     """
+    _assert_puede_buscar_episodios_de(user, student_pseudonym)
     stmt = (
         select(Episode)
         .where(Episode.tenant_id == user.tenant_id)

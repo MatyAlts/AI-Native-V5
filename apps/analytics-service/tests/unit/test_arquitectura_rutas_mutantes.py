@@ -19,22 +19,22 @@ from analytics_service.main import app
 from platform_test_utils.rutas_mutantes import (
     Control,
     Membresia,
-    Pendiente,
     Reglas,
+    SupervisionRol,
     errores_de_arquitectura,
 )
 
 RUTAS: dict[str, Control] = {
     "POST /api/v1/analytics/cohort/export": Membresia("assert_comision_member"),
-    "POST /api/v1/analytics/kappa": Pendiente("AUTHZ-009", "solo exige los headers de identidad"),
-    "POST /api/v1/analytics/ab-test-profiles": Pendiente(
-        "AUTHZ-009", "solo exige los headers de identidad"
-    ),
+    # Calcula sobre los ratings que manda el caller; `cohort_id`, si viene,
+    # exige ser staff de esa comisión.
+    "POST /api/v1/analytics/kappa": Membresia("assert_comision_member"),
+    "POST /api/v1/analytics/ab-test-profiles": SupervisionRol("require_admin"),
 }
 
 REGLAS = Reglas(
     helpers_de_membresia=frozenset({"assert_comision_member"}),
-    hallazgos_abiertos=frozenset({"AUTHZ-009"}),
+    helpers_de_supervision=frozenset({"require_admin"}),
 )
 
 
