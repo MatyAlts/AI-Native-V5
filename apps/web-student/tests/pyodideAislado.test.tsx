@@ -16,6 +16,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { CodeEditor } from "../src/components/CodeEditor"
 import type { TestCasePublic } from "../src/lib/api"
+import { PYODIDE_URL } from "../src/lib/interpretePython"
 import { reemplazarInterpretePythonParaTests } from "../src/lib/interpretePython"
 import { editoresCreados, resetMonacoMock } from "./_monacoMock"
 
@@ -70,7 +71,7 @@ describe("el editor del alumno corre el Python en un recuadro de origen opaco", 
     const f = recuadro()
     expect(f.getAttribute("sandbox")).toBe("allow-scripts")
     expect(f.getAttribute("sandbox")).not.toContain("allow-same-origin")
-    expect(f.srcdoc).toBe(documentoInterprete())
+    expect(f.srcdoc).toBe(documentoInterprete(PYODIDE_URL))
     expect(f.srcdoc).toContain("connect-src https://cdn.jsdelivr.net")
     expect(f.srcdoc).toContain("default-src 'none'")
 

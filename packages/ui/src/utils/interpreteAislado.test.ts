@@ -8,8 +8,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   ErrorInterpreteAislado,
+  PYODIDE_VERSION,
   crearInterpreteAislado,
   documentoInterprete,
+  urlPyodide,
 } from "./interpreteAislado"
 
 const URL_PY = "https://cdn.jsdelivr.net/pyodide/v0.26.3/full/"
@@ -57,14 +59,28 @@ afterEach(() => {
 
 describe("documentoInterprete", () => {
   it("lleva la CSP del diseno: sin red salvo el CDN, workers blob:, sin imagenes ni frames", () => {
-    const doc = documentoInterprete()
+    const doc = documentoInterprete(URL_PY)
     expect(doc).toContain("Content-Security-Policy")
     expect(doc).toContain("default-src 'none'")
     expect(doc).toContain("'wasm-unsafe-eval'")
     expect(doc).toContain("worker-src blob:")
-    expect(doc).toContain("connect-src https://cdn.jsdelivr.net")
+    expect(doc).toContain(`connect-src ${URL_PY}"`)
     expect(doc).not.toContain("img-src")
     expect(doc).not.toContain("frame-src")
+  })
+})
+
+describe("urlPyodide", () => {
+  it("en los builds apunta al origen de la app y la CSP del recuadro solo permite esa ruta", () => {
+    const url = urlPyodide(true)
+    expect(url).toBe(`${window.location.origin}/pyodide/v${PYODIDE_VERSION}/`)
+    const doc = documentoInterprete(url)
+    expect(doc).toContain(`connect-src ${url}"`)
+    expect(doc).not.toContain("jsdelivr")
+  })
+
+  it("en el dev server usa el CDN", () => {
+    expect(urlPyodide(false)).toBe(URL_PY)
   })
 })
 

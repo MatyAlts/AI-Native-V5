@@ -21,6 +21,8 @@ export {
   crearInterpreteAislado,
   documentoInterprete,
   ErrorInterpreteAislado,
+  PYODIDE_VERSION,
+  urlPyodide,
   type InterpreteAislado,
   type InterpreteAisladoOpciones,
 } from "./utils/interpreteAislado"
