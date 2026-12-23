@@ -22,7 +22,7 @@ from platform_ops import (
 )
 from pydantic import BaseModel, Field, field_validator
 
-from analytics_service.auth import require_admin
+from analytics_service.auth import ADMIN_ROLES, require_admin
 from analytics_service.db import get_academic_engine, get_classifier_engine, get_ctr_engine
 from analytics_service.metrics import (
     classifier_kappa_rolling,
@@ -114,6 +114,133 @@ async def _tiene_acceso_a_comision(user_id: UUID, comision_id: UUID, tenant_id: 
             return False
         raise
     return True
+
+
+# ── Control de objeto (AUTHZ-009) ──────────────────────────────────────
+# Con Clerk toda cuenta trae `estudiante,docente`: el rol no dice de quién es
+# lo que se pide. Estas consultas miran la pertenencia en `academic_main` y en
+# el CTR. Cada una es chica y aislada para poder reemplazarla en los tests.
+
+
+def _control_activo() -> bool:
+    """Mismo interruptor que `assert_comision_member`: sin base académica o con
+    `enforce_comision_access` apagado (dev y tests) no hay contra qué comprobar."""
+    from analytics_service.config import settings
+
+    return bool(settings.enforce_comision_access and settings.academic_db_url)
+
+
+def _roles(x_user_roles: str | None) -> frozenset[str]:
+    return frozenset(r.strip() for r in (x_user_roles or "").split(",") if r.strip())
+
+
+async def _filas_academicas(sql: str, params: dict[str, str], tenant_id: UUID) -> list[Any]:
+    from platform_ops import set_tenant_rls
+    from sqlalchemy import text
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    async with async_sessionmaker(get_academic_engine(), expire_on_commit=False)() as s:
+        await set_tenant_rls(s, tenant_id)
+        return list((await s.execute(text(sql), params)).all())
+
+
+async def _comisiones_del_usuario(user_id: UUID, tenant_id: UUID) -> set[UUID]:
+    """Comisiones donde `user_id` es staff (`usuarios_comision`, sin borrar)."""
+    filas = await _filas_academicas(
+        "SELECT comision_id FROM usuarios_comision WHERE user_id = :u AND deleted_at IS NULL",
+        {"u": str(user_id)},
+        tenant_id,
+    )
+    return {UUID(str(f[0])) for f in filas}
+
+
+async def _es_staff_de_materia(user_id: UUID, materia_id: UUID, tenant_id: UUID) -> bool:
+    """True si `user_id` es staff de alguna comisión de `materia_id`."""
+    filas = await _filas_academicas(
+        "SELECT 1 FROM usuarios_comision uc "
+        "JOIN comisiones c ON c.id = uc.comision_id "
+        "WHERE c.materia_id = :m AND uc.user_id = :u "
+        "AND uc.deleted_at IS NULL AND c.deleted_at IS NULL LIMIT 1",
+        {"m": str(materia_id), "u": str(user_id)},
+        tenant_id,
+    )
+    return bool(filas)
+
+
+async def assert_staff_de_materia(
+    user_id: UUID, materia_id: UUID, tenant_id: UUID, roles: frozenset[str]
+) -> None:
+    """Lanza 403 si el caller no es staff de la materia ni administración."""
+    if roles & ADMIN_ROLES or not _control_activo():
+        return
+    if not await _es_staff_de_materia(user_id, materia_id, tenant_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="No tenes acceso al analisis de esta materia.",
+        )
+
+
+async def _esta_inscripto(user_id: UUID, comision_id: UUID, tenant_id: UUID) -> bool:
+    """True si `user_id` es alumno inscripto en `comision_id` (sin borrar)."""
+    filas = await _filas_academicas(
+        "SELECT 1 FROM inscripciones WHERE comision_id = :c "
+        "AND student_pseudonym = :u AND deleted_at IS NULL LIMIT 1",
+        {"c": str(comision_id), "u": str(user_id)},
+        tenant_id,
+    )
+    return bool(filas)
+
+
+async def _episodio_de(episode_id: UUID, tenant_id: UUID) -> tuple[UUID, UUID] | None:
+    """`(comision_id, student_pseudonym)` del episodio, o None si no existe."""
+    from ctr_service.models import Episode
+    from platform_ops import set_tenant_rls
+    from sqlalchemy import select
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    async with async_sessionmaker(get_ctr_engine(), expire_on_commit=False)() as s:
+        await set_tenant_rls(s, tenant_id)
+        fila = (
+            await s.execute(
+                select(Episode.comision_id, Episode.student_pseudonym)
+                .where(Episode.id == episode_id)
+                .where(Episode.tenant_id == tenant_id)
+            )
+        ).first()
+    return None if fila is None else (fila[0], fila[1])
+
+
+async def _episodios_de_comisiones(
+    episode_ids: list[UUID], comisiones: set[UUID], tenant_id: UUID
+) -> set[UUID]:
+    """De `episode_ids`, los que pertenecen a alguna de `comisiones`."""
+    if not episode_ids or not comisiones:
+        return set()
+    from ctr_service.models import Episode
+    from platform_ops import set_tenant_rls
+    from sqlalchemy import select
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    async with async_sessionmaker(get_ctr_engine(), expire_on_commit=False)() as s:
+        await set_tenant_rls(s, tenant_id)
+        filas = (
+            await s.execute(
+                select(Episode.id)
+                .where(Episode.tenant_id == tenant_id)
+                .where(Episode.id.in_(episode_ids))
+                .where(Episode.comision_id.in_(comisiones))
+            )
+        ).all()
+    return {f[0] for f in filas}
+
+
+async def _lenguajes_de_episodios(tenant_id: UUID, episode_ids: list[UUID]) -> dict[UUID, str]:
+    from platform_ops import resolve_episode_languages, set_tenant_rls
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    async with async_sessionmaker(get_ctr_engine(), expire_on_commit=False)() as ctr_s:
+        await set_tenant_rls(ctr_s, tenant_id)
+        return await resolve_episode_languages(ctr_s, tenant_id, episode_ids)
 
 
 async def require_comision_access(
@@ -260,7 +387,7 @@ class KappaRatingIn(BaseModel):
 
 
 class KappaRequest(BaseModel):
-    ratings: list[KappaRatingIn] = Field(..., min_length=1, max_length=10000)
+    ratings: list[KappaRatingIn] = Field(..., min_length=1, max_length=2000)
     # Optional cohort tag — si está presente, se actualiza el gauge
     # `classifier_kappa_rolling{cohort=...}` para visualización en Grafana
     # dashboard 5. Sin él, el κ se computa pero no se grafica longitudinalmente.
@@ -289,6 +416,9 @@ class KappaResponse(BaseModel):
 async def _resolve_kappa_languages(
     ratings_in: list[KappaRatingIn],
     tenant_id: UUID,
+    *,
+    user_id: UUID,
+    roles: frozenset[str],
 ) -> dict[str, str]:
     """Resuelve `{episode_id_str: language}` para los ratings de un request de kappa.
 
@@ -297,6 +427,9 @@ async def _resolve_kappa_languages(
     como UUID, o que no tienen evento `episodio_abierto` resuelto, o cuando
     la DB real no está configurada (modo dev), caen al default `python`
     (`resolve_episode_languages` / `DEFAULT_LANGUAGE`).
+
+    AUTHZ-009: quien no es administración solo consulta el lenguaje de los
+    episodios de comisiones donde es staff; los demás caen al mismo default.
     """
     from platform_ops import DEFAULT_LANGUAGE
 
@@ -311,15 +444,13 @@ async def _resolve_kappa_languages(
 
     resolved: dict[UUID, str] = {}
     if episode_uuids and _real_data_source_enabled():
-        from platform_ops import resolve_episode_languages, set_tenant_rls
-        from sqlalchemy.ext.asyncio import async_sessionmaker
-
-        ctr_engine = get_ctr_engine()
-        async with async_sessionmaker(ctr_engine, expire_on_commit=False)() as ctr_s:
-            await set_tenant_rls(ctr_s, tenant_id)
-            resolved = await resolve_episode_languages(
-                ctr_s, tenant_id, list(episode_uuids.values())
-            )
+        consultables = list(episode_uuids.values())
+        if _control_activo() and not (roles & ADMIN_ROLES):
+            mias = await _comisiones_del_usuario(user_id, tenant_id)
+            permitidos = await _episodios_de_comisiones(consultables, mias, tenant_id)
+            consultables = [e for e in consultables if e in permitidos]
+        if consultables:
+            resolved = await _lenguajes_de_episodios(tenant_id, consultables)
 
     return {
         r.episode_id: resolved.get(episode_uuids[r.episode_id], DEFAULT_LANGUAGE)
@@ -333,6 +464,7 @@ async def _resolve_kappa_languages(
 async def compute_kappa(
     req: KappaRequest,
     language: str | None = None,
+    x_user_roles: str | None = Header(default=None),
     tenant_id: UUID = Depends(get_tenant_id),
     user_id: UUID = Depends(get_user_id),
 ) -> KappaResponse:
@@ -351,7 +483,13 @@ async def compute_kappa(
     La declaración `languages_present` es SIEMPRE parte de la respuesta,
     con o sin filtro (sección 4.2/4.3 — declaración obligatoria).
     """
-    lang_by_episode = await _resolve_kappa_languages(req.ratings, tenant_id)
+    # AUTHZ-009: `cohort_id` etiqueta la métrica de una cohorte; solo su staff.
+    if req.cohort_id is not None:
+        await assert_comision_member(user_id, req.cohort_id, tenant_id)
+
+    lang_by_episode = await _resolve_kappa_languages(
+        req.ratings, tenant_id, user_id=user_id, roles=_roles(x_user_roles)
+    )
 
     ratings_in = req.ratings
     if language is not None:
@@ -524,6 +662,7 @@ class InterraterAggregateOut(BaseModel):
 async def interrater_aggregate(
     materia_id: UUID,
     protocol: str = "ejes",
+    x_user_roles: str | None = Header(default=None),
     tenant_id: UUID = Depends(get_tenant_id),
     user_id: UUID = Depends(get_user_id),
 ) -> InterraterAggregateOut:
@@ -531,8 +670,8 @@ async def interrater_aggregate(
     nivel MATERIA (cruzando comisiones): entre cada par de codificadores humanos, y
     máquina-vs-codificador (solo `protocol='ejes'`, usando
     `classifications.appropriation`). Cada κ se calcula SOLO sobre los episodios que
-    ambos codificaron (overlap). Acceso: tenant-scoped por RLS (materia-global, como
-    el banco de ejercicios / materiales)."""
+    ambos codificaron (overlap). Acceso: staff de alguna comisión de la materia o
+    administración (`assert_staff_de_materia`, 403 si no)."""
     from collections import defaultdict
     from itertools import combinations
 
@@ -541,6 +680,8 @@ async def interrater_aggregate(
     from platform_ops.kappa_analysis import KappaRating, compute_cohen_kappa
     from sqlalchemy import select
     from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    await assert_staff_de_materia(user_id, materia_id, tenant_id, _roles(x_user_roles))
 
     cls_engine = get_classifier_engine()
     async with async_sessionmaker(cls_engine, expire_on_commit=False)() as s:
@@ -1041,6 +1182,19 @@ async def get_n_level_distribution(
         # Modo dev: distribución vacía. El labeler_version igual viaja.
         empty = n_level_distribution([])
         return NLevelDistributionOut(episode_id=str(episode_id), languages_present=[], **empty)
+
+    # AUTHZ-009: los tiempos por nivel son de un alumno. Los lee el dueño del
+    # episodio o el staff de su comisión.
+    if _control_activo():
+        contexto = await _episodio_de(episode_id, tenant_id)
+        if contexto is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Episode {episode_id} no encontrado o sin eventos en este tenant",
+            )
+        comision_del_episodio, alumno = contexto
+        if alumno != user_id:
+            await assert_comision_member(user_id, comision_del_episodio, tenant_id)
 
     # Modo real: lectura del CTR con RLS por tenant.
     # Late import del modelo Event (evita ciclos en testing).
@@ -1768,12 +1922,16 @@ async def get_my_student_alerts(
     `comision_id` a TODA cuenta, con los `cohort_stats` de esa comision. Aca el
     pseudonimo sale del token y no se acepta por path.
 
-    Limite conocido (HU-017): `comision_id` no se valida contra las
-    inscripciones del alumno, igual que en los otros `/me`.
+    AUTHZ-009: la respuesta trae las estadisticas de la cohorte, asi que
+    `comision_id` tiene que ser una comision donde el caller esta inscripto o
+    es staff. 403 si no.
 
     DEBE quedar registrado ANTES de `/student/{student_pseudonym}/alerts` o
     FastAPI captura "me" como path param y tira 422.
     """
+    if _control_activo() and not await _esta_inscripto(user_id, comision_id, tenant_id):
+        await assert_comision_member(user_id, comision_id, tenant_id)
+
     # `_access=None` saltea la dependencia a proposito: la unica identidad
     # posible es la del token, no hay escalacion que impedir.
     return await get_student_alerts(
@@ -2362,11 +2520,31 @@ async def get_cohort_integrity_events(
 # ── A/B testing de profiles (F7) ───────────────────────────────────────
 
 
+AB_TEST_MAX_EPISODIOS = 200
+AB_TEST_MAX_PERFILES = 10
+AB_TEST_MAX_EVENTOS_POR_EPISODIO = 5000
+
+
 class ABTestRequest(BaseModel):
     """Request para A/B testing de profiles contra gold standard humano."""
 
-    episodes: list[dict]  # [{"episode_id": str, "events": [...], "human_label": str}]
-    profiles: list[dict]  # [{"name": str, "version": str, "thresholds": {...}}]
+    # Topes (AUTHZ-009): la comparación clasifica cada episodio con cada
+    # profile dentro del proceso del servicio.
+    # [{"episode_id": str, "events": [...], "human_label": str}]
+    episodes: list[dict] = Field(..., max_length=AB_TEST_MAX_EPISODIOS)
+    # [{"name": str, "version": str, "thresholds": {...}}]
+    profiles: list[dict] = Field(..., max_length=AB_TEST_MAX_PERFILES)
+
+    @field_validator("episodes")
+    @classmethod
+    def _tope_de_eventos(cls, v: list[dict]) -> list[dict]:
+        for e in v:
+            eventos = e.get("events")
+            if isinstance(eventos, list) and len(eventos) > AB_TEST_MAX_EVENTOS_POR_EPISODIO:
+                raise ValueError(
+                    f"Un episodio no puede traer mas de {AB_TEST_MAX_EVENTOS_POR_EPISODIO} eventos"
+                )
+        return v
 
 
 class ProfileComparisonOut(BaseModel):
@@ -2387,6 +2565,7 @@ class ABTestResponse(BaseModel):
 @router.post("/ab-test-profiles", response_model=ABTestResponse)
 async def ab_test_profiles(
     req: ABTestRequest,
+    x_user_roles: str | None = Header(default=None),
     tenant_id: UUID = Depends(get_tenant_id),
     user_id: UUID = Depends(get_user_id),
 ) -> ABTestResponse:
@@ -2397,6 +2576,9 @@ async def ab_test_profiles(
     el investigador provee N episodios con etiqueta humana, pasa 2+
     profiles candidatos, y obtiene Kappa de cada uno. El ganador es el
     profile que más se acerca al juicio humano.
+
+    Acceso: solo `superadmin` o `docente_admin` (`require_admin`, 403 si no).
+    Es infraestructura de investigación, no una vista del docente.
 
     Formato del episodio:
         {
@@ -2412,6 +2594,8 @@ async def ab_test_profiles(
     endpoint es infra de investigación, no CRUD académico bajo compliance
     bit-exact. Ver entrada HU-088 en el registro de bugs del piloto.
     """
+    await require_admin(x_user_roles)
+
     # Idem /episode/{id}/n-level-distribution: el sys.path.insert que habia aca
     # era un no-op (editable install del workspace). NO se toca el codigo
     # importado: `compute_classifier_config_hash` sostiene la reproducibilidad

@@ -25,8 +25,8 @@ Todos reciben la identidad por los headers `X-Tenant-Id`, `X-User-Id`, `X-User-R
 | Método | Ruta | Quién lo llama | Qué hace |
 |---|---|---|---|
 | POST | `/api/v1/events` | tutor-service | Publica el evento en `ctr.p{shard}` y responde **202** con `message_id` y `partition`. 403 si el `tenant_id` del evento no es el del caller (salvo `superadmin`). La persistencia es asíncrona. |
-| GET | `/api/v1/episodes/open-match` | tutor-service | Busca un episodio `open`/`paused` del mismo `(alumno, problema, ejercicio)` para reanudarlo en vez de abrir otro. Query: `student_pseudonym`, `problema_id`, `ejercicio_id` opcional. Devuelve `null` si no hay. |
-| GET | `/api/v1/episodes/closed-match` | tutor-service | Igual pero sobre el episodio `closed` más reciente (por `closed_at`, nulos al final). Solo lectura; se usa para heredar el último código al reabrir. |
+| GET | `/api/v1/episodes/open-match` | tutor-service | Busca un episodio `open`/`paused` del mismo `(alumno, problema, ejercicio)` para reanudarlo en vez de abrir otro. Query: `student_pseudonym`, `problema_id`, `ejercicio_id` opcional. Devuelve `null` si no hay. Solo cuentas de servicio, supervisión o el propio alumno (403 al resto). |
+| GET | `/api/v1/episodes/closed-match` | tutor-service | Igual pero sobre el episodio `closed` más reciente (por `closed_at`, nulos al final). Solo lectura; se usa para heredar el último código al reabrir. Mismo control de acceso. |
 | GET | `/api/v1/episodes/{id}` | servicios internos | Episodio con todos sus eventos ordenados por `seq`. |
 | POST | `/api/v1/episodes/{id}/verify` | servicios internos | Recalcula la cadena y devuelve `valid`, `events_count`, `failing_seq`, `integrity_compromised`. |
 | GET | `/api/v1/audit/episodes/{id}` | web-admin vía api-gateway | Alias del `GET /episodes/{id}` (ADR-031). |

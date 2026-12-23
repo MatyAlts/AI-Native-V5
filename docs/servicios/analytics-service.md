@@ -31,26 +31,26 @@ Control de acceso, en [`routes/analytics.py`](../../apps/analytics-service/src/a
 
 | Método | Ruta | Acceso | Qué hace |
 |---|---|---|---|
-| `POST` | `/kappa?language=` | headers | Cohen κ (+ AC1, error estándar, IC 95 %) sobre un lote de pares de etiquetas. |
+| `POST` | `/kappa?language=` | headers; `cohort_id` exige ser staff de esa comisión | Cohen κ (+ AC1, error estándar, IC 95 %) sobre un lote de pares de etiquetas. |
 | `GET` | `/kappa/sample?comision_id=&limit=` | comisión | Episodios reales con su clasificación automática, para etiquetar. |
-| `GET` | `/interrater/aggregate?materia_id=&protocol=` | headers | κ entre codificadores humanos y máquina-humano sobre `interrater_ratings`. |
+| `GET` | `/interrater/aggregate?materia_id=&protocol=` | staff de la materia o administración | κ entre codificadores humanos y máquina-humano sobre `interrater_ratings`. 403 a quien no es staff de ninguna comisión de esa materia. |
 | `POST` | `/cohort/export` | comisión (del body) | Encola un export académico anonimizado. 202 con `job_id`. |
 | `GET` | `/cohort/export/{job_id}/status` | quien pidió el export | Estado del job. 404 si el job no existe, es de otro tenant o lo pidió otro usuario. |
 | `GET` | `/cohort/export/{job_id}/download` | quien pidió el export | Dataset (425 si no terminó, 500 con un texto fijo si falló; el detalle queda en el log). Mismo 404 que el estado. |
 | `GET` | `/cohort/{comision_id}/progression?language=` | comisión | Trayectorias y resumen de progresión. |
-| `GET` | `/episode/{episode_id}/n-level-distribution` | headers | Tiempo y conteo por nivel N1–N4 (labeler derivado en lectura, [ADR-020](../adr/020-event-labeler-n-level.md)). Incluye `desanimo` solo para la membresía de la comisión (HU-072). |
+| `GET` | `/episode/{episode_id}/n-level-distribution` | dueño del episodio o staff de su comisión | Tiempo y conteo por nivel N1–N4 (labeler derivado en lectura, [ADR-020](../adr/020-event-labeler-n-level.md)). Incluye `desanimo` solo para la membresía de la comisión (HU-072). |
 | `GET` | `/student/me/cii-evolution-longitudinal?comision_id=` | headers | CII longitudinal propio ([ADR-018](../adr/018-cii-evolution-longitudinal.md)). |
 | `GET` | `/student/{pseudonym}/cii-evolution-longitudinal?comision_id=` | progreso de alumno | Idem, de un alumno. |
 | `GET` | `/student/me/episodes?comision_id=` | headers | Episodios propios (`desanimo` siempre vacío). |
 | `GET` | `/student/{pseudonym}/episodes?comision_id=` | progreso de alumno | Episodios del alumno con veredicto, `pasiva_por_sobreuso`, `sin_veredicto`, `desanimo`. |
 | `GET` | `/cohort/{comision_id}/episodes/resumen` | comisión | Alumno, ejercicio y TP por episodio (cola de revisión). |
 | `GET` | `/cohort/{comision_id}/cii-quartiles` | comisión | Cuartiles del slope; `insufficient_data` con menos de 5 alumnos. |
-| `GET` | `/student/me/alerts?comision_id=` | headers | Alertas propias. |
+| `GET` | `/student/me/alerts?comision_id=` | inscripto o staff de esa comisión | Alertas propias, con las estadísticas de la cohorte. 403 si `comision_id` es de una comisión ajena. |
 | `GET` | `/student/{pseudonym}/alerts?comision_id=` | progreso de alumno | Alertas z-score vs cohorte (RN-131). |
 | `GET` | `/cohort/{comision_id}/alerts-summary` | comisión | Resumen de alertas de la cohorte. |
 | `GET` | `/cohort/{comision_id}/adversarial-events` | comisión | `intento_adverso_detectado` de la cohorte ([ADR-019](../adr/019-guardrails-fase-a.md)). |
 | `GET` | `/cohort/{comision_id}/integrity-events` | comisión | Pestaña perdida, copia y pega intentadas (HU-090). |
-| `POST` | `/ab-test-profiles` | headers | A/B testing de profiles del clasificador contra un gold standard (ver sección 4). |
+| `POST` | `/ab-test-profiles` | `superadmin` o `docente_admin` | A/B testing de profiles del clasificador contra un gold standard (ver sección 4). Topes: 200 episodios, 10 profiles, 5000 eventos por episodio (422 si se pasa). |
 | `GET` | `/governance/events` | headers + `superadmin`/`docente_admin` | Eventos adversos cross-cohorte con filtros y cursor. 403 sin rol de administración. |
 | `GET` | `/student/me/reflections` | headers | Reflexiones propias. |
 
@@ -79,7 +79,7 @@ API-only por diseño (OBJ-12, RN-111, HU-118): no hay UI. Clasifica cada episodi
 
 ```bash
 curl -s -X POST http://127.0.0.1:8005/api/v1/analytics/ab-test-profiles \
-  -H "X-Tenant-Id: $TENANT" -H "X-User-Id: $USER" \
+  -H "X-Tenant-Id: $TENANT" -H "X-User-Id: $USER" -H "X-User-Roles: superadmin" \
   -H 'Content-Type: application/json' \
   -d '{
     "episodes": [
@@ -133,7 +133,7 @@ curl -s -X POST http://127.0.0.1:8005/api/v1/analytics/kappa \
       ]}'
 ```
 
-`ratings`: 1 a 10 000 pares; las etiquetas tienen que estar en `VALID_APPROPRIATION_LABELS` (si no, 422). `cohort_id` opcional alimenta la métrica `classifier_kappa_rolling`. `?language=` filtra por lenguaje del episodio. Respuesta: `kappa`, `n_episodes`, `observed_agreement`, `expected_agreement`, `interpretation`, `per_class_agreement`, `confusion_matrix`, `ac1`, `ac1_interpretation`, `kappa_se`, `kappa_ci_95`, `languages_present` (siempre) e `insufficient_data`. Deja el log `kappa_computed`.
+`ratings`: 1 a 2000 pares; las etiquetas tienen que estar en `VALID_APPROPRIATION_LABELS` (si no, 422). `cohort_id` opcional alimenta la métrica `classifier_kappa_rolling` y exige ser staff de esa comisión (403 si no). `?language=` filtra por lenguaje del episodio; quien no es administración solo obtiene el lenguaje real de los episodios de sus comisiones, y el resto cuenta con el lenguaje por defecto (`python`). Respuesta: `kappa`, `n_episodes`, `observed_agreement`, `expected_agreement`, `interpretation`, `per_class_agreement`, `confusion_matrix`, `ac1`, `ac1_interpretation`, `kappa_se`, `kappa_ci_95`, `languages_present` (siempre) e `insufficient_data`. Deja el log `kappa_computed`.
 
 ### Progresión (`GET /api/v1/analytics/cohort/{comision_id}/progression`)
 

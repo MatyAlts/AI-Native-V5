@@ -35,7 +35,7 @@ Todos los routers de datos dependen de `require_gateway_auth` (no-op salvo con `
 | Método | Ruta | Quién | Qué hace |
 |---|---|---|---|
 | `POST` | `/classify_episode/{episode_id}` | web-student, `reclassify_all` | Trae la traza del CTR con la identidad del caller (es el control de acceso), clasifica y persiste. Ver contrato abajo. |
-| `GET` | `/classifications/aggregated?comision_id=&period_days=30` | web-teacher | Distribución (incluye `autonomo`), promedios de las 5 métricas y serie diaria. Solo filas `is_current=true`. `period_days` entre 1 y 365. |
+| `GET` | `/classifications/aggregated?comision_id=&period_days=30` | web-admin | Distribución (incluye `autonomo`), promedios de las 5 métricas y serie diaria. Solo filas `is_current=true`. `period_days` entre 1 y 365. Solo staff de la comisión o supervisión (403 si no). |
 | `GET` | `/classifications/{episode_id}` | web-teacher, web-student | La fila `is_current=true`. 404 si no hay. Exige dueño del episodio, miembro de la comisión u oversight. |
 
 Contrato del POST (`clasificar_episodio`, que comparte con el barrido):
