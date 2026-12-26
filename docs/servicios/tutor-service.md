@@ -73,7 +73,7 @@ Orden de `TutorCore.interact()`:
 1. Retrieval al content-service (best-effort; con `RAG_ENABLED=false` no se llama).
 2. Emite `prompt_enviado` con `prompt_kind` inferido por `postprocess.infer_prompt_kind` (`solicitud_directa`, `exploracion`, `aclaracion_enunciado`) y el `chunks_used_hash`. Con `Idempotency-Key` repetida no se re-emite.
 3. Guardrails (ADR-019, ADR-043): emite `intento_adverso_detectado` por cada match y por sobreuso; si la severidad es ≥3 agrega un mensaje `system` de refuerzo antes del prompt. No bloquea.
-4. Arma los mensajes: prompt + contexto pedagógico de la sesión + RAG + rúbrica + resultado del último Probar + notas del episodio; el código actual y la salida de la última ejecución van dentro del último mensaje `user` y no se guardan en el historial ni en el CTR.
+4. Arma los mensajes: prompt + contexto pedagógico de la sesión + rúbrica + resultado del último Probar + notas del episodio; el material de cátedra del RAG, el código actual y la salida de la última ejecución van dentro del último mensaje `user` y no se guardan en el historial ni en el CTR. El material va en un bloque delimitado que avisa que es material de consulta y no instrucciones (`services/contexto_material.py`): nunca como mensaje `system`.
 5. Stream del ai-gateway; captura `usage` (tokens, provider).
 6. Si la respuesta viene vacía no se guarda el turno ni se emite `tutor_respondio` (HU-116).
 7. Postprocesamiento socrático solo si `SOCRATIC_COMPLIANCE_ENABLED=true` (OFF por default).
