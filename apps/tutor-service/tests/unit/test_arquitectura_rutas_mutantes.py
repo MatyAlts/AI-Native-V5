@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from platform_test_utils.rutas_mutantes import (
     Control,
-    Pendiente,
+    Membresia,
     Propio,
     Reglas,
     errores_de_arquitectura,
@@ -37,8 +37,11 @@ _EVENTO = Propio(
 )
 
 RUTAS: dict[str, Control] = {
-    "POST /api/v1/episodes": Pendiente(
-        "AUTHZ-007", "abre el episodio del que llama sin comprobar su inscripción"
+    # `TutorCore.open_episode` pregunta al academic-service si quien abre está
+    # inscripto en la comisión o es de su equipo docente.
+    "POST /api/v1/episodes": Membresia(
+        "_assert_acceso_a_la_comision",
+        en="tutor_service.services.tutor_core:TutorCore.open_episode",
     ),
     f"POST {_EP}/message": _EMISOR,
     f"POST {_EP}/close": _EMISOR,
@@ -65,8 +68,8 @@ RUTAS: dict[str, Control] = {
 }
 
 REGLAS = Reglas(
+    helpers_de_membresia=frozenset({"_assert_acceso_a_la_comision"}),
     helpers_de_propiedad=frozenset({"sesion_del_emisor"}),
-    hallazgos_abiertos=frozenset({"AUTHZ-007"}),
 )
 
 

@@ -146,6 +146,25 @@ async def _tp(db: AsyncSession, *, comision: UUID, tenant: UUID = TENANT) -> UUI
     return tp_id
 
 
+async def _habilitar(db: AsyncSession, *, tp: UUID, comision: UUID, alumno: UUID) -> None:
+    """Deja al alumno en condiciones de empezar el TP: inscripto y TP publicado."""
+    await db.execute(
+        text("UPDATE tareas_practicas SET estado = 'published' WHERE id = :tp"), {"tp": str(tp)}
+    )
+    await _inscribir(db, comision=comision, alumno=alumno)
+
+
+async def _inscribir(db: AsyncSession, *, comision: UUID, alumno: UUID) -> None:
+    await db.execute(
+        text(
+            "INSERT INTO inscripciones "
+            "(tenant_id, comision_id, student_pseudonym, fecha_inscripcion) "
+            "VALUES (:t, :c, :s, current_date)"
+        ),
+        {"t": str(TENANT), "c": str(comision), "s": str(alumno)},
+    )
+
+
 async def _crear(db: AsyncSession, *, tp: UUID, comision: UUID, alumno: UUID) -> tuple:
     """Llama al endpoint como lo llama FastAPI y devuelve `(salida, response)`.
 
@@ -274,8 +293,10 @@ class TestLaTPDeOtroTenantNoSeVe:
 
 class TestElCaminoFeliz:
     async def test_la_entrega_nace_en_la_comision_de_la_tp(self, db: AsyncSession) -> None:
+        alumno = uuid.uuid4()
         tp = await _tp(db, comision=OTRA_COMISION)
-        salida, response = await _crear(db, tp=tp, comision=OTRA_COMISION, alumno=uuid.uuid4())
+        await _habilitar(db, tp=tp, comision=OTRA_COMISION, alumno=alumno)
+        salida, response = await _crear(db, tp=tp, comision=OTRA_COMISION, alumno=alumno)
         # Creó: 201. Desde HU-089 el endpoint lo pone explícito (antes lo
         # dejaba al decorator y acá se veía None); lo que importa es que NO
         # sea el 200 de la entrega que ya existía.
@@ -288,10 +309,101 @@ class TestElCaminoFeliz:
         no rompió el 200 que ese camino ya daba."""
         alumno = uuid.uuid4()
         tp = await _tp(db, comision=COMISION)
+        await _habilitar(db, tp=tp, comision=COMISION, alumno=alumno)
         primera, _ = await _crear(db, tp=tp, comision=COMISION, alumno=alumno)
         segunda, response = await _crear(db, tp=tp, comision=COMISION, alumno=alumno)
         assert response.status_code == 200
         assert segunda.id == primera.id
+
+
+class TestEmpezarEsDelInscripto:
+    """El control de inscripción contra las tablas reales."""
+
+    async def test_cuenta_sin_inscripcion_es_403_y_no_escribe(self, db: AsyncSession) -> None:
+        alumno = uuid.uuid4()
+        tp = await _tp(db, comision=COMISION)
+        await db.execute(
+            text("UPDATE tareas_practicas SET estado = 'published' WHERE id = :tp"),
+            {"tp": str(tp)},
+        )
+
+        with pytest.raises(HTTPException) as e:
+            await _crear(db, tp=tp, comision=COMISION, alumno=alumno)
+
+        assert e.value.status_code == 403
+        filas = (
+            await db.execute(
+                text("SELECT count(*) FROM entregas WHERE tarea_practica_id = :tp"),
+                {"tp": str(tp)},
+            )
+        ).scalar_one()
+        assert filas == 0
+
+    async def test_inscripto_en_otra_comision_es_403(self, db: AsyncSession) -> None:
+        alumno = uuid.uuid4()
+        tp = await _tp(db, comision=COMISION)
+        await _habilitar(db, tp=tp, comision=OTRA_COMISION, alumno=alumno)
+
+        with pytest.raises(HTTPException) as e:
+            await _crear(db, tp=tp, comision=COMISION, alumno=alumno)
+
+        assert e.value.status_code == 403
+
+    async def test_inscripcion_dada_de_baja_es_403(self, db: AsyncSession) -> None:
+        alumno = uuid.uuid4()
+        tp = await _tp(db, comision=COMISION)
+        await _habilitar(db, tp=tp, comision=COMISION, alumno=alumno)
+        await db.execute(
+            text("UPDATE inscripciones SET deleted_at = now() WHERE student_pseudonym = :s"),
+            {"s": str(alumno)},
+        )
+
+        with pytest.raises(HTTPException) as e:
+            await _crear(db, tp=tp, comision=COMISION, alumno=alumno)
+
+        assert e.value.status_code == 403
+
+    async def test_inscripto_no_empieza_un_borrador(self, db: AsyncSession) -> None:
+        alumno = uuid.uuid4()
+        tp = await _tp(db, comision=COMISION)
+        await _inscribir(db, comision=COMISION, alumno=alumno)
+
+        with pytest.raises(HTTPException) as e:
+            await _crear(db, tp=tp, comision=COMISION, alumno=alumno)
+
+        assert e.value.status_code == 409
+
+    async def test_inscripto_no_empieza_un_tp_que_todavia_no_abre(self, db: AsyncSession) -> None:
+        alumno = uuid.uuid4()
+        tp = await _tp(db, comision=COMISION)
+        await _habilitar(db, tp=tp, comision=COMISION, alumno=alumno)
+        await db.execute(
+            text(
+                "UPDATE tareas_practicas SET fecha_inicio = now() + interval '1 day' WHERE id = :tp"
+            ),
+            {"tp": str(tp)},
+        )
+
+        with pytest.raises(HTTPException) as e:
+            await _crear(db, tp=tp, comision=COMISION, alumno=alumno)
+
+        assert e.value.status_code == 409
+
+    async def test_docente_de_la_comision_empieza_un_borrador(self, db: AsyncSession) -> None:
+        docente = uuid.uuid4()
+        tp = await _tp(db, comision=COMISION)
+        await db.execute(
+            text(
+                "INSERT INTO usuarios_comision "
+                "(tenant_id, comision_id, user_id, rol, fecha_desde) "
+                "VALUES (:t, :c, :u, 'titular', current_date)"
+            ),
+            {"t": str(TENANT), "c": str(COMISION), "u": str(docente)},
+        )
+
+        salida, _ = await _crear(db, tp=tp, comision=COMISION, alumno=docente)
+
+        assert salida.estado == "draft"
 
 
 class TestLaEntregaExistenteNoTapaElBodyMalo:

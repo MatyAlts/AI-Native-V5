@@ -111,6 +111,11 @@ async def create_entrega(
         response.status_code = status.HTTP_200_OK
         return EntregaOut.model_validate(existing)
 
+    # Empezar un TP es del alumno inscripto en su comisión (o del equipo
+    # docente, que lo prueba). Va después de mirar la entrega existente: quien
+    # ya empezó sigue.
+    await _assert_puede_empezar(db, data.tarea_practica_id, data.comision_id, user)
+
     # HU-089: sin la declaración de la unidad no se EMPIEZA el TP. Va después
     # de mirar la entrega existente a propósito: quien ya empezó sigue (N01).
     unidad_pendiente = await _unidad_con_declaracion_pendiente(
@@ -1659,6 +1664,64 @@ async def _persistir_artefactos(
     # dé siempre el mismo hash sin depender del orden en que llegó.
     canonical = "|".join(f"{a.orden}:{a.sha256}" for a in entrega.artefactos)
     entrega.artefacto_sha256 = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+async def _assert_puede_empezar(
+    db: AsyncSession, tarea_practica_id: UUID, comision_id: UUID, user: User
+) -> None:
+    """Quién puede crear la entrega de un TP que todavía no empezó.
+
+    - Supervisión y el equipo docente vigente de la comisión (`usuarios_comision`):
+      siempre. Es el camino de «Ver como alumno», también sobre un borrador.
+    - El alumno con inscripción vigente en la comisión (`inscripciones`), y sólo
+      si el TP está publicado y ya abrió.
+    - Cualquier otra cuenta: 403.
+
+    El rol del token no decide nada: con Clerk toda cuenta trae `estudiante` y
+    `docente`. `inscripciones`, `usuarios_comision` y `tareas_practicas` son de
+    academic-service pero viven en `academic_main`, así que se leen por SQL
+    crudo, mismo criterio que `_unidad_con_declaracion_pendiente`.
+
+    No mira `fecha_fin`: el plazo se corta al entregar y al marcar un ejercicio.
+    """
+    if user.roles & _OVERSIGHT_ROLES:
+        return
+    params = {"uid": str(user.id), "cid": str(comision_id)}
+    staff = await db.execute(
+        text(
+            "SELECT 1 FROM usuarios_comision "
+            "WHERE user_id = :uid AND comision_id = :cid AND deleted_at IS NULL "
+            "AND (fecha_hasta IS NULL OR fecha_hasta >= CURRENT_DATE)"
+        ),
+        params,
+    )
+    if staff.first() is not None:
+        return
+    inscripto = await db.execute(
+        text(
+            "SELECT 1 FROM inscripciones "
+            "WHERE comision_id = :cid AND student_pseudonym = :uid AND deleted_at IS NULL"
+        ),
+        params,
+    )
+    if inscripto.first() is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="No estas inscripto en la comision de este trabajo practico.",
+        )
+    abierta = await db.execute(
+        text(
+            "SELECT 1 FROM tareas_practicas "
+            "WHERE id = :tp AND deleted_at IS NULL AND estado = 'published' "
+            "AND (fecha_inicio IS NULL OR fecha_inicio <= now())"
+        ),
+        {"tp": str(tarea_practica_id)},
+    )
+    if abierta.first() is None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="El trabajo practico todavia no esta disponible.",
+        )
 
 
 def _detalle_declaracion_pendiente(unidad_id: UUID) -> dict[str, str]:

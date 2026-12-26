@@ -34,7 +34,7 @@ Autorización: este servicio **no tiene enforcer Casbin**. `require_permission` 
 
 | Método | Ruta | Permiso | Qué hace |
 |---|---|---|---|
-| `POST` | `` | `entrega:create` | Crea la entrega en `draft` (idempotente: si existe, devuelve la propia). 403 `declaracion_pendiente` si falta la declaración de la unidad (HU-089). |
+| `POST` | `` | `entrega:create` | Crea la entrega en `draft` (idempotente: si existe, devuelve la propia). Empezar un TP es del alumno con inscripción vigente en su comisión, y sólo si el TP está publicado y ya abrió (409 si no); el equipo docente de la comisión y la supervisión pasan siempre, también sobre un borrador. Cualquier otra cuenta recibe 403. Quien ya tiene entrega propia recibe la suya sin pasar por este control. Después, 403 `declaracion_pendiente` si falta la declaración de la unidad (HU-089). |
 | `GET` | `` | `entrega:read` | Lista con filtros y cursor. `?propias=true` fuerza la vista de alumno (HU-022). |
 | `GET` | `/declaracion-pendiente` | `entrega:create` | Si al caller le falta declarar la unidad del TP. |
 | `GET` | `/conteos` | `entrega:read` | Cantidad por estado, con el mismo alcance que el listado. |

@@ -17,7 +17,7 @@ Llama a (todos service-to-service, sin pasar por el api-gateway):
 | Servicio | Endpoint | Para qué |
 |---|---|---|
 | [governance-service](./governance-service.md) | `GET /api/v1/prompts/{name}/{version}` | Prompt del tutor al abrir o reanudar un episodio. |
-| [academic-service](./academic-service.md) | `GET /api/v1/tareas-practicas/{id}`, `GET /api/v1/comisiones/{id}`, `GET /api/v1/ejercicios/{id}`, `GET /api/v1/tareas-practicas/{id}/ejercicios` | Validar la TP, resolver `materia_id`, contexto pedagógico del ejercicio y su orden. |
+| [academic-service](./academic-service.md) | `GET /api/v1/tareas-practicas/{id}`, `GET /api/v1/comisiones/{id}`, `GET /api/v1/ejercicios/{id}`, `GET /api/v1/tareas-practicas/{id}/ejercicios`, `GET /api/v1/comisiones/{id}/inscripciones` | Validar la TP, resolver `materia_id`, contexto pedagógico del ejercicio y su orden. La última se pide con la identidad de quien abre el episodio, no con la cuenta de servicio: dice si está inscripto en la comisión o es de su equipo docente. |
 | [evaluation-service](./evaluation-service.md) | `GET /api/v1/entregas/declaracion-pendiente`, `GET /api/v1/entregas` | Gate de la declaración «¿Estás listo para el TP?» (HU-089) y secuencialidad de ejercicios. |
 | [content-service](./content-service.md) | `POST /api/v1/retrieve` | Chunks de bibliografía + `chunks_used_hash` (solo si `RAG_ENABLED=true`). |
 | [ai-gateway](./ai-gateway.md) | `POST /api/v1/stream` | Streaming de la respuesta del LLM (con `materia_id` para BYOK, ADR-040). |
@@ -31,7 +31,7 @@ Router `routes/episodes.py`, prefijo `/api/v1/episodes`. Todos exigen uno de los
 
 | Método | Ruta | Quién lo llama | Qué hace |
 |---|---|---|---|
-| `POST` | `` (raíz) | web-student | Abre un episodio (201, `{episode_id}`). Body: `comision_id`, `problema_id`, `curso_config_hash`, `classifier_config_hash` (64 hex), `ejercicio_id` opcional. Si ya hay un episodio abierto o pausado para el mismo alumno/TP/ejercicio, lo reanuda en vez de crear otro. |
+| `POST` | `` (raíz) | web-student | Abre un episodio (201, `{episode_id}`). Body: `comision_id`, `problema_id`, `curso_config_hash`, `classifier_config_hash` (64 hex), `ejercicio_id` opcional. Si ya hay un episodio abierto o pausado para el mismo alumno/TP/ejercicio, lo reanuda en vez de crear otro. Quien abre tiene que estar inscripto en la comisión o ser de su equipo docente (`superadmin` y `docente_admin` pasan siempre): si no, 403. El rol `docente` no cuenta. Si el academic-service no responde a esa consulta, 503 y no se abre nada. |
 | `GET` | `/{id}` | web-student | Estado reconstruido desde el CTR para recovery: metadata, último código, mensajes, notas, `ejercicio_id`/`ejercicio_orden`. Sirve también para episodios cerrados (lectura). |
 | `POST` | `/{id}/message` | web-student | SSE con la respuesta del tutor. Body `{content}` (1–10000 chars). Rate limit por usuario. Acepta `Idempotency-Key` por turno. |
 | `POST` | `/{id}/close` | web-student | Emite `episodio_cerrado` y borra la sesión (204). |

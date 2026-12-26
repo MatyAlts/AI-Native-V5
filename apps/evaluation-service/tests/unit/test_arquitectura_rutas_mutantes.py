@@ -20,7 +20,6 @@ from evaluation_service.main import app
 from platform_test_utils.rutas_mutantes import (
     Control,
     Membresia,
-    Pendiente,
     Propio,
     Reglas,
     errores_de_arquitectura,
@@ -33,9 +32,8 @@ _DUENO_O_STAFF = Membresia("_assert_comision_visible")
 
 RUTAS: dict[str, Control] = {
     # ── Entregas ──────────────────────────────────────────────────────
-    "POST /api/v1/entregas": Pendiente(
-        "AUTHZ-007", "crea la entrega del que llama sin comprobar su inscripción"
-    ),
+    # Inscripto en la comisión del TP, o de su equipo docente.
+    "POST /api/v1/entregas": Membresia("_assert_puede_empezar"),
     "POST /api/v1/entregas/{entrega_id}/submit": _DUENO_O_STAFF,
     "PATCH /api/v1/entregas/{entrega_id}/ejercicio/{orden}": _DUENO_O_STAFF,
     "POST /api/v1/entregas/{entrega_id}/calificar": _PUEDE_CORREGIR,
@@ -70,9 +68,9 @@ REGLAS = Reglas(
             "_assert_tp_de_mi_comision",
             "_assert_docente_de_comision",
             "_esta_inscripto",
+            "_assert_puede_empezar",
         }
     ),
-    hallazgos_abiertos=frozenset({"AUTHZ-007"}),
 )
 
 

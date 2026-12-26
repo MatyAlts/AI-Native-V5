@@ -190,6 +190,25 @@ async def _entrega_en_curso(db: AsyncSession, *, tp: UUID, alumno: UUID) -> Entr
     return entrega
 
 
+async def _habilitar(db: AsyncSession, *, tp: UUID, comision: UUID, alumno: UUID) -> None:
+    """Deja al alumno en condiciones de empezar el TP: inscripto y TP publicado."""
+    await db.execute(
+        text("UPDATE tareas_practicas SET estado = 'published' WHERE id = :tp"), {"tp": str(tp)}
+    )
+    await _inscribir(db, comision=comision, alumno=alumno)
+
+
+async def _inscribir(db: AsyncSession, *, comision: UUID, alumno: UUID) -> None:
+    await db.execute(
+        text(
+            "INSERT INTO inscripciones "
+            "(tenant_id, comision_id, student_pseudonym, fecha_inscripcion) "
+            "VALUES (:t, :c, :s, current_date)"
+        ),
+        {"t": str(TENANT), "c": str(comision), "s": str(alumno)},
+    )
+
+
 async def _crear(db: AsyncSession, *, tp: UUID, alumno: UUID):
     response = Response()
     response.status_code = None  # type: ignore[assignment]
@@ -335,6 +354,7 @@ class TestLaTPVivaSigueFuncionando:
     async def test_el_ciclo_completo_sobre_una_tp_viva(self, db: AsyncSession) -> None:
         alumno = uuid.uuid4()
         tp = await _tp(db)
+        await _habilitar(db, tp=tp, comision=COMISION, alumno=alumno)
 
         entrega = await _crear(db, tp=tp, alumno=alumno)
         assert entrega.estado == "draft"
