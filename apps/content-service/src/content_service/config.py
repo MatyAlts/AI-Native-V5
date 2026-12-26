@@ -1,8 +1,11 @@
 """Configuración del content-service."""
 
+import os
 from functools import lru_cache
+from typing import Self
 
-from pydantic import Field
+from platform_observability.arranque import exigir_configuracion
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -11,7 +14,9 @@ class Settings(BaseSettings):
 
     service_name: str = "content-service"
     service_port: int = 8009
-    environment: str = Field(default="development")
+    # Default `production`: si nadie declara el entorno se valida la configuracion
+    # (ver `_configuracion_segura`). Desarrollo local lo declara explicito.
+    environment: str = Field(default="production")
     log_level: str = "info"
     log_format: str = "json"
 
@@ -55,6 +60,20 @@ class Settings(BaseSettings):
     s3_access_key: str = "minioadmin"
     s3_secret_key: str = "minioadmin"
     s3_bucket_materials: str = "materials"
+
+    @model_validator(mode="after")
+    def _configuracion_segura(self) -> Self:
+        """Fuera de desarrollo no arranca con valores faltantes o de desarrollo."""
+        problemas: list[str] = []
+        if self.content_db_url in ("", type(self).model_fields["content_db_url"].default):
+            problemas.append("CONTENT_DB_URL: falta o es la de desarrollo")
+        # `build_storage` usa S3 salvo que STORAGE diga `mock`, tambien si falta.
+        if os.environ.get("STORAGE", "").lower() != "mock":
+            for nombre in ("s3_access_key", "s3_secret_key"):
+                if getattr(self, nombre) in ("", type(self).model_fields[nombre].default):
+                    problemas.append(f"{nombre.upper()}: falta o es la de fabrica de MinIO")
+        exigir_configuracion("content-service", self.environment, problemas)
+        return self
 
 
 @lru_cache

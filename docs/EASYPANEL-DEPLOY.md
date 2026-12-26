@@ -146,6 +146,19 @@ trabajo). Las variables que un servicio no declara se ignoran sin aviso.
 | `OTEL_ENDPOINT` | Las métricas y trazas salen por OTLP push. Sin collector desplegado no hay métricas en prod: se trabaja con logs y Sentry. |
 | `CORS_ORIGINS` | En el api-gateway es una cadena CSV. En los demás servicios es una lista y se carga como JSON (`["https://..."]`); como el navegador solo habla con el gateway, en los servicios internos puede quedar vacía. |
 
+**Validación de arranque.** Con `ENVIRONMENT` distinto de `development`, `dev`,
+`test` o `testing` (también vacía o sin cargar), estos servicios no arrancan si
+falta algo, y el log nombra las variables sin mostrar valores:
+
+| Servicio | Qué exige |
+|---|---|
+| academic-service | `ACADEMIC_DB_URL` propia |
+| analytics-service | `ACADEMIC_DB_URL`, `CTR_STORE_URL`, `CLASSIFIER_DB_URL`; `EXPORT_WORKER_SALT` propia de 16 caracteres o más; `ENFORCE_COMISION_ACCESS` encendida |
+| classifier-service | `CLASSIFIER_DB_URL` propia y `ACADEMIC_DB_URL` |
+| content-service | `CONTENT_DB_URL` propia; `S3_ACCESS_KEY` y `S3_SECRET_KEY` que no sean las de fábrica de MinIO (salvo `STORAGE=mock`) |
+
+Cargar lo que falte **antes** de desplegar. Tests: `tests/unit/test_arranque_seguro.py` de cada servicio.
+
 ### 5.2 Firma del gateway y token entre servicios
 
 El api-gateway es el único punto que valida identidad e inyecta `X-Tenant-Id`,

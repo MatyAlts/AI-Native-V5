@@ -1,10 +1,11 @@
 """Config del classifier-service."""
 
 from functools import lru_cache
-from typing import Literal
+from typing import Literal, Self
 from uuid import UUID
 
-from pydantic import Field
+from platform_observability.arranque import exigir_configuracion
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -13,7 +14,9 @@ class Settings(BaseSettings):
 
     service_name: str = "classifier-service"
     service_port: int = 8008
-    environment: str = "development"
+    # Default `production`: si nadie declara el entorno se valida la configuracion
+    # (ver `_configuracion_segura`). Desarrollo local lo declara explicito.
+    environment: str = "production"
     log_level: str = "info"
     log_format: str = "json"
 
@@ -171,6 +174,17 @@ class Settings(BaseSettings):
     require_gateway_signature: bool = Field(default=False)
     gateway_shared_secret: str = Field(default="")
     internal_service_token: str = Field(default="")
+
+    @model_validator(mode="after")
+    def _configuracion_segura(self) -> Self:
+        """Fuera de desarrollo no arranca con valores faltantes o de desarrollo."""
+        problemas: list[str] = []
+        if self.classifier_db_url in ("", type(self).model_fields["classifier_db_url"].default):
+            problemas.append("CLASSIFIER_DB_URL: falta o es la de desarrollo")
+        if not self.academic_db_url:
+            problemas.append("ACADEMIC_DB_URL: falta")
+        exigir_configuracion("classifier-service", self.environment, problemas)
+        return self
 
 
 @lru_cache

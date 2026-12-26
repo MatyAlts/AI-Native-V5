@@ -12,7 +12,7 @@ Desde el root del repo (el `.env` se busca relativo al directorio actual):
 
 ```bash
 uv run alembic -c apps/classifier-service/alembic.ini upgrade head
-uv run uvicorn classifier_service.main:app --port 8008 --reload
+ENVIRONMENT=development uv run uvicorn classifier_service.main:app --port 8008 --reload
 curl http://127.0.0.1:8008/health/ready
 ```
 

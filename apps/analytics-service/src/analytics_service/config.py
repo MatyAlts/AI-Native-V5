@@ -1,9 +1,17 @@
 """Configuración del servicio analytics-service."""
 
 from functools import lru_cache
+from typing import Self
 
-from pydantic import Field
+from platform_observability.arranque import exigir_configuracion
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+SALT_DE_DESARROLLO = "default_dev_salt_change_in_production_please"
+# Valores de ejemplo del repositorio: solo para desarrollo (el segundo es el de
+# `.env.example`).
+SALTS_PUBLICAS = frozenset({SALT_DE_DESARROLLO, "dev_salt_change_in_production_min_16_chars"})
+LARGO_MINIMO_SALT = 16
 
 
 class Settings(BaseSettings):
@@ -18,7 +26,9 @@ class Settings(BaseSettings):
     # Service
     service_name: str = "analytics-service"
     service_port: int = 8005
-    environment: str = Field(default="development")
+    # Default `production`: si nadie declara el entorno se valida la configuracion
+    # (ver `_configuracion_segura`). Desarrollo local lo declara explicito.
+    environment: str = Field(default="production")
     log_level: str = Field(default="info")
     log_format: str = Field(default="json")
 
@@ -50,6 +60,9 @@ class Settings(BaseSettings):
     # conftest) para no simular gateway ni sembrar membresía en la DB.
     enforce_comision_access: bool = Field(default=True)
 
+    # Salt con la que el worker anonimiza los exports academicos.
+    export_worker_salt: str = Field(default=SALT_DE_DESARROLLO)
+
     # ── Auth cross-service (A0.1) ────────────────────────────────────────────
     # analytics-service YA exige presencia de X-Tenant-Id / X-User-Id (sin ellos
     # 401/403), pero NO valida la FIRMA del gateway: los headers son forjables
@@ -78,6 +91,24 @@ class Settings(BaseSettings):
     require_gateway_signature: bool = Field(default=False)
     gateway_shared_secret: str = Field(default="")
     internal_service_token: str = Field(default="")
+
+    @model_validator(mode="after")
+    def _configuracion_segura(self) -> Self:
+        """Fuera de desarrollo no arranca con valores faltantes o de desarrollo."""
+        problemas: list[str] = []
+        for nombre in ("academic_db_url", "ctr_store_url", "classifier_db_url"):
+            if not getattr(self, nombre):
+                problemas.append(f"{nombre.upper()}: falta")
+        if not self.enforce_comision_access:
+            problemas.append("ENFORCE_COMISION_ACCESS: apagada")
+        if len(self.export_worker_salt) < LARGO_MINIMO_SALT:
+            problemas.append(
+                f"EXPORT_WORKER_SALT: falta o tiene menos de {LARGO_MINIMO_SALT} caracteres"
+            )
+        elif self.export_worker_salt in SALTS_PUBLICAS:
+            problemas.append("EXPORT_WORKER_SALT: falta o es un valor de ejemplo del repositorio")
+        exigir_configuracion("analytics-service", self.environment, problemas)
+        return self
 
 
 @lru_cache

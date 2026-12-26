@@ -6,10 +6,15 @@ pytest resuelva imports correctamente en los tests.
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).parent
+
+# Varios servicios validan su configuracion al importarse y, sin entorno
+# declarado, asumen produccion.
+os.environ.setdefault("ENVIRONMENT", "development")
 
 # Agregar src/ de cada paquete y servicio
 for base in (ROOT / "packages", ROOT / "apps"):

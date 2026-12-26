@@ -199,7 +199,7 @@ Variables de [`config.py`](../../apps/analytics-service/src/analytics_service/co
 ```bash
 # Desde la raíz del repo. Sin las URLs de base corre en modo stub.
 CTR_STORE_URL=... CLASSIFIER_DB_URL=... ACADEMIC_DB_URL=... \
-  uv run uvicorn analytics_service.main:app --host 127.0.0.1 --port 8005 --reload
+  ENVIRONMENT=development uv run uvicorn analytics_service.main:app --host 127.0.0.1 --port 8005 --reload
 
 uv run pytest apps/analytics-service/tests -v
 ```
