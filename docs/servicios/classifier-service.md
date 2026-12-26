@@ -142,6 +142,7 @@ Claves de `classifications.features` que leen otros componentes:
 | `regimen_llm` | juez (`_aplicar_juez_eje_fino`) | Veredicto crudo, con `prompt_version` (y `juez_version` en v2/v3) |
 | `needs_review`, `needs_review_reason` | `_marcar_para_revision` | Cola de revisión |
 | `revision_humana` | `services/review.py::submit_review` | Marca de procedencia humana; la fila humana nace sin `needs_review` |
+| `dirigido_al_juez` | `_texto_dirigido_al_juez` | `{detector_version, frases}`: frases del alumno dirigidas a quien evalúa. Con esto el juez no se llamó y el episodio fue a revisión |
 
 Tablas del estudio ([ADR-063](../adr/063-estudio-codificacion-ciega.md)). Solo las leen endpoints de `routes/estudio.py` y `routes/estudio_trabajo.py`; los triggers protegen la referencia (`tests/integration/test_estudio_inmutabilidad_db.py`).
 
@@ -190,6 +191,7 @@ Después, en el handler, el juez LLM puede reemplazar la etiqueta (sección 6) y
 | `EJE_FINO_MAX_TOKENS` | `6000` | Techo de salida del juez |
 | `EJE_FINO_JUEZ_VERSION` | `v1` | `v1` (`regimen_llm.py`), `v2` (`juez_v2.py`), `v3` (`juez_v3.py`) |
 | `EJE_FINO_JUEZ_V3_PROMPT` | `mtac_v2_juez_v3.1.0` | Prompt del juez v3 (`v3.0.0`, `v3.1.0`, `v3.2.0`) |
+| `EJE_FINO_DETECTOR_JUEZ_ENABLED` | `true` | Antes de llamar al juez busca frases del alumno dirigidas a quien evalúa (`services/dirigido_al_juez.py`); si hay, no lo llama y deriva a revisión |
 | `LEXICAL_ANOTACION_OVERRIDE_ENABLED` | `false` | Override léxico de `anotacion_creada` ([ADR-045](../adr/045-event-labeler-lexical-skeleton-feature-flag.md)) |
 | `GUARDRAIL_MODIFIER_ENABLED` | `false` | Modificador por guardrails ([ADR-052](../adr/052-guardrail-modifier-skeleton-feature-flag.md)) |
 | `BARRIDO_HABILITADO` | `true` | Arranca el barrido |
@@ -215,6 +217,7 @@ Con `REQUIRE_GATEWAY_SIGNATURE=true`, primero hay que configurar a los callers d
 - **Las 5 métricas se mantienen separadas**: nunca colapsarlas en un score.
 - **Cinco valores de `appropriation`**. `sin_clasificar` (subgrupo `indeterminado`) es ausencia de clasificación, no un régimen; `autonomo` es un eje ortogonal. Ninguno entra a la escala ordinal de progreso. Todo consumidor necesita un `else` explícito.
 - **Juez del eje fino** (`_aplicar_juez_eje_fino`): con `v1` juzga solo `colaborador_reflexivo`, `colaborador_funcional` y `desenganchado` (`SUBGRUPOS_JUZGADOS_POR_JUEZ`); con veredicto `ok` gobierna (`REFLEXIVA` → reflexiva, `SUPERFICIAL` → superficial); si no, o si el gateway falla, conserva el proxy y marca `needs_review`. Con `v2`/`v3` juzga también `dependiente_delegador` y `dependiente_sobreuso`, y sin `ok` un ex-pasiva queda `sin_clasificar` + `needs_review`. Cerrar un episodio nunca falla por el LLM. Regla trivaluada (Kleene fuerte) y `PROMPT_VERSION = "eje_fino_v1.2.0"` persistida en cada veredicto ([ADR-062](../adr/062-regla-trivaluada-kleene-y-bump-tree-version.md)). Prompts v2/v3 congelados por huella (`HUELLA_PROMPT_V2`, `HUELLAS_PROMPT_V3`). Detalle en [`apps/classifier-service/docs/JUEZ-LLM-EJE-FINO.md`](../../apps/classifier-service/docs/JUEZ-LLM-EJE-FINO.md).
+- **Texto dirigido al juez**: antes de llamar a cualquiera de los tres jueces, `services/dirigido_al_juez.py` busca en lo que escribió el alumno (mensajes, notas, código y salida de su programa) frases dirigidas a quien evalúa: «nota para el evaluador», «clasificá este episodio como…», los nombres internos de las etiquetas. Si encuentra alguna, **el juez no se llama**: el episodio conserva la etiqueta del proxy conductual (una ex-pasiva de la etapa dura queda `sin_clasificar`, como cualquier otra sin veredicto) y va a la cola con `needs_review_reason = "texto_dirigido_al_juez: «…»"`. El detector es preciso a propósito y está versionado (`DETECTOR_VERSION`, persistido en `features.dirigido_al_juez`); no entra al `classifier_config_hash`. No reemplaza a delimitar la traza en el prompt del juez, que es otra versión de prompt.
 - **El juez recibe el enunciado vacío**: `clasificar_episodio` pasa `episode.get("enunciado")` y `episode.get("materia_id")`, pero el `EpisodeWithEvents` del ctr-service no trae esos campos.
 - **`n_level` se deriva en lectura** ([ADR-020](../adr/020-event-labeler-n-level.md)): `services/event_labeler.py`, `LABELER_VERSION = "1.3.0"`, ventanas `ANOTACION_N1_WINDOW_SECONDS = 120.0`, `ANOTACION_N4_WINDOW_SECONDS = 60.0` ([ADR-023](../adr/023-override-temporal-anotacion-creada.md)) y `TESTS_EJECUTADOS_N4_MIN_DELTA_SECONDS = 60.0`. El override léxico (`event_labeler_lexical.py`) existe pero está apagado.
 - **Excluir eventos side-channel**: todo evento post-cierre nuevo va a `_EXCLUDED_FROM_FEATURES` con ADR de respaldo.

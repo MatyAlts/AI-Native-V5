@@ -84,6 +84,11 @@ class Settings(BaseSettings):
     # HU-005: "v3" = `juez_v3.py`, el v2 aplicando el codebook MTAC v2 (D4 por
     # quién decide en cada intercambio); se enruta igual que el v2.
     eje_fino_juez_version: Literal["v1", "v2", "v3"] = "v1"
+    # Antes de llamar al juez se busca en el texto del alumno alguna frase
+    # dirigida a quien evalúa (`services/dirigido_al_juez.py`). Si hay, el juez
+    # no corre y el episodio va a revisión humana. Vale para los tres jueces.
+    # Apagarlo deja al juez leyendo esas frases como hasta ahora.
+    eje_fino_detector_juez_enabled: bool = True
     # HU-009 (N03): qué prompt usa el juez v3. Las versiones viven juntas en
     # `juez_v3.PROMPTS_V3`; cada veredicto persiste la `prompt_version` usada.
     # HU-094: "mtac_v2_juez_v3.2.0" ve la manipulación, las salidas de tema y
