@@ -128,6 +128,7 @@ Fuera de `Settings` (se leen con `os.environ` en `platform_ops.storage`: tener l
 
 - **Con Clerk toda cuenta trae `docente`**: `require_permission` deja pasar por rol, así que el control que importa es el de alcance de cada ruta (docente de la comisión, alumno dueño). La vista de alumno usa `?propias=true`. Lo cubren los tests `test_scope_comision_*` y `test_scope_con_roles_de_produccion.py`.
 - **Las cuotas de corrección fallan cerradas**: si no se puede contar, no se corrige.
+- **El código del alumno viaja al corrector entre marcas con sello** (`correccion_nativa.armar_mensaje_usuario`): `<<<CODIGO_DEL_ALUMNO sello>>>` y `<<<FIN_CODIGO_DEL_ALUMNO sello>>>`, con el aviso de que lo de adentro es dato. El sello son 16 hex del SHA-256 del código más los resultados de los tests: el alumno no puede escribirlo adentro y la misma entrega produce el mismo mensaje. La salida de su programa va dentro del JSON de resultados, escapada. No reemplazar las marcas por una cerca fija: un código que la cierre puede escribir su propia sección de «hechos».
 - **El rol `correccion_ia` lo agrega este servicio** al pedirle la ejecución al execution-service. No viene del usuario: el api-gateway pisa `X-User-Roles`.
 - **Qué nota viaja a Moodle** (HU-115): solo la de una entrega `graded` con calificación no borrada. Una reentrega `submitted` o una `returned` van vacías, nunca 0.
 - **Entregas fuera del CTR**: `tp_entregada`/`tp_calificada` son audit log de structlog y están en `_EXCLUDED_FROM_FEATURES` del classifier.
