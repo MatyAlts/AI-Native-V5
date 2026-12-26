@@ -19,6 +19,7 @@ Pertenece al **plano pedagógico-evaluativo**.
 Quién lo llama:
 
 - **tutor-service**: `POST /api/v1/retrieve` directo (service-to-service, rol `tutor_service`), no vía api-gateway. Se puede apagar desde el tutor con `RAG_ENABLED=false`.
+- **academic-service**: `POST /api/v1/retrieve` directo desde los generadores con IA (rol `academic_service`). Si la búsqueda falla, el generador sigue sin material.
 - **api-gateway**: expone solo el prefijo `/api/v1/materiales` en el `ROUTE_MAP`. `/api/v1/retrieve` salió del `ROUTE_MAP` (no lo consumía ningún frontend).
 - Hoy ningún frontend consume `/api/v1/materiales`: la vista «Materiales» del web-teacher se quitó en HU-075. Los endpoints siguen operativos por API.
 
@@ -35,16 +36,16 @@ Roles: `MATERIAL_UPLOAD_ROLES = (docente, docente_admin, superadmin)`.
 | Método | Ruta | Qué hace |
 |---|---|---|
 | `POST` | `/api/v1/materiales` | Multipart con `materia_id` (obligatorio), `file` y `comision_id` (opcional, deprecated). Corre la ingesta completa en el mismo request y responde 201 con `MaterialOut`. 400 sin nombre de archivo, 413 si pasa 50 MB, 415 si el formato no se reconoce. Sólo sube quien es docente de alguna comisión de esa materia (se le pregunta al academic-service con la identidad de quien llama) o la supervisión; el rol `docente` no alcanza: 403. Si viene `comision_id`, tiene que ser una comisión suya de esa materia: 403. Si no se puede consultar al academic-service, 503 y no se sube nada. |
-| `GET` | `/api/v1/materiales` | Lista materiales no borrados. Filtra por `materia_id` (o `comision_id`). Paginado por cursor (`limit` 1–200, default 50). |
-| `POST` | `/api/v1/materiales/probar-retrieval` | Corre el retrieval real sobre una materia y devuelve los top-k con `score_vector`/`score_rerank` más el modo del pipeline (`embedder_model`, `is_semantic_embedding`, `reranker_model`). Solo lectura. Exige haber subido material a esa materia, salvo `superadmin`/`docente_admin`. |
-| `GET` | `/api/v1/materiales/{id}` | Un material (404 si está borrado). |
-| `GET` | `/api/v1/materiales/{id}/chunks` | Chunks del material (texto, orden, `chunk_type`, `meta`, `embedding_model`, `has_embedding`), paginados por `offset`/`limit`. Solo el que lo subió o los roles de supervisión (si no, 404). |
+| `GET` | `/api/v1/materiales` | Lista materiales no borrados. Filtra por `materia_id` (o `comision_id`). Paginado por cursor (`limit` 1–200, default 50). Cada cuenta ve lo que subió más el material de las materias donde es docente (según el academic-service); la supervisión ve todo. El filtro se suma a ese alcance: pedir una materia ajena devuelve lista vacía. 503 si no se puede consultar al academic-service. |
+| `POST` | `/api/v1/materiales/probar-retrieval` | Corre el retrieval real sobre una materia y devuelve los top-k con `score_vector`/`score_rerank` más el modo del pipeline (`embedder_model`, `is_semantic_embedding`, `reranker_model`). Solo lectura. Exige ser docente de alguna comisión de esa materia, salvo `superadmin`/`docente_admin` (403; 503 si no se puede consultar al academic-service). |
+| `GET` | `/api/v1/materiales/{id}` | Un material (404 si está borrado). Lo lee quien lo subió, un docente de su materia o la supervisión; cualquier otra cuenta recibe el mismo 404. |
+| `GET` | `/api/v1/materiales/{id}/chunks` | Chunks del material (texto, orden, `chunk_type`, `meta`, `embedding_model`, `has_embedding`), paginados por `offset`/`limit`. Mismo control de lectura que el detalle: quien lo subió, un docente de su materia o la supervisión (si no, 404). |
 | `POST` | `/api/v1/materiales/{id}/reingest` | Vuelve a bajar el original del storage y re-ingesta (borra y recrea los chunks). Mismo control de propiedad. 409 si el original ya no está en storage. |
 | `DELETE` | `/api/v1/materiales/{id}` | Borrado lógico (`deleted_at`). 204. Los chunks y el archivo quedan. Mismo control de propiedad: 404 a quien no lo subió. 404 también si ya estaba borrado. |
 
 ### Retrieval (`routes/retrieve.py`)
 
-Roles: `RETRIEVAL_ROLES = (docente, docente_admin, superadmin, tutor_service)`.
+Roles: `RETRIEVAL_ROLES = (tutor_service, academic_service)`. Es una ruta sólo para cuentas de servicio: busca en cualquier materia, no está en el `ROUTE_MAP` y no acepta roles de persona (403). Los docentes prueban su corpus con `/api/v1/materiales/probar-retrieval`.
 
 | Método | Ruta | Qué hace |
 |---|---|---|

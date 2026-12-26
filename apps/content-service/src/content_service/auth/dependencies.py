@@ -12,7 +12,6 @@ from uuid import UUID
 
 from fastapi import Depends, Header, HTTPException, status
 from platform_observability import valid_service_token, verify_gateway_signature
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from content_service.config import settings
@@ -130,9 +129,12 @@ def require_role(*allowed_roles: str):
 # Roles que pueden subir material (F2)
 MATERIAL_UPLOAD_ROLES = ("docente", "docente_admin", "superadmin")
 
-# Roles que pueden llamar retrieval (F2 = docentes para testear; F3 = tutor-service
-# con service-account + estudiantes con comisión_id validada)
-RETRIEVAL_ROLES = ("docente", "docente_admin", "superadmin", "tutor_service")
+# `POST /api/v1/retrieve` es sólo para cuentas de servicio: el tutor y los
+# generadores del academic-service. No está en el ROUTE_MAP del api-gateway, y
+# el gateway pisa `X-User-Roles`, así que estos roles no pueden venir de una
+# persona. Los docentes prueban su corpus con `/materiales/probar-retrieval`,
+# que sí comprueba de qué materia son.
+RETRIEVAL_ROLES = ("tutor_service", "academic_service")
 
 
 # ── Propiedad/acceso por material (FIX C) ─────────────────────────────
@@ -173,10 +175,32 @@ def assert_material_owner(user: User, material: Material) -> None:
         )
 
 
+async def _comisiones_o_503(user: User) -> list[tuple[UUID, UUID]]:
+    """Comisiones donde el caller es docente, o 503 si no se puede saber.
+
+    Falla CERRADA: sin respuesta del academic-service no se asume ni que es
+    docente ni que no lo es.
+    """
+    try:
+        return await comisiones_como_staff(
+            user_id=user.id, tenant_id=user.tenant_id, email=user.email
+        )
+    except AcademicNoDisponibleError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="No se pudo comprobar tu pertenencia a la materia. Proba de nuevo.",
+        ) from exc
+
+
+async def materias_como_staff(user: User) -> set[UUID]:
+    """Materias donde el caller es docente de alguna comisión. 503 si no se puede saber."""
+    return {materia for _, materia in await _comisiones_o_503(user)}
+
+
 async def assert_staff_de_materia(
     user: User, materia_id: UUID, comision_id: UUID | None = None
 ) -> None:
-    """Subir material a una materia es de su equipo docente.
+    """Subir material a una materia, o probar su búsqueda, es de su equipo docente.
 
     Pasa quien es docente de alguna comisión de esa materia (lo dice el
     academic-service, que es el dueño de `usuarios_comision`) y la supervisión
@@ -187,20 +211,12 @@ async def assert_staff_de_materia(
     caller es docente: el material queda asociado a ella.
 
     Falla CERRADA: si no se puede consultar al academic-service, 503 y no se
-    sube nada. Al revés, una caída le abriría cualquier materia a cualquier
+    hace nada. Al revés, una caída le abriría cualquier materia a cualquier
     cuenta.
     """
     if user.roles & CONTENT_OVERSIGHT_ROLES:
         return
-    try:
-        comisiones = await comisiones_como_staff(
-            user_id=user.id, tenant_id=user.tenant_id, email=user.email
-        )
-    except AcademicNoDisponibleError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="No se pudo comprobar tu pertenencia a la materia. Proba de nuevo.",
-        ) from exc
+    comisiones = await _comisiones_o_503(user)
     de_la_materia = {comision for comision, materia in comisiones if materia == materia_id}
     if not de_la_materia:
         raise HTTPException(
@@ -214,31 +230,24 @@ async def assert_staff_de_materia(
         )
 
 
-async def assert_materia_upload_access(session: AsyncSession, user: User, materia_id: UUID) -> None:
-    """Fail-closed: el caller sólo corre retrieval sobre materias donde subió material.
+async def assert_lee_material(user: User, material: Material) -> None:
+    """Leer un material es de quien lo subió o del equipo docente de su materia.
 
-    Sin `usuarios_comision`/`inscripciones` locales (ADR-003), el scope mínimo
-    defendible es la propiedad de material dentro de la materia: si el caller no
-    subió ningún material vivo a `materia_id`, no puede correr retrieval sobre
-    ella (403). Oversight (superadmin / docente_admin) no se restringe.
+    Pasan la supervisión, el dueño (`Material.uploaded_by`, sin consultar a
+    nadie) y quien es docente de alguna comisión de la materia del material.
+    Cualquier otra cuenta recibe 404, no 403: no se confirma que el material
+    existe.
+
+    Es el control de LECTURA. Reingestar y borrar siguen siendo sólo del dueño
+    (`assert_material_owner`).
     """
     if user.roles & CONTENT_OVERSIGHT_ROLES:
         return
-    row = (
-        await session.execute(
-            select(Material.id)
-            .where(
-                Material.materia_id == materia_id,
-                Material.uploaded_by == user.id,
-                Material.deleted_at.is_(None),
-            )
-            .limit(1)
-        )
-    ).first()
-    if row is None:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail=(
-                "No tenes material propio en esta materia; no podes correr retrieval sobre ella."
-            ),
-        )
+    if material.uploaded_by == user.id:
+        return
+    if material.materia_id in await materias_como_staff(user):
+        return
+    raise HTTPException(
+        status_code=status.HTTP_404_NOT_FOUND,
+        detail=f"Material {material.id} no encontrado",
+    )

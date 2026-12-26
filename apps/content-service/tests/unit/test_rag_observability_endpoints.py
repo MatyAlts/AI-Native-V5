@@ -120,8 +120,9 @@ def client_with(monkeypatch: pytest.MonkeyPatch):
       - ctx["chunks"]: lista devuelta por scalars().all()
       - ctx["retrieve"]: RetrievalResponse a devolver por RetrievalService
       - ctx["user"]: User que loguea (default docente dueño DOCENTE_ID)
-      - ctx["owns_materia"]: fila devuelta por result.first() en el gate de
-        propiedad por materia (probar-retrieval). Truthy = tiene material propio.
+      - ctx["owns_materia"]: truthy = el que loguea es docente de MATERIA_ID
+        según el academic-service (gate de probar-retrieval y de lectura de
+        material ajeno). El nombre viene de cuando el gate era "subió material".
     """
     ctx: dict[str, Any] = {
         "material": None,
@@ -133,6 +134,11 @@ def client_with(monkeypatch: pytest.MonkeyPatch):
 
     async def _override_user() -> User:
         return ctx["user"]
+
+    async def _comisiones(**_kw: Any) -> list[tuple[UUID, UUID]]:
+        return [(uuid4(), MATERIA_ID)] if ctx["owns_materia"] else []
+
+    monkeypatch.setattr("content_service.auth.dependencies.comisiones_como_staff", _comisiones)
 
     async def _override_db():
         session = MagicMock()
@@ -341,12 +347,24 @@ def test_reingest_missing_original_is_conflict(
 
 
 def test_list_chunks_ajeno_es_not_found(client_with) -> None:
-    """Docente que NO subió el material no ve sus chunks (fail-closed, 404)."""
+    """Quien no subió el material ni es docente de su materia no ve sus chunks
+    (fail-closed, 404)."""
     client, ctx = client_with
+    ctx["owns_materia"] = None  # no es docente de la materia
     mid = uuid4()
     ctx["material"] = _material(mid, uploaded_by=OTRO_DOCENTE_ID)
     r = client.get(f"/api/v1/materiales/{mid}/chunks")
     assert r.status_code == 404
+
+
+def test_list_chunks_docente_de_la_materia_ve_ajeno(client_with) -> None:
+    """Un docente de la materia ve los chunks de lo que subió un colega."""
+    client, ctx = client_with
+    mid = uuid4()
+    ctx["material"] = _material(mid, uploaded_by=OTRO_DOCENTE_ID)
+    ctx["chunks"] = [_chunk(mid, 0, model="mock-deterministic", with_vec=True)]
+    r = client.get(f"/api/v1/materiales/{mid}/chunks")
+    assert r.status_code == 200
 
 
 def test_list_chunks_owner_ok(client_with) -> None:
@@ -421,9 +439,9 @@ def test_reingest_superadmin_ve_ajeno(client_with, monkeypatch: pytest.MonkeyPat
 def test_probar_retrieval_sin_material_propio_es_forbidden(
     client_with, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Docente sin material propio en la materia no puede correr retrieval (403)."""
+    """Quien no es docente de la materia no puede correr retrieval (403)."""
     client, ctx = client_with
-    ctx["owns_materia"] = None  # first() → sin fila → no subió material
+    ctx["owns_materia"] = None  # no es docente de la materia
 
     called = {"v": False}
 

@@ -14,16 +14,18 @@ from fastapi import (
     UploadFile,
     status,
 )
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from content_service.auth import (
+    CONTENT_OVERSIGHT_ROLES,
     MATERIAL_UPLOAD_ROLES,
     User,
-    assert_materia_upload_access,
+    assert_lee_material,
     assert_material_owner,
     assert_staff_de_materia,
     get_db,
+    materias_como_staff,
     require_role,
 )
 from content_service.embedding import get_embedder, get_reranker
@@ -156,8 +158,19 @@ async def list_materiales(
     user: User = Depends(require_role(*MATERIAL_UPLOAD_ROLES)),
     db: AsyncSession = Depends(get_db),
 ) -> MaterialListOut:
-    """Lista materiales. Filtra por `materia_id` (preferido) o `comision_id` (deprecated)."""
+    """Lista materiales. Filtra por `materia_id` (preferido) o `comision_id` (deprecated).
+
+    Cada cuenta ve lo que subió y el material de las materias donde es docente;
+    la supervisión ve todo. El filtro pedido se SUMA a ese alcance: pedir una
+    materia ajena devuelve una lista vacía.
+    """
     stmt = select(Material).where(Material.deleted_at.is_(None))
+    if not user.roles & CONTENT_OVERSIGHT_ROLES:
+        alcance = [Material.uploaded_by == user.id]
+        materias = await materias_como_staff(user)
+        if materias:
+            alcance.append(Material.materia_id.in_(sorted(materias, key=str)))
+        stmt = stmt.where(or_(*alcance))
     if materia_id:
         stmt = stmt.where(Material.materia_id == materia_id)
     elif comision_id:
@@ -191,10 +204,9 @@ async def probar_retrieval(
     `reranker_model`) — si `is_semantic_embedding=False` los scores son sobre
     vectores mock (hash) y NO reflejan relevancia real (BUG-4 / F3(d)).
 
-    FIX C: el `materia_id` es del caller — se exige que haya subido material a
-    esa materia (o sea oversight), fail-closed, para que un docente no corra
-    retrieval sobre el corpus de otra materia del tenant."""
-    await assert_materia_upload_access(db, user, request.materia_id)
+    Sólo para el equipo docente de esa materia (o la supervisión), fail-closed:
+    nadie corre retrieval sobre el corpus de una materia ajena."""
+    await assert_staff_de_materia(user, request.materia_id)
     svc = RetrievalService(db)
     result = await svc.retrieve(
         RetrievalRequest(
@@ -235,6 +247,7 @@ async def get_material(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Material {material_id} no encontrado",
         )
+    await assert_lee_material(user, material)
     return MaterialOut.model_validate(material)
 
 
@@ -257,8 +270,9 @@ async def list_material_chunks(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Material {material_id} no encontrado",
         )
-    # FIX C: fail-closed por propiedad — no leer el `contenido` de chunks ajenos.
-    assert_material_owner(user, material)
+    # Fail-closed: el `contenido` de los chunks lo lee el dueño o el equipo
+    # docente de la materia.
+    await assert_lee_material(user, material)
 
     result = await db.execute(
         select(Chunk)

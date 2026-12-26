@@ -55,3 +55,11 @@ async def test_header_de_servicio(
     route, llamada = CASOS[caso]()
     headers = await _headers_enviados(route, llamada)
     assert headers.get(HEADER) == esperado
+
+
+@respx.mock
+async def test_la_busqueda_de_material_se_pide_como_cuenta_de_servicio() -> None:
+    """`/api/v1/retrieve` del content-service no acepta roles de persona."""
+    route, llamada = _content()
+    headers = await _headers_enviados(route, llamada)
+    assert headers.get("x-user-roles") == "academic_service"
