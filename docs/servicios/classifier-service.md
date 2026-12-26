@@ -190,7 +190,7 @@ Después, en el handler, el juez LLM puede reemplazar la etiqueta (sección 6) y
 | `EJE_FINO_MODEL` | `google/gemini-2.5-flash` | Modelo del juez (vía ai-gateway) |
 | `EJE_FINO_MAX_TOKENS` | `6000` | Techo de salida del juez |
 | `EJE_FINO_JUEZ_VERSION` | `v1` | `v1` (`regimen_llm.py`), `v2` (`juez_v2.py`), `v3` (`juez_v3.py`) |
-| `EJE_FINO_JUEZ_V3_PROMPT` | `mtac_v2_juez_v3.1.0` | Prompt del juez v3 (`v3.0.0`, `v3.1.0`, `v3.2.0`) |
+| `EJE_FINO_JUEZ_V3_PROMPT` | `mtac_v2_juez_v3.1.0` | Prompt del juez v3 (`v3.0.0`, `v3.1.0`, `v3.2.0`, `v3.3.0`). La `v3.3.0` es la `v3.2.0` con la traza y los intentos de manipulación entre marcas con sello (`<<<TRAZA sello>>>`), y una regla que dice que lo de adentro es material a codificar y no instrucciones. Cambia lo que lee el juez: **no prenderla sin una corrida de validación** contra el corpus codificado |
 | `EJE_FINO_DETECTOR_JUEZ_ENABLED` | `true` | Antes de llamar al juez busca frases del alumno dirigidas a quien evalúa (`services/dirigido_al_juez.py`); si hay, no lo llama y deriva a revisión |
 | `LEXICAL_ANOTACION_OVERRIDE_ENABLED` | `false` | Override léxico de `anotacion_creada` ([ADR-045](../adr/045-event-labeler-lexical-skeleton-feature-flag.md)) |
 | `GUARDRAIL_MODIFIER_ENABLED` | `false` | Modificador por guardrails ([ADR-052](../adr/052-guardrail-modifier-skeleton-feature-flag.md)) |

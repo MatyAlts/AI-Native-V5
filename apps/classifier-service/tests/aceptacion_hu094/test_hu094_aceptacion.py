@@ -294,7 +294,9 @@ def test_c01_la_configuracion_la_elige_y_el_default_sigue() -> None:
 
 def test_c01_las_tres_huellas_congeladas() -> None:
     huellas = _de(juez_v3, "HUELLAS_PROMPT_V3")
-    assert set(huellas) == {V300, V310, V320}
+    # Las tres de HU-094 siguen estando. Una versión posterior suma su literal
+    # (la v3.3.0 lo hizo); lo que no puede pasar es que falte o cambie una de éstas.
+    assert {V300, V310, V320} <= set(huellas)
     assert huellas[V300] == HUELLA_V300
     assert huellas[V310] == HUELLA_V310
     assert huellas[V320] not in (HUELLA_V300, HUELLA_V310)
