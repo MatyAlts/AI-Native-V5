@@ -65,6 +65,19 @@ class Settings(BaseSettings):
     s3_secret_key: str = "minioadmin"
     s3_bucket_materials: str = "materials"
 
+    # Topes de la ingesta (`services/topes.py`). Sin ellos un archivo decide
+    # cuánta memoria usa el servicio y cuántos embeddings se pagan (uno por
+    # chunk, con la clave institucional).
+    # ZIP de código: cuántos archivos de código, cuánto ocupan descomprimidos en
+    # total y cuánto cada uno.
+    zip_max_archivos: int = Field(default=200, ge=1)
+    zip_max_bytes_total: int = Field(default=20 * 1024 * 1024, ge=1)
+    zip_max_bytes_por_archivo: int = Field(default=1024 * 1024, ge=1)
+    # Chunks por material. Un chunk de prosa son unos 2000 caracteres.
+    max_chunks_por_material: int = Field(default=2000, ge=1)
+    # Subidas por usuario en 24 horas. La supervisión no tiene cuota.
+    max_subidas_por_dia: int = Field(default=20, ge=1)
+
     @model_validator(mode="after")
     def _configuracion_segura(self) -> Self:
         """Fuera de desarrollo no arranca con valores faltantes o de desarrollo."""

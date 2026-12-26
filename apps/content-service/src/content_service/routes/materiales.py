@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
 from uuid import UUID, uuid4
 
 from fastapi import (
@@ -14,7 +15,7 @@ from fastapi import (
     UploadFile,
     status,
 )
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from content_service.auth import (
@@ -28,6 +29,7 @@ from content_service.auth import (
     materias_como_staff,
     require_role,
 )
+from content_service.config import settings
 from content_service.embedding import get_embedder, get_reranker
 from content_service.embedding.embedder import MockEmbedder
 from content_service.extractors import detect_format
@@ -48,6 +50,7 @@ from content_service.services.storage import (
     make_storage_key,
     storage_key_from_path,
 )
+from content_service.services.topes import MaterialDemasiadoGrandeError, revisar_zip
 
 
 def _is_semantic_model(model_name: str | None) -> bool | None:
@@ -61,6 +64,36 @@ def _is_semantic_model(model_name: str | None) -> bool | None:
 
 
 router = APIRouter(prefix="/api/v1/materiales", tags=["materiales"])
+
+# Tamaño máximo de un archivo subido. Videos grandes llegan en F3 con upload resumable.
+MAX_BYTES = 50 * 1024 * 1024
+
+
+async def _assert_cuota_de_subidas(db: AsyncSession, user: User) -> None:
+    """429 si el caller ya subió `max_subidas_por_dia` materiales en 24 horas.
+
+    Se cuenta en la propia tabla `materiales` (también lo borrado: borrar y
+    volver a subir no devuelve cupo). Sin contador aparte no hay forma de que
+    la cuota "falle abierta". La supervisión no tiene cuota.
+    """
+    if user.roles & CONTENT_OVERSIGHT_ROLES:
+        return
+    desde = utc_now() - timedelta(hours=24)
+    subidas = (
+        await db.execute(
+            select(func.count())
+            .select_from(Material)
+            .where(Material.uploaded_by == user.id, Material.created_at >= desde)
+        )
+    ).scalar_one()
+    if subidas >= settings.max_subidas_por_dia:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=(
+                f"Ya subiste {subidas} materiales en las últimas 24 horas; el máximo es "
+                f"{settings.max_subidas_por_dia}. Probá de nuevo más tarde."
+            ),
+        )
 
 
 @router.post(
@@ -93,9 +126,12 @@ async def upload_material(
             detail="filename faltante",
         )
 
-    # Tamaño máximo: 50 MB por F2. Videos grandes llegan en F3 con upload resumable.
-    MAX_BYTES = 50 * 1024 * 1024
-    content = await file.read()
+    # Antes de leer nada: cuántas veces subió hoy.
+    await _assert_cuota_de_subidas(db, user)
+
+    # Se lee el tope más un byte y nunca más: con `read()` a secas el archivo
+    # entraba entero en memoria antes de saber si pasaba el límite.
+    content = await file.read(MAX_BYTES + 1)
     if len(content) > MAX_BYTES:
         raise HTTPException(
             status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
@@ -109,6 +145,15 @@ async def upload_material(
             status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
             detail=f"Formato no soportado para '{file.filename}'. Tipos válidos: PDF, Markdown, ZIP de código, texto plano.",
         )
+    # Un ZIP chico puede descomprimir a gigas: se mira su índice antes de
+    # guardar el archivo o de crear el material.
+    if fmt == "code_archive":
+        try:
+            revisar_zip(content)
+        except MaterialDemasiadoGrandeError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail=str(exc)
+            ) from exc
 
     # Crear registro en DB
     material_id = uuid4()
@@ -143,7 +188,16 @@ async def upload_material(
 
     # Ingestar en el mismo request (F2) — flush intermedio en cada cambio de estado
     pipeline = IngestionPipeline(db)
-    await pipeline.ingest(material, content, file.filename)
+    resultado = await pipeline.ingest(material, content, file.filename)
+    if resultado is not None and resultado.demasiado_grande is True:
+        # El material ya existe y quedó `failed` con su mensaje. Se confirma
+        # antes de responder: el 413 no puede llevarse puesto ese registro, y
+        # el archivo ya está en el almacenamiento.
+        await db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail=resultado.error or "El material es demasiado grande.",
+        )
 
     refreshed = await db.get(Material, material_id)
     return MaterialOut.model_validate(refreshed or material)
