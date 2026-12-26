@@ -22,6 +22,7 @@ from content_service.auth import (
     User,
     assert_materia_upload_access,
     assert_material_owner,
+    assert_staff_de_materia,
     get_db,
     require_role,
 )
@@ -80,6 +81,10 @@ async def upload_material(
     `materia_id` es el scope principal. `comision_id` es opcional (deprecated)
     y se guarda solo para backwards-compat.
     """
+    # Antes de leer el archivo: quien no es del equipo docente de la materia no
+    # llega a cargar 50 MB en memoria.
+    await assert_staff_de_materia(user, materia_id, comision_id)
+
     if not file.filename:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,

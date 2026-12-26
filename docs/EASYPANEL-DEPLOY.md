@@ -155,7 +155,7 @@ falta algo, y el log nombra las variables sin mostrar valores:
 | academic-service | `ACADEMIC_DB_URL` propia |
 | analytics-service | `ACADEMIC_DB_URL`, `CTR_STORE_URL`, `CLASSIFIER_DB_URL`; `EXPORT_WORKER_SALT` propia de 16 caracteres o más; `ENFORCE_COMISION_ACCESS` encendida |
 | classifier-service | `CLASSIFIER_DB_URL` propia y `ACADEMIC_DB_URL` |
-| content-service | `CONTENT_DB_URL` propia; `S3_ACCESS_KEY` y `S3_SECRET_KEY` que no sean las de fábrica de MinIO (salvo `STORAGE=mock`) |
+| content-service | `CONTENT_DB_URL` propia; `ACADEMIC_SERVICE_URL`; `S3_ACCESS_KEY` y `S3_SECRET_KEY` que no sean las de fábrica de MinIO (salvo `STORAGE=mock`) |
 
 Cargar lo que falte **antes** de desplegar. Tests: `tests/unit/test_arranque_seguro.py` de cada servicio.
 
@@ -207,7 +207,7 @@ hay que cargarlas** con el nombre interno de EasyPanel.
 | ctr-service | `CTR_DB_URL` (ver §5.8); `REDIS_URL`; `ACADEMIC_DB_URL` (obligatoria, §5.5); `ENFORCE_COMISION_ACCESS`; `NUM_PARTITIONS` (no cambiar: 8); `CTR_MODE` (§5.4) |
 | ctr-worker-N | `CTR_DB_URL`, `REDIS_URL`, `CTR_MODE=worker`, `CTR_WORKER_PARTITION` (0 a 7) |
 | classifier-service | `CLASSIFIER_DB_URL`, `REDIS_URL`, `ACADEMIC_DB_URL` (obligatoria, §5.5); `CTR_SERVICE_URL`, `AI_GATEWAY_URL`; `EJE_FINO_LLM_ENABLED`, `EJE_FINO_MODEL`, `EJE_FINO_MAX_TOKENS`, `EJE_FINO_JUEZ_VERSION`, `EJE_FINO_JUEZ_V3_PROMPT`; `LEXICAL_ANOTACION_OVERRIDE_ENABLED` y `GUARDRAIL_MODIFIER_ENABLED` (deben quedar `false`); `BARRIDO_HABILITADO`, `BARRIDO_TENANT_IDS`, `BARRIDO_INTERVALO_SEGUNDOS`, `BARRIDO_PENDIENTE_MAX_DIAS`, `BARRIDO_LOTE_MAXIMO`, `BARRIDO_REVISAR_CADA_SEGUNDOS` |
-| content-service | `CONTENT_DB_URL`; `EMBEDDER` (`gemini` en prod) y `GEMINI_API_KEY`; `RERANKER`; `STORAGE`, `S3_ENDPOINT`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_BUCKET_MATERIALS` |
+| content-service | `CONTENT_DB_URL`; `ACADEMIC_SERVICE_URL`; `EMBEDDER` (`gemini` en prod) y `GEMINI_API_KEY`; `RERANKER`; `STORAGE`, `S3_ENDPOINT`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_BUCKET_MATERIALS` |
 | governance-service | `PROMPTS_REPO_PATH` (los prompts viajan en la imagen: `/app/ai-native-prompts`) |
 | ai-gateway | `REDIS_URL`, `ACADEMIC_DB_URL` (tabla `byok_keys`); `LLM_PROVIDER`; `OPENROUTER_API_KEY`, `OPENROUTER_PROVIDER_PREFS`, `OPENROUTER_BASE_URL`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `GEMINI_API_KEY`, `MISTRAL_API_KEY` (solo las del proveedor en uso); `LLM_STREAM_MAX_ATTEMPTS`, `LLM_FALLBACK_MODEL`; `DEFAULT_MONTHLY_BUDGET_USD`; `BYOK_ENABLED`, `BYOK_MASTER_KEY` |
 | execution-service | `RUNNER_URL`, `RUNNER_TOKEN`; `REDIS_URL` (cuotas); `ACADEMIC_SERVICE_URL`, `TUTOR_SERVICE_URL`; `EXECUTION_ENABLED` (default `false`), `EXECUTION_ENABLED_COMISIONES` (CSV de ids; vacía = todas); `EXECUTION_QUOTA_MAX_PER_WINDOW`, `EXECUTION_QUOTA_WINDOW_SECONDS`, `EXECUTION_QUOTA_CORRECCION_MAX_PER_WINDOW`; límites `EXECUTION_CPU_TIME_LIMIT_SECONDS`, `EXECUTION_WALL_TIME_LIMIT_SECONDS`, `EXECUTION_MEMORY_LIMIT_KB`, `EXECUTION_MAX_CONCURRENT_RUNS`, `EXECUTION_MAX_PROCESSES`, `EXECUTION_MAX_OUTPUT_BYTES`, `EXECUTION_CPU_SHARES` |

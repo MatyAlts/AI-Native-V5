@@ -45,6 +45,10 @@ class Settings(BaseSettings):
     # servicio lo manda en las que hace. Vacío => ese camino queda apagado.
     internal_service_token: str = ""
 
+    # academic-service: dice en qué comisiones es docente quien sube material
+    # (`services/academic_client.py`). Sin ella no se puede subir: 503.
+    academic_service_url: str = ""
+
     # Base dedicada: content_db (ADR-003). La tabla `materiales` + `chunks` viven acá,
     # NO en academic_main (el comentario anterior apuntaba a una decisión stale —
     # las migraciones de content-service efectivamente crean en content_db, verificable
@@ -67,6 +71,8 @@ class Settings(BaseSettings):
         problemas: list[str] = []
         if self.content_db_url in ("", type(self).model_fields["content_db_url"].default):
             problemas.append("CONTENT_DB_URL: falta o es la de desarrollo")
+        if not self.academic_service_url:
+            problemas.append("ACADEMIC_SERVICE_URL: falta")
         # `build_storage` usa S3 salvo que STORAGE diga `mock`, tambien si falta.
         if os.environ.get("STORAGE", "").lower() != "mock":
             for nombre in ("s3_access_key", "s3_secret_key"):

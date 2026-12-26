@@ -18,6 +18,7 @@ from __future__ import annotations
 from content_service.main import app
 from platform_test_utils.rutas_mutantes import (
     Control,
+    Membresia,
     Pendiente,
     Propio,
     Reglas,
@@ -29,9 +30,8 @@ _DUENO_DEL_MATERIAL = Propio(
 )
 
 RUTAS: dict[str, Control] = {
-    "POST /api/v1/materiales": Pendiente(
-        "AI-001", "subir material todavía se autoriza solo por rol"
-    ),
+    # Docente de alguna comisión de la materia, según el academic-service.
+    "POST /api/v1/materiales": Membresia("assert_staff_de_materia"),
     "POST /api/v1/materiales/{material_id}/reingest": _DUENO_DEL_MATERIAL,
     "DELETE /api/v1/materiales/{material_id}": _DUENO_DEL_MATERIAL,
     "POST /api/v1/materiales/probar-retrieval": Propio(
@@ -43,7 +43,8 @@ RUTAS: dict[str, Control] = {
 
 REGLAS = Reglas(
     helpers_de_propiedad=frozenset({"assert_material_owner", "assert_materia_upload_access"}),
-    hallazgos_abiertos=frozenset({"AI-001", "AUTHZ-010"}),
+    helpers_de_membresia=frozenset({"assert_staff_de_materia"}),
+    hallazgos_abiertos=frozenset({"AUTHZ-010"}),
 )
 
 

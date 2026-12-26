@@ -18,6 +18,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from content_service.config import settings
 from content_service.db import tenant_session
 from content_service.models import Material
+from content_service.services.academic_client import (
+    AcademicNoDisponibleError,
+    comisiones_como_staff,
+)
 
 
 def _enforce_gateway_signature(
@@ -166,6 +170,47 @@ def assert_material_owner(user: User, material: Material) -> None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Material {material.id} no encontrado",
+        )
+
+
+async def assert_staff_de_materia(
+    user: User, materia_id: UUID, comision_id: UUID | None = None
+) -> None:
+    """Subir material a una materia es de su equipo docente.
+
+    Pasa quien es docente de alguna comisión de esa materia (lo dice el
+    academic-service, que es el dueño de `usuarios_comision`) y la supervisión
+    (superadmin / docente_admin). El rol `docente` del token no cuenta: lo trae
+    toda cuenta.
+
+    Si viene `comision_id`, tiene que ser una comisión de esa materia donde el
+    caller es docente: el material queda asociado a ella.
+
+    Falla CERRADA: si no se puede consultar al academic-service, 503 y no se
+    sube nada. Al revés, una caída le abriría cualquier materia a cualquier
+    cuenta.
+    """
+    if user.roles & CONTENT_OVERSIGHT_ROLES:
+        return
+    try:
+        comisiones = await comisiones_como_staff(
+            user_id=user.id, tenant_id=user.tenant_id, email=user.email
+        )
+    except AcademicNoDisponibleError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="No se pudo comprobar tu pertenencia a la materia. Proba de nuevo.",
+        ) from exc
+    de_la_materia = {comision for comision, materia in comisiones if materia == materia_id}
+    if not de_la_materia:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="No sos docente de esta materia.",
+        )
+    if comision_id is not None and comision_id not in de_la_materia:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="La comision no es de esta materia o no sos docente de ella.",
         )
 
 
