@@ -142,7 +142,8 @@ local, si el frontend no tiene `VITE_CLERK_PUBLISHABLE_KEY`, entra en modo sin C
 proxy de Vite (`apps/web-*/vite.config.ts`) inyecta `X-User-Id`, `X-Tenant-Id`,
 `X-User-Email` y `X-User-Roles`, y el api-gateway los acepta solo si arrancó con
 `DEV_TRUST_HEADERS=true` (por default es `false`; sin el flag todo request sin token da
-401).
+401). El flag solo se acepta con `ENVIRONMENT=development`: sin esa variable el gateway
+se trata como producción y no arranca.
 
 | Frontend | Usuario que inyecta el proxy |
 |---|---|
