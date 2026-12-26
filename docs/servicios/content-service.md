@@ -34,7 +34,7 @@ Roles: `MATERIAL_UPLOAD_ROLES = (docente, docente_admin, superadmin)`.
 
 | Método | Ruta | Qué hace |
 |---|---|---|
-| `POST` | `/api/v1/materiales` | Multipart con `materia_id` (obligatorio), `file` y `comision_id` (opcional, deprecated). Corre la ingesta completa en el mismo request y responde 201 con `MaterialOut`. 400 sin nombre de archivo, 413 si pasa 50 MB, 415 si el formato no se reconoce. |
+| `POST` | `/api/v1/materiales` | Multipart con `materia_id` (obligatorio), `file` y `comision_id` (opcional, deprecated). Corre la ingesta completa en el mismo request y responde 201 con `MaterialOut`. 400 sin nombre de archivo, 413 si pasa 50 MB, 415 si el formato no se reconoce. Sólo sube quien es docente de alguna comisión de esa materia (se le pregunta al academic-service con la identidad de quien llama) o la supervisión; el rol `docente` no alcanza: 403. Si viene `comision_id`, tiene que ser una comisión suya de esa materia: 403. Si no se puede consultar al academic-service, 503 y no se sube nada. |
 | `GET` | `/api/v1/materiales` | Lista materiales no borrados. Filtra por `materia_id` (o `comision_id`). Paginado por cursor (`limit` 1–200, default 50). |
 | `POST` | `/api/v1/materiales/probar-retrieval` | Corre el retrieval real sobre una materia y devuelve los top-k con `score_vector`/`score_rerank` más el modo del pipeline (`embedder_model`, `is_semantic_embedding`, `reranker_model`). Solo lectura. Exige haber subido material a esa materia, salvo `superadmin`/`docente_admin`. |
 | `GET` | `/api/v1/materiales/{id}` | Un material (404 si está borrado). |
@@ -116,6 +116,7 @@ Leídas con `os.environ` (no están en `Settings`: tenerlas en `.env` **no alcan
 | `RERANKER` | vacío | `identity` no reordena. Vacío: cross-encoder si está `sentence-transformers`, si no `identity`. |
 | `STORAGE` | vacío | `mock` (memoria). Cualquier otro valor: S3 (cae a mock si falta boto3). |
 | `S3_ENDPOINT` | `http://127.0.0.1:9000` | Endpoint S3/MinIO. |
+| `ACADEMIC_SERVICE_URL` | vacío | URL del academic-service, para saber en qué comisiones es docente quien sube material. Fuera de desarrollo el servicio no arranca sin ella; vacía en desarrollo, subir material responde 503. |
 | `S3_ACCESS_KEY` / `S3_SECRET_KEY` | credenciales de MinIO local | Credenciales S3. |
 | `S3_BUCKET_MATERIALS` | `materials` | Bucket de originales. |
 

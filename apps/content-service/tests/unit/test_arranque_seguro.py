@@ -14,12 +14,20 @@ COMPLETA: dict[str, Any] = {
     "content_db_url": f"postgresql+asyncpg://c:{CLAVE}@postgres:5432/content_db",
     "s3_access_key": "propio",
     "s3_secret_key": CLAVE,
+    "academic_service_url": "http://academic-service:8002",
 }
 
 
 @pytest.fixture(autouse=True)
 def _sin_variables_del_entorno(monkeypatch: pytest.MonkeyPatch) -> None:
-    for nombre in ("ENVIRONMENT", "CONTENT_DB_URL", "STORAGE", "S3_ACCESS_KEY", "S3_SECRET_KEY"):
+    for nombre in (
+        "ENVIRONMENT",
+        "CONTENT_DB_URL",
+        "STORAGE",
+        "S3_ACCESS_KEY",
+        "S3_SECRET_KEY",
+        "ACADEMIC_SERVICE_URL",
+    ):
         monkeypatch.delenv(nombre, raising=False)
 
 
@@ -52,6 +60,8 @@ def test_sin_declarar_environment_se_trata_como_produccion() -> None:
     [
         ({"content_db_url": Settings.model_fields["content_db_url"].default}, "CONTENT_DB_URL"),
         ({"content_db_url": ""}, "CONTENT_DB_URL"),
+        # Sin ella no se puede comprobar quién sube material.
+        ({"academic_service_url": ""}, "ACADEMIC_SERVICE_URL"),
     ],
 )
 def test_nombra_la_variable_y_no_muestra_valores(cambios: dict[str, Any], variable: str) -> None:
