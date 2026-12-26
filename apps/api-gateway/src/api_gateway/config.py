@@ -1,7 +1,10 @@
 """Configuración del api-gateway."""
 
 from functools import cached_property, lru_cache
+from typing import Self
 
+from platform_observability.arranque import exigir_configuracion
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _DEFAULT_CORS_ORIGINS_CSV = "http://localhost:5173,http://localhost:5174,http://localhost:5175"
@@ -12,7 +15,9 @@ class Settings(BaseSettings):
 
     service_name: str = "api-gateway"
     service_port: int = 8000
-    environment: str = "development"
+    # Default `production`: si nadie declara el entorno se valida la configuracion
+    # (ver `_configuracion_segura`). Desarrollo local lo declara explicito.
+    environment: str = "production"
     log_level: str = "info"
     log_format: str = "json"
 
@@ -139,6 +144,26 @@ class Settings(BaseSettings):
     demo_user_email: str = "alumno@demo-uni.edu"
     demo_user_roles: str = "estudiante"
     demo_user_realm: str = "demo_uni"
+
+    @model_validator(mode="after")
+    def _configuracion_segura(self) -> Self:
+        """Fuera de desarrollo no arranca aceptando identidad sin credenciales.
+
+        El gateway es el único punto de autenticación: los servicios internos
+        confían en los headers `X-*` que inyecta. Estas tres condiciones son las
+        que, mal puestas, dejan que quien llama elija quién es.
+        """
+        problemas: list[str] = []
+        if self.dev_trust_headers:
+            problemas.append("DEV_TRUST_HEADERS: prendida (acepta identidad sin credenciales)")
+        if not self.jwt_issuer:
+            problemas.append("JWT_ISSUER: falta (sin emisor no se valida ningun token)")
+        if not self.gateway_shared_secret:
+            problemas.append(
+                "GATEWAY_SHARED_SECRET: falta (los headers de identidad van sin firma)"
+            )
+        exigir_configuracion("api-gateway", self.environment, problemas)
+        return self
 
 
 @lru_cache

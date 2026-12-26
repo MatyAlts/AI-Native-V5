@@ -101,7 +101,8 @@ Variables de [`config.py`](../../apps/api-gateway/src/api_gateway/config.py) (`p
 | Variable | Default | Para qué |
 |---|---|---|
 | `SERVICE_PORT` | `8000` | Puerto declarado (el Dockerfile fija 8000). |
-| `ENVIRONMENT`, `LOG_LEVEL`, `LOG_FORMAT` | `development`, `info`, `json` | Logging. |
+| `ENVIRONMENT` | `production` | Fuera de `development`, `dev`, `test` y `testing` el gateway no arranca con `DEV_TRUST_HEADERS=true`, sin `JWT_ISSUER` o sin `GATEWAY_SHARED_SECRET`; el error nombra la variable. En local hay que declarar `ENVIRONMENT=development`. |
+| `LOG_LEVEL`, `LOG_FORMAT` | `info`, `json` | Logging. |
 | `CORS_ORIGINS` | `http://localhost:5173,5174,5175` | CSV (o array JSON) de orígenes permitidos. |
 | `OTEL_ENDPOINT`, `SENTRY_DSN` | `http://127.0.0.1:4317`, vacío | Observabilidad. |
 | `KEYCLOAK_URL`, `KEYCLOAK_REALM` | `http://127.0.0.1:8180`, `demo_uni` | Se usan para armar la URL del JWKS del health check si `JWT_JWKS_URI` está vacío. |
@@ -135,7 +136,7 @@ Variables de [`config.py`](../../apps/api-gateway/src/api_gateway/config.py) (`p
 
 ```bash
 # Desde la raíz del repo (pydantic_settings lee .env del CWD)
-DEV_TRUST_HEADERS=true uv run uvicorn api_gateway.main:app --host 127.0.0.1 --port 8000 --reload
+ENVIRONMENT=development DEV_TRUST_HEADERS=true uv run uvicorn api_gateway.main:app --host 127.0.0.1 --port 8000 --reload
 curl http://127.0.0.1:8000/health/live
 
 uv run pytest apps/api-gateway/tests -v

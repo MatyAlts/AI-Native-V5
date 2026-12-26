@@ -74,10 +74,12 @@ La suite manda headers `X-User-Id`, `X-Tenant-Id`, `X-User-Email` y
 `X-User-Roles` (plural) sin token, igual que los `vite.config.ts` de los
 frontends en desarrollo. Eso funciona solo con el api-gateway arrancado con
 `DEV_TRUST_HEADERS=true`, que **no** es el default: sin él, todo da 401
-`Autenticación requerida`. Nunca va prendido en producción.
+`Autenticación requerida`. Nunca va prendido en producción: fuera de
+desarrollo el gateway no arranca con el flag, por eso el comando declara
+`ENVIRONMENT=development`.
 
 ```bash
-DEV_TRUST_HEADERS=true uv run uvicorn api_gateway.main:app --host 127.0.0.1 --port 8000
+ENVIRONMENT=development DEV_TRUST_HEADERS=true uv run uvicorn api_gateway.main:app --host 127.0.0.1 --port 8000
 ```
 
 ## En CI
