@@ -107,7 +107,9 @@ class ContentClient:
             "X-Tenant-Id": str(tenant_id),
             "X-User-Id": "00000000-0000-0000-0000-000000000000",
             "X-User-Email": "academic-service@internal",
-            "X-User-Roles": "docente",
+            # Rol de cuenta de servicio: `/api/v1/retrieve` del content-service
+            # no acepta roles de persona.
+            "X-User-Roles": "academic_service",
             "X-Caller": "academic-service",
             **_token_de_servicio(),
         }
