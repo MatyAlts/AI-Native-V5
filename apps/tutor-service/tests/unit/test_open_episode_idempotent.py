@@ -86,6 +86,9 @@ class _FakeAcademic:
     async def get_comision(self, comision_id: UUID, tenant_id: UUID, caller_id: UUID):
         return None  # BYOK degrada a tenant_fallback
 
+    async def tiene_acceso_a_comision(self, comision_id: UUID, tenant_id: UUID, user_id: UUID):
+        return True  # quien abre está inscripto en la comisión
+
     async def get_ejercicio_by_id(self, ejercicio_id: UUID, tenant_id: UUID, caller_id: UUID):
         return None
 

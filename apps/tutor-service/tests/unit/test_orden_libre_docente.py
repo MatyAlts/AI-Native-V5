@@ -99,6 +99,9 @@ class _FakeAcademic:
     async def get_comision(self, *args: Any, **kwargs: Any):
         return None
 
+    async def tiene_acceso_a_comision(self, comision_id: UUID, tenant_id: UUID, user_id: UUID):
+        return True  # quien abre está inscripto en la comisión
+
     async def get_ejercicio_by_id(self, *args: Any, **kwargs: Any):
         return None
 

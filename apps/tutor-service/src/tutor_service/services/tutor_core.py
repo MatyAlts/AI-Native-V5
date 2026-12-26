@@ -344,6 +344,16 @@ class TutorCore:
                 comision_id=comision_id,
             )
 
+            # Abrir un episodio es de quien está inscripto en la comisión o es
+            # de su equipo docente. Va antes de la declaración: a una cuenta
+            # ajena no se le dice qué le falta declarar.
+            await self._assert_acceso_a_la_comision(
+                comision_id=comision_id,
+                tenant_id=tenant_id,
+                user_id=student_pseudonym,
+                roles=caller_roles,
+            )
+
         # 0a. HU-089: sin la declaración «¿Estás listo para el TP?» de la
         # unidad no se empieza el TP. Antes de buscar episodios abiertos, de
         # crear sesión o de publicar al CTR.
@@ -2419,6 +2429,49 @@ class TutorCore:
                 "evaluation_service check failed for ejercicio_orden=%d; allowing episode open",
                 ejercicio_orden,
                 exc_info=True,
+            )
+
+    async def _assert_acceso_a_la_comision(
+        self,
+        comision_id: UUID,
+        tenant_id: UUID,
+        user_id: UUID,
+        roles: frozenset[str],
+    ) -> None:
+        """403 si quien abre no está inscripto en la comisión ni es de su equipo docente.
+
+        El rol `docente` no cuenta: el gateway se lo da a toda cuenta. Los
+        admins (`superadmin`/`docente_admin`) pasan sin consultar, igual que en
+        `puede_abrir_en_cualquier_orden`.
+
+        Falla CERRADA: si el academic-service no responde, 503 y no se abre
+        nada. Al revés, una caída le abriría cualquier comisión a cualquier
+        cuenta. No agrega un punto de falla: sin academic-service
+        `_validate_tarea_practica` ya rechazó el pedido antes de llegar acá.
+        """
+        if es_admin(roles):
+            return
+        assert self.academic is not None
+        try:
+            acceso = await self.academic.tiene_acceso_a_comision(
+                comision_id=comision_id,
+                tenant_id=tenant_id,
+                user_id=user_id,
+            )
+        except Exception as exc:
+            logger.warning(
+                "chequeo de inscripcion fallo para comision=%s; no se abre el episodio",
+                comision_id,
+                exc_info=True,
+            )
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="No pudimos comprobar tu inscripción. Probá de nuevo en un momento.",
+            ) from exc
+        if not acceso:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="No estás inscripto en la comisión de este trabajo práctico.",
             )
 
     async def _validate_declaracion(

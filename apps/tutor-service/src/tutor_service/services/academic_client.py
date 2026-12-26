@@ -157,6 +157,48 @@ class AcademicClient:
             periodo_id=UUID(data["periodo_id"]),
         )
 
+    async def tiene_acceso_a_comision(
+        self,
+        comision_id: UUID,
+        tenant_id: UUID,
+        user_id: UUID,
+    ) -> bool:
+        """True si `user_id` está inscripto en la comisión o es de su equipo docente.
+
+        Lo decide el academic-service, que es el dueño de `inscripciones` y de
+        `usuarios_comision`: se le pide el listado de inscripciones de la
+        comisión con la identidad de la PERSONA (no la del service-account del
+        tutor, que entra a cualquier comisión). Esa ruta responde 403 a quien
+        no es staff ni está inscripto, y a un inscripto le devuelve sólo su
+        propia fila.
+
+        El rol que viaja es `estudiante` a propósito: es el mínimo que deja
+        leer la ruta y no habilita nada por sí solo. La supervisión no pasa por
+        acá (ver `TutorCore._assert_acceso_a_la_comision`).
+
+        Returns:
+            True con HTTP 200. False con 403 (sin acceso) o 404 (no existe).
+
+        Raises:
+            httpx.HTTPStatusError: cualquier otro status. Quien llama falla
+            cerrado.
+        """
+        headers = {
+            "X-User-Id": str(user_id),
+            "X-Tenant-Id": str(tenant_id),
+            "X-User-Email": "student@platform.internal",
+            "X-User-Roles": "estudiante",
+            **_token_de_servicio(),
+        }
+        resp = await self._client.get(
+            f"{self.base_url}/api/v1/comisiones/{comision_id}/inscripciones",
+            headers=headers,
+        )
+        if resp.status_code in (403, 404):
+            return False
+        resp.raise_for_status()
+        return True
+
     async def list_docentes_comision(
         self,
         comision_id: UUID,

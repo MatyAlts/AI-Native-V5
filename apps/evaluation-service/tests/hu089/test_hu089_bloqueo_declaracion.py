@@ -106,6 +106,10 @@ def _alumno() -> User:
     )
 
 
+async def _inscripto(*_: Any) -> None:
+    return None
+
+
 def _helper():
     f = getattr(ruta, "_unidad_con_declaracion_pendiente", None)
     if f is None:
@@ -166,6 +170,9 @@ async def _crear(
         return pendiente
 
     monkeypatch.setattr(ruta, "_assert_comision_de_la_tp", _comision)
+    # El alumno de estos casos está inscripto: la inscripción tiene su propio
+    # test (`tests/unit/test_entrega_exige_inscripcion.py`).
+    monkeypatch.setattr(ruta, "_assert_puede_empezar", _inscripto)
     monkeypatch.setattr(ruta, "_find_existing_entrega", _existe)
     monkeypatch.setattr(ruta, "_ejercicios_esperados", _esperados)
     monkeypatch.setattr(ruta, "_unidad_con_declaracion_pendiente", _pendiente, raising=False)
@@ -213,6 +220,9 @@ async def test_c01_el_rechazo_no_crea_nada_y_consulta_por_el_alumno(monkeypatch)
         return []
 
     monkeypatch.setattr(ruta, "_assert_comision_de_la_tp", _comision)
+    # El alumno de estos casos está inscripto: la inscripción tiene su propio
+    # test (`tests/unit/test_entrega_exige_inscripcion.py`).
+    monkeypatch.setattr(ruta, "_assert_puede_empezar", _inscripto)
     monkeypatch.setattr(ruta, "_find_existing_entrega", _nada)
     monkeypatch.setattr(ruta, "_ejercicios_esperados", _esperados)
     monkeypatch.setattr(ruta, "_unidad_con_declaracion_pendiente", _pendiente, raising=False)
