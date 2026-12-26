@@ -25,6 +25,8 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import Protocol
 
+from tutor_service.services.contexto_turno import anteponer_bloques
+
 
 class _Fragmento(Protocol):
     contenido: str
@@ -39,7 +41,6 @@ _ENCABEZADO = (
     "<material_de_catedra>"
 )
 _CIERRE = "</material_de_catedra>"
-_MARCA_MENSAJE = "[Mensaje del alumno]\n"
 
 
 def _neutralizar(texto: str) -> str:
@@ -71,8 +72,4 @@ def mensaje_con_material(contenido: str, texto_alumno: str, bloque: str | None) 
     `mensaje_con_codigo`). Si es el texto pelado, se lo marca como mensaje del
     alumno para separarlo del material.
     """
-    if not bloque:
-        return contenido
-    if contenido == texto_alumno:
-        contenido = f"{_MARCA_MENSAJE}{texto_alumno}"
-    return f"{bloque}\n\n{contenido}"
+    return anteponer_bloques(contenido, texto_alumno, [bloque])

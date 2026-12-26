@@ -3,8 +3,10 @@
 HU-060. Lo que el alumno anota en el panel «Mis notas» ya se publicaba al CTR
 como `anotacion_creada`, pero el tutor no lo veía. Ahora las notas de ESTE
 episodio se guardan en la sesión (`SessionState.notas`) y en cada turno se
-arman como un mensaje `system`, con la misma disciplina que los bloques del
-último Ejecutar y Probar (`contexto_ejecucion.py`):
+arman como un bloque, con la misma disciplina que los del último Ejecutar y
+Probar (`contexto_ejecucion.py`). El bloque viaja dentro del último mensaje
+`user` del turno, no como mensaje `system`: es texto del alumno
+(`contexto_turno.py`).
 
 - Funciones puras, compartidas por la sesión viva (`record_anotacion_creada`)
   y la reanudada (`resume_episode`), para que las dos produzcan exactamente el
@@ -27,7 +29,7 @@ from __future__ import annotations
 
 # Cuántas notas se guardan en la sesión y se muestran (las más recientes).
 MAX_NOTAS = 8
-# Tope del mensaje `system` completo (encabezado + notas + cierre).
+# Tope del bloque completo (encabezado + notas + cierre).
 MAX_BLOQUE_CHARS = 4500
 
 _ENCABEZADO = (
@@ -60,7 +62,7 @@ def _envolver(texto: str) -> str:
 
 
 def formatear_bloque_notas(notas: list[str] | None) -> str | None:
-    """Texto del mensaje `system` con las notas, o None si no hay notas."""
+    """Bloque con las notas, o None si no hay notas."""
     if not notas:
         return None
     disponible = MAX_BLOQUE_CHARS - len(_ENCABEZADO) - len(_CIERRE) - 2  # 2 saltos de línea

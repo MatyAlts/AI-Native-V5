@@ -143,14 +143,24 @@ def _plano(texto: str) -> str:
     return re.sub(r"\s+", " ", sin_tildes).lower()
 
 
-def _es_bloque_notas(m: dict) -> bool:
-    return m["role"] == "system" and bool(
-        re.search(r"notas del (estudiante|alumno)", _plano(m["content"]))
-    )
+_BLOQUE_NOTAS = re.compile(
+    r"Notas del estudiante en el panel.*?</notas_del_estudiante>", flags=re.DOTALL
+)
 
 
 def _bloques(msgs: list[dict]) -> list[str]:
-    return [m["content"] for m in msgs if _es_bloque_notas(m)]
+    """Los bloques de notas que viajan al modelo en este turno.
+
+    Las notas son texto del alumno: van dentro de un mensaje `user` (el último
+    del turno), nunca como mensaje `system`. Se devuelve sólo el bloque, sin el
+    resto del mensaje, para poder medirlo y compararlo.
+    """
+    for m in msgs:
+        if m["role"] == "system":
+            assert not re.search(r"notas del (estudiante|alumno)", _plano(m["content"])), (
+                "las notas del alumno no van como mensaje de sistema"
+            )
+    return [b for m in msgs if m["role"] == "user" for b in _BLOQUE_NOTAS.findall(m["content"])]
 
 
 async def _abrir(tutor: TutorCore, student: UUID | None = None) -> tuple[UUID, UUID]:

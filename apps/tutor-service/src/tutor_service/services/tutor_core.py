@@ -46,15 +46,13 @@ from tutor_service.services.contexto_ejecucion import (
     formatear_bloque,
     formatear_bloque_probar,
 )
-from tutor_service.services.contexto_material import (
-    formatear_bloque_material,
-    mensaje_con_material,
-)
+from tutor_service.services.contexto_material import formatear_bloque_material
 from tutor_service.services.contexto_notas import agregar_nota, formatear_bloque_notas
 from tutor_service.services.contexto_pseint import (
     CONTEXTO_PSEINT_VERSION,  # noqa: F401 — re-exportada: la versión de la guía se lee desde tutor_core (HU-034 C03)
     contexto_pseint,
 )
+from tutor_service.services.contexto_turno import anteponer_bloques
 from tutor_service.services.evaluation_client import EvaluationClient
 from tutor_service.services.guardrails import (
     GUARDRAILS_CORPUS_HASH,
@@ -923,13 +921,14 @@ class TutorCore:
         # la ULTIMA ejecucion, ya truncada en la sesion. Va pegada al codigo y
         # antes del mensaje del alumno. Texto DESCRIPTIVO (sin directivas
         # pedagogicas): ver services/contexto_ejecucion.py.
-        if state.last_execution:
-            messages.append(
-                {
-                    "role": "system",
-                    "content": formatear_bloque(state.last_execution, state.current_code),
-                }
-            )
+        # Ya NO va como mensaje `system`: es texto que produce el programa del
+        # alumno. Viaja dentro del último mensaje `user` (ver más abajo y
+        # services/contexto_turno.py).
+        bloque_salida = (
+            formatear_bloque(state.last_execution, state.current_code)
+            if state.last_execution
+            else None
+        )
         # HU-009 C07: resultado del ULTIMO Probar. Un solo bloque, armado en
         # cada turno desde la sesion (no se guarda en el historial), asi que un
         # Probar nuevo reemplaza al anterior en vez de acumularse.
@@ -943,9 +942,9 @@ class TutorCore:
         # HU-060: notas del alumno («Mis notas») de este episodio. Mismo criterio
         # que Probar: un solo bloque armado en cada turno desde la sesion, nunca
         # guardado en el historial ni en el CTR. Sin notas no se agrega nada.
+        # Tampoco va como mensaje `system`: es texto del alumno. Viaja dentro
+        # del último mensaje `user`.
         bloque_notas = formatear_bloque_notas(state.notas)
-        if bloque_notas:
-            messages.append({"role": "system", "content": bloque_notas})
 
         # 4.ter (tutor-context-rag-rubrica): inyectar rubrica de evaluacion como
         # contexto separado del RAG. El tutor usa esta informacion para orientar
@@ -977,10 +976,12 @@ class TutorCore:
         messages.append(
             {
                 "role": "user",
-                "content": mensaje_con_material(
+                # Orden: material de cátedra, notas, salida de la última
+                # ejecución, código del editor, mensaje del alumno.
+                "content": anteponer_bloques(
                     mensaje_con_codigo(user_message, state.current_code),
                     user_message,
-                    bloque_material,
+                    [bloque_material, bloque_notas, bloque_salida],
                 ),
             }
         )

@@ -1156,9 +1156,17 @@ def _ejec(code: str = "print(resultado)", stdout: str = "", stderr: str = "") ->
     }
 
 
-def _sys_con_salida(msgs: list[dict]) -> list[dict]:
+def _con_salida(msgs: list[dict]) -> list[dict]:
+    """Mensajes que llevan el bloque de la última ejecución.
+
+    Es texto que produce el programa del alumno: viaja dentro del último
+    mensaje `user`, nunca como `system`.
+    """
+    assert not any(
+        m["role"] == "system" and "Salida de la ultima ejecucion" in m["content"] for m in msgs
+    ), "la salida del programa no va como mensaje de sistema"
     return [
-        m for m in msgs if m["role"] == "system" and "Salida de la ultima ejecucion" in m["content"]
+        m for m in msgs if m["role"] == "user" and "Salida de la ultima ejecucion" in m["content"]
     ]
 
 
@@ -1353,14 +1361,17 @@ async def test_interact_inyecta_la_salida_entre_el_codigo_y_el_mensaje(
         pass
 
     msgs = fake_ai.last_messages
-    idx_out = next(i for i, m in enumerate(msgs) if "Salida de la ultima ejecucion" in m["content"])
-    # HU-042: el código viaja dentro del último mensaje user, junto al texto
-    # del alumno; la salida sigue como system justo antes.
+    # El código y la salida de la ejecución viajan dentro del último mensaje
+    # user, junto al texto del alumno: la salida, pegada al código y antes.
     assert msgs[-1]["role"] == "user"
-    assert "Código que el alumno tiene" in msgs[-1]["content"]
-    assert msgs[-1]["content"].endswith("me tira error")
-    assert idx_out < len(msgs) - 1
-    assert "NameError: name 'resultado' is not defined" in msgs[idx_out]["content"]
+    contenido = msgs[-1]["content"]
+    assert "Código que el alumno tiene" in contenido
+    assert contenido.endswith("me tira error")
+    assert "NameError: name 'resultado' is not defined" in contenido
+    assert contenido.index("Salida de la ultima ejecucion") < contenido.index(
+        "Código que el alumno tiene"
+    )
+    assert _con_salida(msgs) == [msgs[-1]]
 
 
 @pytest.mark.asyncio
@@ -1393,7 +1404,7 @@ async def test_flujo_error_luego_ok_solo_ve_la_ultima(
     async for _ in tutor.interact(episode_id, "ahora anda?"):
         pass
 
-    bloques = _sys_con_salida(fake_ai.last_messages)
+    bloques = _con_salida(fake_ai.last_messages)
     assert len(bloques) == 1
     assert "42" in bloques[0]["content"]
     assert "NameError" not in bloques[0]["content"]
@@ -1417,7 +1428,7 @@ async def test_flujo_editar_despues_de_ejecutar_agrega_aviso(
     async for _ in tutor.interact(episode_id, "y ahora?"):
         pass
 
-    bloques = _sys_con_salida(fake_ai.last_messages)
+    bloques = _con_salida(fake_ai.last_messages)
     assert len(bloques) == 1
     assert "edito el codigo despues de ejecutarlo" in bloques[0]["content"]
     assert "NameError" in bloques[0]["content"]

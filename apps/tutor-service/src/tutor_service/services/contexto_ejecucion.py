@@ -101,7 +101,11 @@ def _neutralizar(texto: str) -> str:
 
 
 def formatear_bloque(ultima: dict[str, Any], current_code: str | None) -> str:
-    """Texto del mensaje `system` con la salida de la última ejecución."""
+    """Bloque con la salida de la última ejecución.
+
+    Es texto que produce el programa del alumno: viaja dentro del último
+    mensaje `user` del turno, no como mensaje `system` (`contexto_turno.py`).
+    """
     duracion = ultima.get("duration_ms")
     dur = f" (duracion: {duracion} ms)" if duracion is not None else ""
     lineas = [

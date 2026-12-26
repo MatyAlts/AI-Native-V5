@@ -18,10 +18,22 @@ el código del tutor-service, igual que el resto de los bloques de `interact`.
 
 from __future__ import annotations
 
+import re
+
 
 def numerar_codigo(codigo: str) -> str:
     """Cada línea precedida por su número (desde 1), alineado a 3 columnas."""
     return "\n".join(f"{i + 1:3d}  {linea}" for i, linea in enumerate(codigo.splitlines()))
+
+
+def _cerca(codigo: str) -> str:
+    """Cerca de acentos graves más larga que cualquier racha del código.
+
+    Con una cerca fija de tres, un código que traiga ``` la cierra y lo que
+    sigue queda fuera del bloque. El código no se modifica: se alarga la cerca.
+    """
+    rachas = re.findall(r"`+", codigo)
+    return "`" * max(3, max((len(r) for r in rachas), default=0) + 1)
 
 
 def mensaje_con_codigo(texto_alumno: str, codigo: str | None) -> str:
@@ -31,13 +43,14 @@ def mensaje_con_codigo(texto_alumno: str, codigo: str | None) -> str:
     """
     if not codigo or not codigo.strip():
         return texto_alumno
+    cerca = _cerca(codigo)
     return (
         "[Código que el alumno tiene ahora en su editor, con número de línea]\n"
         "Tenés este código a la vista en cada turno, y es siempre la versión más "
         "reciente. No le pidas que te lo copie, pegue, muestre o mande, y no "
         "digas que no lo ves ni que no tenés acceso a su editor. Referite a "
         "líneas concretas cuando ayude, sin darle la solución.\n"
-        f"```\n{numerar_codigo(codigo)}\n```\n\n"
+        f"{cerca}\n{numerar_codigo(codigo)}\n{cerca}\n\n"
         "[Mensaje del alumno]\n"
         f"{texto_alumno}"
     )
