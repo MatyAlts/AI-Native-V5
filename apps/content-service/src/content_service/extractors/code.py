@@ -17,11 +17,13 @@ import re
 import zipfile
 from pathlib import PurePath
 
+from content_service.config import settings
 from content_service.extractors.base import (
     BaseExtractor,
     ExtractedSection,
     ExtractionResult,
 )
+from content_service.services.topes import MaterialDemasiadoGrandeError, es_entrada_de_codigo
 
 LANG_BY_EXT: dict[str, str] = {
     ".py": "python",
@@ -59,24 +61,40 @@ class CodeArchiveExtractor(BaseExtractor):
     async def extract(self, content: bytes, filename: str) -> ExtractionResult:
         sections: list[ExtractedSection] = []
         file_count = 0
+        leido = 0
+        tope = settings.zip_max_bytes_por_archivo
 
         with zipfile.ZipFile(io.BytesIO(content)) as zf:
             for entry in zf.namelist():
-                # Ignorar entradas basura
-                if entry.endswith("/") or "__MACOSX" in entry or entry.startswith("."):
+                # Ignorar entradas basura y lo que no es código
+                if not es_entrada_de_codigo(entry):
                     continue
-                ext = PurePath(entry).suffix.lower()
-                lang = LANG_BY_EXT.get(ext)
-                if not lang:
-                    continue
+                lang = LANG_BY_EXT[PurePath(entry).suffix.lower()]
 
+                # Lectura acotada: el tamaño que declara el ZIP puede mentir,
+                # así que no se descomprime más que el tope más un byte.
                 try:
-                    raw = zf.read(entry)
-                    code = raw.decode("utf-8", errors="replace")
+                    with zf.open(entry) as f:
+                        raw = f.read(tope + 1)
                 except Exception:
                     continue
-
+                if len(raw) > tope:
+                    raise MaterialDemasiadoGrandeError(
+                        f"«{entry}» ocupa más de {tope // 1024} KB descomprimido."
+                    )
+                leido += len(raw)
                 file_count += 1
+                if file_count > settings.zip_max_archivos:
+                    raise MaterialDemasiadoGrandeError(
+                        f"El ZIP trae más de {settings.zip_max_archivos} archivos de código."
+                    )
+                if leido > settings.zip_max_bytes_total:
+                    raise MaterialDemasiadoGrandeError(
+                        "El código del ZIP ocupa más de "
+                        f"{settings.zip_max_bytes_total // (1024 * 1024)} MB descomprimido."
+                    )
+                code = raw.decode("utf-8", errors="replace")
+
                 file_sections = self._split_code_file(code, entry, lang)
                 sections.extend(file_sections)
 

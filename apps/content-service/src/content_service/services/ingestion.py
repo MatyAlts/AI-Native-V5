@@ -15,11 +15,13 @@ from uuid import UUID
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from content_service.config import settings
 from content_service.embedding import get_embedder
 from content_service.extractors import detect_format, get_extractor
 from content_service.models import Chunk, Material
 from content_service.models.base import utc_now
 from content_service.services.chunker import chunk_sections
+from content_service.services.topes import MaterialDemasiadoGrandeError
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +36,9 @@ class IngestionResult:
     embedding_model: str | None = None
     is_semantic_embedding: bool | None = None
     error: str | None = None
+    # La ingesta se cortó por un tope (`services/topes.py`), no por un error:
+    # el caller responde 413 con `error`, que es un mensaje para quien sube.
+    demasiado_grande: bool = False
 
 
 class IngestionPipeline:
@@ -76,6 +81,12 @@ class IngestionPipeline:
             chunks = chunk_sections(extraction.sections)
             if not chunks:
                 raise ValueError("El chunker no produjo chunks")
+            # Antes de pedir un solo embedding: va una llamada por chunk.
+            if len(chunks) > settings.max_chunks_por_material:
+                raise MaterialDemasiadoGrandeError(
+                    f"El material produce {len(chunks)} fragmentos; el máximo es "
+                    f"{settings.max_chunks_por_material}. Partilo en archivos más chicos."
+                )
 
             # 4. Embedding (batch)
             material.estado = "embedding"
@@ -142,6 +153,18 @@ class IngestionPipeline:
                 is_semantic_embedding=embedder.is_semantic,
             )
 
+        except MaterialDemasiadoGrandeError as e:
+            logger.warning("Material %s pasa un tope de la ingesta: %s", material.id, e)
+            material.estado = "failed"
+            material.error_message = str(e)[:500]
+            await self.session.flush()
+            return IngestionResult(
+                material_id=material.id,
+                estado="failed",
+                chunks_created=0,
+                error=str(e),
+                demasiado_grande=True,
+            )
         except Exception as e:
             logger.exception("Ingesta falló para material %s", material.id)
             material.estado = "failed"
