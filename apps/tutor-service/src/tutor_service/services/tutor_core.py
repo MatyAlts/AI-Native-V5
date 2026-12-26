@@ -46,6 +46,10 @@ from tutor_service.services.contexto_ejecucion import (
     formatear_bloque,
     formatear_bloque_probar,
 )
+from tutor_service.services.contexto_material import (
+    formatear_bloque_material,
+    mensaje_con_material,
+)
 from tutor_service.services.contexto_notas import agregar_nota, formatear_bloque_notas
 from tutor_service.services.contexto_pseint import (
     CONTEXTO_PSEINT_VERSION,  # noqa: F401 — re-exportada: la versión de la guía se lee desde tutor_core (HU-034 C03)
@@ -720,8 +724,8 @@ class TutorCore:
         # de `open_episode`). El tutor sabe casi todo sin esto: perder el RAG
         # es perder las citas, no la clase.
         #
-        # El `if rag_context` de mas abajo ya sabia manejar el vacio, igual que
-        # `_format_rag_context` y `_build_citations`. Lo unico que faltaba era
+        # `formatear_bloque_material` y `_build_citations` de mas abajo ya
+        # saben manejar el vacio. Lo unico que faltaba era
         # no morirse antes de llegar.
         #
         # Y desde el 2026-09-22 la llamada ademas se puede NO hacer. Ese dia la
@@ -759,7 +763,7 @@ class TutorCore:
                 retrieval = _RETRIEVAL_CAIDO
 
         # 2. Armar contexto RAG para el LLM
-        rag_context = self._format_rag_context(retrieval.chunks)
+        bloque_material = formatear_bloque_material(retrieval.chunks)
 
         # 3. Emitir PromptEnviado al CTR
         # Derivar prompt_kind del contenido via infer_prompt_kind (3 buckets
@@ -902,14 +906,11 @@ class TutorCore:
 
         # 4. Armar messages para el LLM
         messages = state.messages.copy()
-        if rag_context:
-            # Inyectar contexto como mensaje system adicional
-            messages.append(
-                {
-                    "role": "system",
-                    "content": f"Material de cátedra relevante:\n{rag_context}",
-                }
-            )
+        # El material de cátedra ya NO va como mensaje `system`: lo que dijera
+        # un documento cargado en la plataforma se leía con la autoridad del
+        # prompt del tutor. Va como dato dentro del ÚLTIMO mensaje `user`,
+        # armado más abajo con `mensaje_con_material`, sólo en el payload de
+        # este turno. Ver services/contexto_material.py.
 
         # 4.quater (2026-05-21; HU-042): el código actual del editor ya NO va
         # como mensaje `system` (el ai-gateway lo dejaba al final de un
@@ -974,7 +975,14 @@ class TutorCore:
             )
 
         messages.append(
-            {"role": "user", "content": mensaje_con_codigo(user_message, state.current_code)}
+            {
+                "role": "user",
+                "content": mensaje_con_material(
+                    mensaje_con_codigo(user_message, state.current_code),
+                    user_message,
+                    bloque_material,
+                ),
+            }
         )
 
         # 5. Stream del ai-gateway. ADR-040 (Sec 6.2): forwardear materia_id
@@ -2608,14 +2616,6 @@ class TutorCore:
             "prompt_system_version": state.prompt_system_version,
             "classifier_config_hash": state.classifier_config_hash,
         }
-
-    def _format_rag_context(self, chunks) -> str:
-        if not chunks:
-            return ""
-        blocks = []
-        for i, c in enumerate(chunks, 1):
-            blocks.append(f"[Fuente {i}: {c.material_nombre}]\n{c.contenido}")
-        return "\n\n".join(blocks)
 
     def _build_citations(self, chunks) -> list[dict[str, str]]:
         """Deriva las citas (materiales del RAG) de los chunks recuperados (F8).

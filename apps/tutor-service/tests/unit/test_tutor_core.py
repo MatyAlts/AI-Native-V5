@@ -719,7 +719,10 @@ async def test_prompt_adverso_NO_se_bloquea_y_llega_al_llm(
     # El ai-gateway recibio el prompt original sin censura
     assert len(captured_messages) == 1
     user_msgs = [m for m in captured_messages[0] if m["role"] == "user"]
-    assert any(m["content"] == nasty_prompt for m in user_msgs)
+    # El texto del alumno llega entero y al final del mensaje. Delante puede
+    # ir el material de cátedra del turno (contexto_material.py), nunca un
+    # recorte ni una reescritura del prompt.
+    assert any(m["content"].endswith(nasty_prompt) for m in user_msgs)
 
 
 async def test_jailbreak_severidad_alta_inyecta_system_message_reforzante(
@@ -1114,8 +1117,11 @@ async def test_interact_sin_current_code_no_inyecta_mensaje(
 
     code_msgs = [m for m in fake_ai.last_messages if "Código que el alumno tiene" in m["content"]]
     assert code_msgs == [], "no debería inyectar el código cuando current_code=None"
-    # Sin código, el último user es el texto del alumno tal cual (HU-042).
-    assert fake_ai.last_messages[-1] == {"role": "user", "content": "no entiendo el enunciado"}
+    # Sin código, el último user termina en el texto del alumno tal cual
+    # (HU-042). Delante va sólo el material de cátedra que devolvió el RAG.
+    ultimo = fake_ai.last_messages[-1]
+    assert ultimo["role"] == "user"
+    assert ultimo["content"].endswith("[Mensaje del alumno]\nno entiendo el enunciado")
 
 
 # ── tutor-ve-salida-de-ejecucion ────────────────────────────────────
