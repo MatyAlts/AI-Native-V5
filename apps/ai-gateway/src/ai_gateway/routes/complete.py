@@ -35,15 +35,22 @@ from ai_gateway.providers.base import (
     AnthropicProvider,
     BaseProvider,
     CompletionRequest,
+    CompletionResponse,
     GeminiProvider,
     MistralProvider,
     OpenAIProvider,
     OpenRouterProvider,
     get_provider,
 )
-from ai_gateway.services.budget_and_cache import BudgetTracker, ResponseCache
+from ai_gateway.services.budget_and_cache import (
+    BudgetTracker,
+    Reserva,
+    ReservaDePresupuesto,
+    ResponseCache,
+)
 from ai_gateway.services.byok import (
     ResolvedKey,
+    get_byok_key_usage,
     increment_env_fallback_usage,
     increment_usage,
     resolve_byok_key,
@@ -116,31 +123,48 @@ def _is_retriable(exc: Exception) -> bool:
     return any(m in msg for m in _RETRIABLE_MARKERS)
 
 
-async def _collect_stream(provider: BaseProvider, req: CompletionRequest) -> str:
-    """Consume el stream del provider y devuelve el texto COMPLETO buffereado."""
-    parts: list[str] = []
-    async for chunk in provider.stream_complete(req):
-        parts.append(chunk)
-    text = "".join(parts)
-    if not text.strip():
-        raise EmptyLLMResponseError(f"respuesta vacía del modelo {req.model}")
-    return text
+async def _complete_with_retry(provider: BaseProvider, req: CompletionRequest, max_attempts: int):
+    """Llama a provider.complete reintentando errores transitorios.
 
-
-async def _collect_with_retry(
-    provider: BaseProvider, req: CompletionRequest, max_attempts: int
-) -> str:
-    """Junta la respuesta completa reintentando errores transitorios.
-
-    Como buffereamos (no emitimos hasta tener todo), un 503 a mitad de stream se
-    reintenta de cero sin que el alumno haya visto nada. Solo reintenta errores
-    transitorios (503/timeout/etc.) y la respuesta vacía (HU-116); los
-    permanentes fallan rápido.
+    Paridad con `_complete_con_texto` del path de streaming: los picos de
+    'model overloaded' (503) de Gemini u otros se reintentan con backoff en vez
+    de reventar el request del caller. Los errores permanentes fallan rápido.
     """
     last_err: Exception | None = None
     for attempt in range(max_attempts):
         try:
-            return await _collect_stream(provider, req)
+            return await provider.complete(req)
+        except Exception as exc:
+            last_err = exc
+            if not _is_retriable(exc) or attempt == max_attempts - 1:
+                raise
+            backoff = 0.6 * (2**attempt)
+            logger.warning(
+                "llm_complete_retry attempt=%d/%d model=%s backoff=%.1fs err=%s",
+                attempt + 1,
+                max_attempts,
+                req.model,
+                backoff,
+                exc,
+            )
+            await asyncio.sleep(backoff)
+    raise last_err if last_err else RuntimeError("complete failed")
+
+
+async def _complete_con_texto(
+    provider: BaseProvider, req: CompletionRequest, max_attempts: int
+) -> CompletionResponse:
+    """`provider.complete` con reintentos, tratando la respuesta vacía como
+    error transitorio (HU-116). Lo usa `/stream`, que junta la respuesta entera
+    antes de emitir: pedirla sin streaming trae el `usage` real del proveedor.
+    """
+    last_err: Exception | None = None
+    for attempt in range(max_attempts):
+        try:
+            response = await provider.complete(req)
+            if not (response.content or "").strip():
+                raise EmptyLLMResponseError(f"respuesta vacía del modelo {req.model}")
+            return response
         except Exception as exc:
             last_err = exc
             if isinstance(exc, EmptyLLMResponseError):
@@ -165,32 +189,135 @@ async def _collect_with_retry(
     raise last_err if last_err else RuntimeError("stream failed")
 
 
-async def _complete_with_retry(provider: BaseProvider, req: CompletionRequest, max_attempts: int):
-    """Llama a provider.complete reintentando errores transitorios.
+# ── Presupuesto: estimación, reserva y liquidación ───────────────────
 
-    Paridad con `_collect_with_retry` del path de streaming: los picos de
-    'model overloaded' (503) de Gemini u otros se reintentan con backoff en vez
-    de reventar el request del caller. Los errores permanentes fallan rápido.
-    """
-    last_err: Exception | None = None
-    for attempt in range(max_attempts):
+# Precios por defecto (USD por millón de tokens) para ESTIMAR antes de llamar
+# y para cobrar cuando el proveedor informa tokens pero no costo.
+_PRECIO_ENTRADA_POR_MILLON = 1.0
+_PRECIO_SALIDA_POR_MILLON = 5.0
+
+
+def _estimar_costo(req: CompletionRequest) -> float:
+    """Techo aproximado del pedido: entrada por caracteres (~4 por token) más
+    `max_tokens` de salida. Es lo que se aparta antes de llamar al proveedor."""
+    chars = sum(len(m.get("content") or "") for m in req.messages)
+    return (
+        chars / 4 * _PRECIO_ENTRADA_POR_MILLON + req.max_tokens * _PRECIO_SALIDA_POR_MILLON
+    ) / 1_000_000
+
+
+def _costo_a_cobrar(response: CompletionResponse) -> float:
+    """Costo real del proveedor. Si informa tokens y costo 0 (precio
+    desconocido), se estima con los precios por defecto: no cobrar nada deja
+    el presupuesto sin efecto. El proveedor `mock` no cuesta."""
+    if response.cost_usd > 0 or response.provider == "mock":
+        return response.cost_usd
+    return (
+        response.input_tokens * _PRECIO_ENTRADA_POR_MILLON
+        + response.output_tokens * _PRECIO_SALIDA_POR_MILLON
+    ) / 1_000_000
+
+
+async def _reservar_presupuesto(
+    reservas: ReservaDePresupuesto,
+    caller: ServiceCaller,
+    feature: str,
+    limit: float,
+    resolved: ResolvedKey | None,
+    estimado: float,
+) -> list[Reserva]:
+    """Aparta el estimado en el presupuesto del tenant y, si la clave BYOK
+    tiene `monthly_budget_usd`, también en el de la clave. 429 si no entra."""
+    del_tenant = await reservas.reservar(
+        ReservaDePresupuesto.clave_tenant(caller.tenant_id, feature), estimado, limit
+    )
+    if del_tenant is None:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Budget excedido",
+        )
+    hechas = [del_tenant]
+
+    if (
+        resolved is not None
+        and resolved.key_id is not None
+        and resolved.monthly_budget_usd is not None
+    ):
+        clave = ReservaDePresupuesto.clave_de_key(resolved.key_id)
         try:
-            return await provider.complete(req)
-        except Exception as exc:
-            last_err = exc
-            if not _is_retriable(exc) or attempt == max_attempts - 1:
-                raise
-            backoff = 0.6 * (2**attempt)
-            logger.warning(
-                "llm_complete_retry attempt=%d/%d model=%s backoff=%.1fs err=%s",
-                attempt + 1,
-                max_attempts,
-                req.model,
-                backoff,
-                exc,
+            if not await reservas.existe(clave):
+                # El contador de la clave arranca del gasto ya registrado en la
+                # base (Redis pudo haberse vaciado a mitad de mes).
+                uso = await get_byok_key_usage(caller.tenant_id, resolved.key_id)
+                await reservas.sembrar(clave, float(uso.get("cost_usd_total") or 0.0))
+            de_la_clave = await reservas.reservar(clave, estimado, resolved.monthly_budget_usd)
+        except Exception:
+            await _liquidar_presupuesto(reservas, hechas, 0.0)
+            raise
+        if de_la_clave is None:
+            await _liquidar_presupuesto(reservas, hechas, 0.0)
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Presupuesto mensual de la clave excedido",
             )
-            await asyncio.sleep(backoff)
-    raise last_err if last_err else RuntimeError("complete failed")
+        hechas.append(de_la_clave)
+    return hechas
+
+
+async def _liquidar_presupuesto(
+    reservas: ReservaDePresupuesto, hechas: list[Reserva], costo_real: float
+) -> float:
+    """Ajusta cada reserva al costo real (0 devuelve todo). Devuelve el total
+    del tenant, que es siempre la primera reserva."""
+    total_tenant = 0.0
+    for i, reserva in enumerate(hechas):
+        total = await reservas.liquidar(reserva, costo_real)
+        if i == 0:
+            total_tenant = total
+    return total_tenant
+
+
+async def _registrar_uso_de_clave(
+    caller: ServiceCaller,
+    resolved: ResolvedKey | None,
+    response: CompletionResponse,
+    costo: float,
+) -> None:
+    """Audit trail en `byok_keys_usage`. Best-effort: si falla NO se bloquea la
+    respuesta del LLM al caller.
+
+    - Clave real de la base: UPSERT por (key_id, yyyymm).
+    - `env_fallback` (clave global del entorno): contra una BYOKKey sentinel
+      determinista por (tenant, provider).
+    """
+    if resolved is None:
+        return
+    if resolved.key_id is not None:
+        try:
+            await increment_usage(
+                tenant_id=caller.tenant_id,
+                key_id=resolved.key_id,
+                tokens_input=response.input_tokens,
+                tokens_output=response.output_tokens,
+                cost_usd=costo,
+            )
+        except Exception:
+            logger.exception("byok_increment_usage_failed key_id=%s", resolved.key_id)
+    elif resolved.scope_resolved == "env_fallback":
+        try:
+            await increment_env_fallback_usage(
+                tenant_id=caller.tenant_id,
+                provider=resolved.provider,
+                tokens_input=response.input_tokens,
+                tokens_output=response.output_tokens,
+                cost_usd=costo,
+            )
+        except Exception:
+            logger.exception(
+                "byok_increment_env_fallback_usage_failed tenant=%s provider=%s",
+                caller.tenant_id,
+                resolved.provider,
+            )
 
 
 def _emit_text_chunks(text: str, size: int = 48):
@@ -408,7 +535,7 @@ async def _resolve_provider_and_model(
 
 
 @router.post("/complete", response_model=CompleteResponse)
-async def complete(  # noqa: PLR0915
+async def complete(
     req: CompleteRequest,
     caller: ServiceCaller = Depends(get_caller),
 ) -> CompleteResponse:
@@ -489,6 +616,14 @@ async def complete(  # noqa: PLR0915
         )
     provider_req = replace(internal_req, model=effective_model)
 
+    # Reserva atómica ANTES de llamar: aparta una estimación en el presupuesto
+    # del tenant (y en el de la clave, si tiene). Se ajusta al costo real al
+    # terminar y se devuelve entera si el proveedor falla.
+    reservas = ReservaDePresupuesto(redis_client)
+    hechas = await _reservar_presupuesto(
+        reservas, caller, req.feature, limit, resolved, _estimar_costo(provider_req)
+    )
+
     _provider_start = time.perf_counter()
     # Retry de errores transitorios (503 "model overloaded", timeouts) + fallback
     # a modelo secundario, en paridad con /stream. Antes, un solo 503 de Gemini
@@ -518,6 +653,7 @@ async def complete(  # noqa: PLR0915
             except Exception:
                 logger.exception("llm_complete_fallback_failed")
         if response is None:
+            await _liquidar_presupuesto(reservas, hechas, 0.0)
             ai_gateway_fallback_total.add(1, {"reason": "provider_error"})
             logger.exception("provider_error")
             raise HTTPException(
@@ -531,46 +667,11 @@ async def complete(  # noqa: PLR0915
         {"provider": response.provider},
     )
 
-    # 5. Cache + budget charge + audit usage por key
+    # 5. Cache + liquidación de la reserva + audit usage por key
     await cache.set(internal_req, response)
-    new_total = await tracker.charge(caller.tenant_id, req.feature, response.cost_usd)
-
-    # Audit trail: si el resolver encontró una key DB real (no env_fallback),
-    # incrementar contadores en `byok_keys_usage` para auditoría doctoral
-    # de costos por episodio. UPSERT por (key_id, yyyymm). Idempotente bajo
-    # carga concurrente. Best-effort: si falla, NO bloqueamos la respuesta
-    # del LLM al caller (degradación graceful para no perder UX por audit).
-    if resolved is not None and resolved.key_id is not None:
-        try:
-            await increment_usage(
-                tenant_id=caller.tenant_id,
-                key_id=resolved.key_id,
-                tokens_input=response.input_tokens,
-                tokens_output=response.output_tokens,
-                cost_usd=response.cost_usd,
-            )
-        except Exception:
-            logger.exception("byok_increment_usage_failed key_id=%s", resolved.key_id)
-    elif resolved is not None and resolved.scope_resolved == "env_fallback":
-        # Gap auditoría doctoral 2026-05-07: cuando el resolver cae al
-        # env_fallback (key global del env, no del docente), igual hay que
-        # registrar el uso en `byok_keys_usage` contra una BYOKKey sentinel
-        # determinista por (tenant, provider). Same best-effort guard que
-        # arriba — si falla, NO bloqueamos la respuesta al caller.
-        try:
-            await increment_env_fallback_usage(
-                tenant_id=caller.tenant_id,
-                provider=resolved.provider,
-                tokens_input=response.input_tokens,
-                tokens_output=response.output_tokens,
-                cost_usd=response.cost_usd,
-            )
-        except Exception:
-            logger.exception(
-                "byok_increment_env_fallback_usage_failed tenant=%s provider=%s",
-                caller.tenant_id,
-                resolved.provider,
-            )
+    costo = _costo_a_cobrar(response)
+    new_total = await _liquidar_presupuesto(reservas, hechas, costo)
+    await _registrar_uso_de_clave(caller, resolved, response, costo)
 
     # Métricas: tokens consumidos + budget remaining.
     tenant_label = str(caller.tenant_id)
@@ -584,7 +685,7 @@ async def complete(  # noqa: PLR0915
     )
     # Budget remaining como delta — el gauge se construye con UpDownCounter
     # (descontamos el cost_usd de este request).
-    ai_gateway_budget_remaining_usd.add(-response.cost_usd, {"tenant_id": tenant_label})
+    ai_gateway_budget_remaining_usd.add(-costo, {"tenant_id": tenant_label})
 
     return CompleteResponse(
         content=response.content,
@@ -593,7 +694,7 @@ async def complete(  # noqa: PLR0915
         feature=req.feature,
         input_tokens=response.input_tokens,
         output_tokens=response.output_tokens,
-        cost_usd=response.cost_usd,
+        cost_usd=costo,
         cache_hit=False,
         budget_status={
             "used_usd": new_total,
@@ -641,92 +742,99 @@ async def stream_complete(
             effective_model,
         )
 
+    # Sin `stream=True`: el endpoint junta la respuesta ENTERA antes de emitir
+    # (ver `event_stream`), así que se le pide al proveedor completa. Eso trae
+    # el `usage` real (tokens de entrada y de salida, y el costo), que el
+    # streaming del contrato `BaseProvider` no expone. Antes se cobraba una
+    # estimación por caracteres de salida y la entrada no se contaba.
     internal_req = CompletionRequest(
         messages=[m.model_dump() for m in req.messages],
         model=effective_model,
         temperature=req.temperature,
         max_tokens=req.max_tokens,
-        stream=True,
     )
 
-    # Capturar el provider name efectivo (openrouter|anthropic|mistral|mock|...).
-    # El SDK de streaming no expone usage final en el mismo objeto que el iterator
-    # de chunks, asi que aproximamos por char-count (mismo criterio que la
-    # estimacion de cost previa). El campo `provider` viaja exacto.
-    effective_provider_name = (
-        resolved.provider if resolved is not None else getattr(provider, "name", "mock")
+    # Reserva atómica antes de abrir el stream, para que el 429 sea un 429 real.
+    reservas = ReservaDePresupuesto(redis_client)
+    hechas = await _reservar_presupuesto(
+        reservas, caller, req.feature, limit, resolved, _estimar_costo(internal_req)
     )
-    # Aproximacion grosera de input tokens basada en el largo de los messages
-    # (~4 chars por token, heuristica estandar). Para Anthropic real el usage
-    # exacto requeriria capturarlo via `stream.get_final_message().usage`
-    # post-iteracion, lo cual no expone el contrato actual de `BaseProvider`.
-    # Para BYOK auditing usamos los mejores valores disponibles — el `complete`
-    # sincrono sigue siendo la fuente precisa.
-    approx_input_tokens = sum(len(m.get("content", "")) for m in internal_req.messages) // 4
 
     async def event_stream():
         # Buffer + retry: juntamos la respuesta ENTERA con reintentos antes de
         # emitir nada. Así un 503 transitorio de Gemini no le deja al alumno un
         # token suelto ("M") — recibe la respuesta completa o un error limpio.
-        full_text: str | None = None
+        response: CompletionResponse | None = None
+        liquidada = False
         try:
-            full_text = await _collect_with_retry(
-                provider, internal_req, settings.llm_stream_max_attempts
-            )
-        except Exception as primary_err:
-            # Fallback a un modelo secundario si está configurado.
-            fb_model = settings.llm_fallback_model
-            if fb_model and fb_model != internal_req.model:
-                ai_gateway_fallback_total.add(1, {"reason": "stream_model_fallback"})
-                logger.warning(
-                    "llm_stream_fallback primary=%s fallback=%s err=%s",
-                    internal_req.model,
-                    fb_model,
-                    primary_err,
+            try:
+                response = await _complete_con_texto(
+                    provider, internal_req, settings.llm_stream_max_attempts
                 )
-                try:
-                    full_text = await _collect_with_retry(
-                        provider,
-                        replace(internal_req, model=fb_model),
-                        settings.llm_stream_max_attempts,
+            except Exception as primary_err:
+                # Fallback a un modelo secundario si está configurado.
+                fb_model = settings.llm_fallback_model
+                if fb_model and fb_model != internal_req.model:
+                    ai_gateway_fallback_total.add(1, {"reason": "stream_model_fallback"})
+                    logger.warning(
+                        "llm_stream_fallback primary=%s fallback=%s err=%s",
+                        internal_req.model,
+                        fb_model,
+                        primary_err,
                     )
-                except Exception:
-                    logger.exception("llm_stream_fallback_failed")
-            if full_text is None:
-                logger.exception("llm_stream_failed model=%s", internal_req.model)
-                yield (
-                    "data: "
-                    + json.dumps(
-                        {
-                            "type": "error",
-                            "message": (
-                                "El tutor está sobrecargado en este momento. "
-                                "Reintentá en unos segundos."
-                            ),
-                        }
+                    try:
+                        response = await _complete_con_texto(
+                            provider,
+                            replace(internal_req, model=fb_model),
+                            settings.llm_stream_max_attempts,
+                        )
+                    except Exception:
+                        logger.exception("llm_stream_fallback_failed")
+                if response is None:
+                    logger.exception("llm_stream_failed model=%s", internal_req.model)
+                    yield (
+                        "data: "
+                        + json.dumps(
+                            {
+                                "type": "error",
+                                "message": (
+                                    "El tutor está sobrecargado en este momento. "
+                                    "Reintentá en unos segundos."
+                                ),
+                            }
+                        )
+                        + "\n\n"
                     )
-                    + "\n\n"
-                )
-                return
+                    return
 
-        # Re-emitimos la respuesta completa en chunks (efecto tipeo) + done.
-        total_chars = len(full_text)
-        for chunk in _emit_text_chunks(full_text):
-            yield f"data: {json.dumps({'type': 'token', 'content': chunk})}\n\n"
-        approx_output_tokens = total_chars // 4
-        est_cost = total_chars / 4 / 1_000_000 * 5.0  # ~$5/M output tokens
-        await tracker.charge(caller.tenant_id, req.feature, est_cost)
-        # Backlog QA 2026-05-07: incluir `provider`, `tokens_input`,
-        # `tokens_output` en el `done` event SSE para que el tutor-service
-        # pueda persistirlos en el payload de `tutor_respondio`.
-        done_payload = {
-            "type": "done",
-            "estimated_cost_usd": est_cost,
-            "provider": effective_provider_name,
-            "tokens_input": approx_input_tokens,
-            "tokens_output": approx_output_tokens,
-        }
-        yield f"data: {json.dumps(done_payload)}\n\n"
+            # Liquidar ANTES de emitir: si el cliente corta a mitad del tipeo,
+            # el pedido al proveedor ya se hizo y ya está cobrado.
+            costo = _costo_a_cobrar(response)
+            await _liquidar_presupuesto(reservas, hechas, costo)
+            liquidada = True
+            await _registrar_uso_de_clave(caller, resolved, response, costo)
+
+            # Re-emitimos la respuesta completa en chunks (efecto tipeo) + done.
+            for chunk in _emit_text_chunks(response.content):
+                yield f"data: {json.dumps({'type': 'token', 'content': chunk})}\n\n"
+            # `provider`, `tokens_input` y `tokens_output` los persiste el
+            # tutor-service en el payload de `tutor_respondio`. Son los del
+            # `usage` del proveedor. `estimated_cost_usd` conserva el nombre que
+            # lee el cliente actual; lleva el mismo valor que `cost_usd`.
+            done_payload = {
+                "type": "done",
+                "cost_usd": costo,
+                "estimated_cost_usd": costo,
+                "provider": response.provider,
+                "tokens_input": response.input_tokens,
+                "tokens_output": response.output_tokens,
+            }
+            yield f"data: {json.dumps(done_payload)}\n\n"
+        finally:
+            if not liquidada:
+                # El proveedor falló o el pedido se cortó antes de cobrar: se
+                # devuelve lo apartado.
+                await _liquidar_presupuesto(reservas, hechas, 0.0)
 
     return StreamingResponse(
         event_stream(),

@@ -23,7 +23,7 @@ import fakeredis.aioredis
 import pytest
 from ai_gateway.config import settings as ai_settings
 from ai_gateway.main import app
-from ai_gateway.providers.base import BaseProvider, CompletionRequest
+from ai_gateway.providers.base import BaseProvider, CompletionRequest, CompletionResponse
 from httpx import ASGITransport, AsyncClient
 
 HEADERS = {"X-Tenant-Id": str(uuid4()), "X-Caller": "tutor-service"}
@@ -71,16 +71,25 @@ def _proveedor(monkeypatch, respuestas: dict[str, list[str]]):
     class _P(BaseProvider):
         name = "openrouter"
 
-        async def complete(self, request: CompletionRequest):  # pragma: no cover
-            raise AssertionError("no se usa")
-
-        async def stream_complete(self, request: CompletionRequest):
+        # `/stream` junta la respuesta entera antes de emitir, así que la
+        # pide con `complete` (trae el uso real del proveedor).
+        async def complete(self, request: CompletionRequest):
             llamadas.append(request.model)
             lista = respuestas[request.model]
             n = sum(1 for m in llamadas if m == request.model) - 1
             texto = lista[min(n, len(lista) - 1)]
-            for i in range(0, len(texto), 7):
-                yield texto[i : i + 7]
+            return CompletionResponse(
+                content=texto,
+                model=request.model,
+                provider="openrouter",
+                input_tokens=10,
+                output_tokens=len(texto) // 4,
+                cost_usd=0.0001,
+            )
+
+        async def stream_complete(self, request: CompletionRequest):  # pragma: no cover
+            raise AssertionError("no se usa")
+            yield
 
     monkeypatch.setattr("ai_gateway.routes.complete.get_provider", lambda *a, **k: _P())
     return llamadas
