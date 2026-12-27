@@ -27,7 +27,11 @@ target_metadata = Base.metadata
 
 
 def get_url() -> str:
-    return os.environ.get(
+    # `CTR_MIGRATION_DB_URL` es la URL de quien MIGRA (un rol que puede crear y alterar
+    # tablas). El servicio atiende pedidos con `CTR_DB_URL`, un rol sin esos
+    # permisos (ANV5-DB-001). Si la primera no esta, se migra con la segunda,
+    # como siempre.
+    return os.environ.get("CTR_MIGRATION_DB_URL") or os.environ.get(
         "CTR_DB_URL",
         "postgresql+asyncpg://ctr_user:ctr_pass@localhost:5432/ctr_store",
     )

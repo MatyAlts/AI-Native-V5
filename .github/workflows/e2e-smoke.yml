@@ -110,8 +110,33 @@ jobs:
           CLASSIFIER_DB_URL: postgresql+asyncpg://postgres:postgres@127.0.0.1:5432/classifier_db
         run: uv run python scripts/seed-3-comisiones.py
 
+      - name: Crear los roles de base por servicio
+        # ANV5-DB-001. Los servicios dejan de entrar como `postgres`: cada uno
+        # entra con su rol, sin superusuario ni BYPASSRLS, asi que el aislamiento
+        # por tenant se les aplica de verdad. Migrar y sembrar (los steps de
+        # arriba) sigue siendo cosa del administrador. Las contrasenas se generan
+        # en cada corrida y viven lo que el job.
+        run: |
+          for rol in ACADEMIC EVALUATION CTR CLASSIFIER CONTENT ANALYTICS AIGATEWAY; do
+            valor="$(openssl rand -hex 24)"
+            echo "::add-mask::${valor}"
+            echo "SVC_${rol}_DB_PASSWORD=${valor}" >> "$GITHUB_ENV"
+            export "SVC_${rol}_DB_PASSWORD=${valor}"
+          done
+          PGPASSWORD=postgres psql -h 127.0.0.1 -U postgres -v ON_ERROR_STOP=1 -q \
+            -f infrastructure/postgres/roles-de-servicio.sql
+
+      - name: Verificar los permisos de cada rol
+        run: >-
+          uv run python scripts/check-roles-de-servicio.py
+          --dsn postgresql://postgres:postgres@127.0.0.1:5432
+
       - name: Levantar 11 servicios + workers en background
         env:
+          # Cada servicio recibe su propio rol y solo las URLs que usa
+          # (`urls_del_servicio` en scripts/dev-start-all.sh). Las URLs de abajo
+          # quedan como entorno comun y esa funcion las pisa servicio por servicio.
+          ROLES_DE_SERVICIO: "1"
           REDIS_URL: redis://127.0.0.1:6379
           ACADEMIC_DB_URL: postgresql+asyncpg://postgres:postgres@127.0.0.1:5432/academic_main
           CTR_STORE_URL: postgresql+asyncpg://postgres:postgres@127.0.0.1:5432/ctr_store

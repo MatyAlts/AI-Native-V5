@@ -67,7 +67,11 @@ def include_object(object_, name, type_, reflected, compare_to):  # type: ignore
 
 
 def get_url() -> str:
-    return os.environ.get(
+    # `ACADEMIC_MIGRATION_DB_URL` es la URL de quien MIGRA (un rol que puede crear y alterar
+    # tablas). El servicio atiende pedidos con `ACADEMIC_DB_URL`, un rol sin esos
+    # permisos (ANV5-DB-001). Si la primera no esta, se migra con la segunda,
+    # como siempre.
+    return os.environ.get("ACADEMIC_MIGRATION_DB_URL") or os.environ.get(
         "ACADEMIC_DB_URL",
         "postgresql+asyncpg://academic_user:academic_pass@localhost:5432/academic_main",
     )
