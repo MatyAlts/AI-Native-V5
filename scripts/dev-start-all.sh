@@ -67,13 +67,60 @@ if [ -z "${PSEINT_IMAGE:-}" ]; then
   fi
 fi
 
+# Roles de base por servicio (ANV5-DB-001). Con ROLES_DE_SERVICIO=1 cada servicio
+# entra a la base con SU rol (`svc_*`, creados por
+# infrastructure/postgres/roles-de-servicio.sql) y recibe solo las URLs que usa,
+# en vez del mismo usuario para todos. Asi corre el smoke del CI: es lo que
+# prueba que los servicios andan sin superusuario y con el aislamiento por tenant
+# aplicado. Sin la variable no cambia nada: cada servicio usa las URLs del entorno.
+# Pide las siete SVC_*_DB_PASSWORD; host y puerto salen de ROLES_PGHOST y
+# ROLES_PGPORT (default 127.0.0.1:5432).
+url_de_rol() { # <servicio> <base>
+  local var="SVC_$(echo "$1" | tr '[:lower:]' '[:upper:]')_DB_PASSWORD"
+  if [ -z "${!var:-}" ]; then echo "ERROR: ROLES_DE_SERVICIO=1 pide ${var}" >&2; exit 3; fi
+  echo "postgresql+asyncpg://svc_$1:${!var}@${ROLES_PGHOST:-127.0.0.1}:${ROLES_PGPORT:-5432}/$2"
+}
+
+if [ "${ROLES_DE_SERVICIO:-0}" = "1" ]; then
+  for rol in ACADEMIC EVALUATION CTR CLASSIFIER CONTENT ANALYTICS AIGATEWAY; do
+    var="SVC_${rol}_DB_PASSWORD"
+    if [ -z "${!var:-}" ]; then echo "ERROR: ROLES_DE_SERVICIO=1 pide ${var}" >&2; exit 3; fi
+  done
+fi
+
+# Imprime las asignaciones VAR=valor que `env` le pone a un servicio. Vacio si
+# ROLES_DE_SERVICIO no esta prendida o el servicio no usa ninguna base.
+urls_del_servicio() { # <nombre>
+  [ "${ROLES_DE_SERVICIO:-0}" = "1" ] || return 0
+  case "$1" in
+    academic-service)   echo "ACADEMIC_DB_URL=$(url_de_rol academic academic_main)" ;;
+    evaluation-service) echo "ACADEMIC_DB_URL=$(url_de_rol evaluation academic_main)" ;;
+    analytics-service)
+      echo "ACADEMIC_DB_URL=$(url_de_rol analytics academic_main)"
+      echo "CTR_STORE_URL=$(url_de_rol analytics ctr_store)"
+      echo "CLASSIFIER_DB_URL=$(url_de_rol analytics classifier_db)" ;;
+    ctr-service|ctr-worker)
+      echo "CTR_DB_URL=$(url_de_rol ctr ctr_store)"
+      echo "CTR_STORE_URL=$(url_de_rol ctr ctr_store)"
+      echo "ACADEMIC_DB_URL=$(url_de_rol ctr academic_main)" ;;
+    classifier-service)
+      echo "CLASSIFIER_DB_URL=$(url_de_rol classifier classifier_db)"
+      echo "ACADEMIC_DB_URL=$(url_de_rol classifier academic_main)" ;;
+    content-service)    echo "CONTENT_DB_URL=$(url_de_rol content content_db)" ;;
+    ai-gateway)         echo "ACADEMIC_DB_URL=$(url_de_rol aigateway academic_main)" ;;
+  esac
+}
+
 start_svc() {
   local module="$1"
   local port="$2"
   local name="$3"
   local log=".dev-logs/${name}.log"
+  local urls
+  urls="$(urls_del_servicio "${name}")"
   echo "[start] ${name} :${port}"
-  uv run uvicorn "${module}:app" --host 127.0.0.1 --port "${port}" --log-level info \
+  # shellcheck disable=SC2086  # una asignacion por linea, sin espacios adentro
+  env ${urls} uv run uvicorn "${module}:app" --host 127.0.0.1 --port "${port}" --log-level info \
     > "${log}" 2>&1 &
   echo "$!:${name}:${port}" >> .dev-logs/pids.txt
 }
@@ -81,8 +128,11 @@ start_svc() {
 start_ctr_worker() {
   local partition="$1"
   local log=".dev-logs/ctr-worker-${partition}.log"
+  local urls
+  urls="$(urls_del_servicio ctr-worker)"
   echo "[start] ctr-worker partition=${partition}"
-  uv run python -m ctr_service.workers.partition_worker --partition "${partition}" \
+  # shellcheck disable=SC2086
+  env ${urls} uv run python -m ctr_service.workers.partition_worker --partition "${partition}" \
     > "${log}" 2>&1 &
   echo "$!:ctr-worker-${partition}:worker" >> .dev-logs/pids.txt
 }

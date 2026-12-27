@@ -66,7 +66,7 @@ Transversales:
 
 **Cuatro bases lógicas separadas**: `academic_main`, `ctr_store`, `classifier_db`, `content_db`. ADR-003 original mencionaba `identity_store` pero quedó sin uso — pseudonimización vive en `packages/platform-ops/privacy.py` rotando `student_pseudonym` en `academic_main.episodes`. No hacer joins cross-base — los servicios se comunican por eventos o HTTP.
 
-**Multi-tenancy = Row-Level Security de Postgres** (ADR-001). Toda tabla con `tenant_id` **debe** tener policy RLS activa, y el driver entra con `SET LOCAL app.current_tenant = ...` por request (helper `set_tenant_rls(session, tenant_id)`). `make check-rls` lo verifica y corre en CI.
+**Multi-tenancy = Row-Level Security de Postgres** (ADR-001). Toda tabla con `tenant_id` **debe** tener policy RLS activa, y el driver entra con `SET LOCAL app.current_tenant = ...` por request (helper `set_tenant_rls(session, tenant_id)`). `make check-rls` lo verifica y corre en CI. **Un superusuario saltea el RLS aunque esté forzado**: por eso cada servicio tiene su rol `svc_*` sin superusuario, sin `BYPASSRLS` y sin ser dueño de nada (`infrastructure/postgres/roles-de-servicio.sql`, ANV5-DB-001, update de ADR-003). El smoke E2E del CI arranca los servicios con esos roles (`ROLES_DE_SERVICIO=1` en `scripts/dev-start-all.sh`). Un servicio que empieza a leer una tabla de OTRA base necesita el `GRANT` en ese SQL y la fila en `ESPERADO` de `scripts/check-roles-de-servicio.py`, o falla con `permission denied`. Migrar usa otra credencial (`ACADEMIC_MIGRATION_DB_URL`, `CTR_MIGRATION_DB_URL`, `CLASSIFIER_MIGRATION_DB_URL`, `CONTENT_MIGRATION_DB_URL`; si falta, cae a la URL del servicio). Runbook: `docs/runbooks/roles-de-base-por-servicio.md`.
 
 ## Propiedades críticas (invariantes del sistema)
 
