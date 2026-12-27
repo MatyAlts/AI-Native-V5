@@ -569,9 +569,10 @@ async def _enforce_message_rate_limit(user_id: UUID) -> None:
     """Rate limit por usuario del POST /message. Ventana de 60s en Redis.
 
     Protege el budget de IA de la comision contra rafagas (un alumno con un
-    script mandando cientos de requests). Fail-open: si Redis no responde NO
-    bloqueamos — es proteccion de budget, no de seguridad critica, y no queremos
-    tumbar el tutor si Redis hipa.
+    script mandando cientos de requests). Falla CERRADO: si Redis no responde
+    no se atiende el mensaje (503). Sin Redis el tutor tampoco puede leer la
+    sesion del episodio, asi que dejar pasar el pedido no le daba servicio a
+    nadie y solo apagaba el limite.
     """
     key = f"tutor:msg_rate:{user_id}"
     try:
@@ -579,8 +580,12 @@ async def _enforce_message_rate_limit(user_id: UUID) -> None:
         count = await redis_client.incr(key)
         if count == 1:
             await redis_client.expire(key, 60)
-    except Exception:
-        return
+    except Exception as exc:
+        logger.warning("message_rate_limit_sin_redis user=%s err=%s", user_id, exc)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="El tutor no esta disponible en este momento. Reintenta en unos segundos.",
+        ) from exc
     if count > settings.message_rate_limit_per_minute:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
