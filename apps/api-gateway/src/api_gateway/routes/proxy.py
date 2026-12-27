@@ -18,6 +18,8 @@ ADR-030 — el bulk-import unificado de academic-service cubre todos los casos.
 
 from __future__ import annotations
 
+from urllib.parse import unquote
+
 import httpx
 import structlog
 from fastapi import APIRouter, HTTPException, Request, status
@@ -44,6 +46,9 @@ ROUTE_MAP: dict[str, str] = {
     "/api/v1/users": settings.academic_service_url,
     "/api/v1/periodos": settings.academic_service_url,
     "/api/v1/tareas-practicas": settings.academic_service_url,
+    # Entrada propia: el prefijo se compara por segmento, asi que
+    # `/api/v1/tareas-practicas` ya no cubre este recurso por parecido de texto.
+    "/api/v1/tareas-practicas-templates": settings.academic_service_url,
     "/api/v1/ejercicios": settings.academic_service_url,
     "/api/v1/unidades": settings.academic_service_url,
     # HU-036: plantillas de campus por materia (web-teacher, CampusView).
@@ -118,10 +123,54 @@ ROUTE_MAP: dict[str, str] = {
 }
 
 
+def _bajo_prefijo(path: str, prefix: str) -> bool:
+    """True si `path` es el prefijo o cuelga de el, comparando por segmento.
+
+    `/api/v1/audit` cubre `/api/v1/audit` y `/api/v1/audit/x`, no
+    `/api/v1/auditoria`.
+    """
+    return path == prefix or path.startswith(prefix + "/")
+
+
+# Vueltas de decodificacion que se revisan. El servidor ya decodifico una vez
+# antes de entregar el path; estas cubren lo que venga codificado de mas.
+_MAX_DECODIFICACIONES = 3
+
+
+def path_es_seguro(path: str) -> bool:
+    """False si el path puede resolverse a otro recurso que el que nombra.
+
+    El destino se elige por el prefijo del path, y el cliente HTTP que reenvia
+    el pedido resuelve los segmentos `..`: con `/api/v1/audit/../events` el
+    prefijo dice `audit` y el servicio recibe `/api/v1/events`, una ruta que el
+    `ROUTE_MAP` no expone. Por eso se rechaza todo path con un segmento `.` o
+    `..`, un segmento vacio en el medio (`//`) o una barra invertida, tambien
+    si aparece recien despues de decodificar otra vez.
+    """
+    actual = path
+    for _ in range(_MAX_DECODIFICACIONES + 1):
+        if "\\" in actual:
+            return False
+        segmentos = actual.split("/")
+        # El primero es vacio (el path empieza con `/`) y el ultimo puede serlo
+        # (barra final); uno vacio en el medio es un `//`.
+        if any(seg in (".", "..") for seg in segmentos):
+            return False
+        if any(seg == "" for seg in segmentos[1:-1]):
+            return False
+        decodificado = unquote(actual)
+        if decodificado == actual:
+            return True
+        actual = decodificado
+    # Sigue cambiando despues de varias vueltas: nadie codifica asi un path
+    # legitimo.
+    return False
+
+
 def resolve_target(path: str) -> str | None:
     """Encuentra el servicio destino para un path."""
     for prefix, target in ROUTE_MAP.items():
-        if path.startswith(prefix):
+        if _bajo_prefijo(path, prefix):
             return target
     return None
 
@@ -147,7 +196,7 @@ LONG_RUNNING_ROUTES: dict[str, float] = {
 def resolve_timeout(path: str) -> float:
     """Timeout (segundos) a aplicar en el request al servicio destino."""
     for prefix, timeout in LONG_RUNNING_ROUTES.items():
-        if path.startswith(prefix):
+        if _bajo_prefijo(path, prefix):
             return timeout
     return settings.proxy_client_timeout_seconds
 
@@ -186,6 +235,14 @@ def _passthrough_response_headers(upstream_headers: httpx.Headers) -> dict[str, 
 )
 async def proxy(full_path: str, request: Request) -> StreamingResponse:
     path = f"/api/{full_path}"
+
+    if not path_es_seguro(path):
+        # Se corta antes de elegir destino: ningun servicio recibe el pedido.
+        logger.warning("path_rechazado", path=path)
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Bad Request",
+        )
 
     target = resolve_target(path)
     if not target:

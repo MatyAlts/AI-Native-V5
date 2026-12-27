@@ -28,13 +28,15 @@ Lo consumen los tres frontends ([web-admin](./web-admin.md), [web-teacher](./web
 | `GET` | `/health`, `/health/ready` | Exento | Readiness: chequea el JWKS (crítico) y `academic-service /health/live` (no crítico). 200 `ready`/`degraded`, 503 `error`. |
 | `GET` | `/health/live` | Exento | Liveness, siempre 200. |
 | `GET` | `/api/v1/health` | Exento | Liveness JSON mínimo para el KPI del web-admin (en despliegues con nginx, `/health` puede caer al SPA). |
-| `GET POST PATCH PUT DELETE` | `/api/{path}` | Token + rate limit | Proxy según `ROUTE_MAP`. Prefijo desconocido: 404 genérico `Not Found` (el path solo va al log). |
+| `GET POST PATCH PUT DELETE` | `/api/{path}` | Token + rate limit | Proxy según `ROUTE_MAP`. Prefijo desconocido: 404 genérico `Not Found` (el path solo va al log). Path con un segmento `.` o `..`, `//` o `\`: 400 `Bad Request`, sin llegar a ningún servicio. |
 
 `/docs`, `/redoc` y `/openapi.json` existen solo con `ENABLE_DOCS=true`.
 
 ### ROUTE_MAP
 
-Definido en [`routes/proxy.py`](../../apps/api-gateway/src/api_gateway/routes/proxy.py). Se resuelve con `path.startswith(prefix)` en el orden del dict, así que un sub-path (o un prefijo más largo, como `/api/v1/tareas-practicas-templates`) cae en el primer prefijo que coincida.
+Definido en [`routes/proxy.py`](../../apps/api-gateway/src/api_gateway/routes/proxy.py). El prefijo se compara **por segmento** (`path == prefijo` o `path.startswith(prefijo + "/")`): `/api/v1/audit` cubre `/api/v1/audit/x` y no `/api/v1/auditoria`. Por eso cada recurso tiene su entrada, también `/api/v1/tareas-practicas-templates`.
+
+Antes de elegir destino, `path_es_seguro` rechaza con 400 todo path que tenga un segmento `.` o `..`, un segmento vacío en el medio o una barra invertida, también si aparece recién al decodificarlo de nuevo (`%252e%252e`). El motivo: el cliente HTTP resuelve los `..` al reenviar, así que `/api/v1/audit/../events` entraba por el prefijo `audit` y llegaba al servicio como `/api/v1/events`. El proxy de borde normaliza `../` y `%2e%2e/`, pero deja pasar la barra codificada (`%2E%2E%2F`). Lo cubre `tests/unit/test_proxy_path_traversal.py`.
 
 | Prefijo | Destino |
 |---|---|
