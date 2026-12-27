@@ -73,7 +73,7 @@ def test_ai_gateway_complete_with_mock_provider() -> None:
     payload = {
         "messages": [{"role": "user", "content": "hola"}],
         "model": "mock-1",
-        "feature": "smoke_test",
+        "feature": "tutor",
     }
     headers = {
         "X-Tenant-Id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
@@ -102,7 +102,7 @@ def test_ai_gateway_complete_requires_x_caller() -> None:
     payload = {
         "messages": [{"role": "user", "content": "hola"}],
         "model": "mock-1",
-        "feature": "smoke",
+        "feature": "tutor",
     }
     headers = {"X-Tenant-Id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"}
     resp = httpx.post(

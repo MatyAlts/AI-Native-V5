@@ -29,6 +29,10 @@ Headers obligatorios: `X-Tenant-Id` (UUID) y `X-Caller` (nombre del servicio que
 | `POST` | `/api/v1/stream` | SSE. Bufferea la respuesta completa con reintentos y recién entonces la reemite en chunks de 48 caracteres (`{"type":"token"}`), cerrando con `{"type":"done", "estimated_cost_usd", "provider", "tokens_input", "tokens_output"}`. Si falla, emite `{"type":"error"}`. Una respuesta vacía del modelo se trata como error transitorio (HU-116). |
 | `GET` | `/api/v1/budget?feature=...` | Estado del budget del mes: `used_usd`, `limit_usd`, `remaining_usd`, `exceeded`. |
 
+**Solo entre servicios** ([`auth.require_service_token`](../../apps/ai-gateway/src/ai_gateway/auth.py)): las tres rutas exigen `X-Internal-Service-Token`; sin él o con uno equivocado responden 401. La firma del gateway no alcanza, y no depende de `REQUIRE_GATEWAY_SIGNATURE`. En desarrollo, y solo si `INTERNAL_SERVICE_TOKEN` está vacío, no se exige nada (stack local y smoke sin secretos).
+
+`feature` es una lista cerrada: `tutor`, `correccion`, `devolucion`, `ejercicio_generator`, `tp_generator`, `episode_eje_fino`. Otro valor da 422. Es la clave del budget y la etiqueta de las métricas: al sumar un consumidor del proxy hay que sumar su feature en `routes/complete.py`.
+
 Body de `complete`/`stream`: `messages` (`role` en `system|user|assistant`), `model`, `feature`, `temperature` (0–2, default 0.7), `max_tokens` (1–65536, default 1024), `materia_id?` ([ADR-040](../adr/040-materia-id-propagation-cross-service.md)) y `response_format?` (objeto libre, se pasa tal cual al SDK, incluido `json_schema`). En `/stream` no se usa `response_format`.
 
 Elección de proveedor por nombre de modelo: con `/` (namespaced, `google/gemini-...`) va a OpenRouter si hay key de OpenRouter resoluble; si no, se le saca el namespace y se usa el proveedor nativo. Sin `/`, por subcadena: `claude` → anthropic, `mistral`/`codestral` → mistral, `gpt` → openai, `gemini`/`gemma` → gemini; otro → anthropic. Si no se resuelve ninguna key, se usa `get_provider()` (`LLM_PROVIDER`, `mock` por default).
@@ -85,9 +89,10 @@ Variables de [`config.py`](../../apps/ai-gateway/src/ai_gateway/config.py).
 | `BYOK_MASTER_KEY` | vacío | 32 bytes en base64 (`openssl rand -base64 32`). Sin ella el resolver salta a las keys de entorno. |
 | `BYOK_ENABLED` | `true` | En `false` el resolver usa solo las keys de entorno. |
 | `ACADEMIC_DB_URL` | `postgresql+asyncpg://academic_user:...@127.0.0.1:5432/academic_main` | Tablas BYOK. |
-| `REQUIRE_GATEWAY_SIGNATURE` | `false` | Exige procedencia en todos los endpoints (proxy y BYOK). |
+| `ENVIRONMENT` | `production` | Sin declarar se asume producción. Fuera de desarrollo el servicio no arranca sin `INTERNAL_SERVICE_TOKEN`. |
+| `REQUIRE_GATEWAY_SIGNATURE` | `false` | Exige procedencia (firma del gateway o token de servicio) en BYOK. El proxy de LLM exige el token siempre. |
 | `GATEWAY_SHARED_SECRET` | vacío | Verificación de la firma HMAC del api-gateway. |
-| `INTERNAL_SERVICE_TOKEN` | vacío | Token que los callers directos mandan en `X-Internal-Service-Token`. |
+| `INTERNAL_SERVICE_TOKEN` | vacío | Token que los callers directos mandan en `X-Internal-Service-Token`. Obligatorio fuera de desarrollo. |
 
 ## 6. Invariantes y gotchas
 
@@ -96,7 +101,7 @@ Variables de [`config.py`](../../apps/ai-gateway/src/ai_gateway/config.py).
 - **Resolver jerárquico** ([ADR-039](../adr/039-byok-resolver-jerarquico.md)): materia → facultad → tenant → entorno. La rama facultad solo corre si el caller pasa `facultad_id`, y hoy ningún caller lo hace. Sin `materia_id`, arranca por tenant.
 - **`monthly_budget_usd` de una key se guarda pero no se aplica**: el límite efectivo es siempre `DEFAULT_MONTHLY_BUDGET_USD` por tenant y feature.
 - **El costo de `/stream` es estimado** (caracteres / 4 a USD 5 por millón de tokens de salida). Para costo exacto usar `/complete`.
-- **Auth de procedencia apagada por default.** El tutor llama a `/stream` directo en cada mensaje: antes de prender `REQUIRE_GATEWAY_SIGNATURE` hay que configurar `INTERNAL_SERVICE_TOKEN` en los callers, o se cae el chat.
+- **La auth de procedencia de BYOK está apagada por default** (`REQUIRE_GATEWAY_SIGNATURE`). La del proxy de LLM no depende de ese flag: exige el token de servicio.
 - **`max_tokens` llega a 65536** porque el generador de ejercicios necesita respuestas largas. El techo real de gasto es el budget.
 - La corrección con Active-IA no pasa por acá ([ADR-061](../adr/061-activeia-fuera-del-ai-gateway.md)).
 
@@ -104,7 +109,7 @@ Variables de [`config.py`](../../apps/ai-gateway/src/ai_gateway/config.py).
 
 ```bash
 # Desde la raíz del repo. Con LLM_PROVIDER=mock no hace falta ninguna key.
-uv run uvicorn ai_gateway.main:app --host 127.0.0.1 --port 8011 --reload
+ENVIRONMENT=development uv run uvicorn ai_gateway.main:app --host 127.0.0.1 --port 8011 --reload
 
 curl -X POST http://127.0.0.1:8011/api/v1/complete \
   -H 'X-Tenant-Id: aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' -H 'X-Caller: manual' \

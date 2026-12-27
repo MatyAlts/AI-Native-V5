@@ -13,7 +13,7 @@ import logging
 import time
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 import redis.asyncio as redis
@@ -21,7 +21,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from ai_gateway.auth import require_gateway_auth
+from ai_gateway.auth import require_service_token
 from ai_gateway.config import settings
 from ai_gateway.metrics import (
     ai_gateway_budget_remaining_usd,
@@ -51,17 +51,27 @@ from ai_gateway.services.byok import (
 
 logger = logging.getLogger(__name__)
 
-# Auth de procedencia a nivel router (A0.1): con `require_gateway_signature` ON
-# el LLM proxy (`/complete`, `/stream`, `/budget`) exige firma del gateway o
-# token de service-account. Con el flag OFF (default) es no-op — el tutor-service
-# sigue llamando `POST /api/v1/stream` directo sin firma en cada mensaje del
-# alumno. Para PRENDER el flag en prod, el tutor (y cualquier caller directo)
-# debe mandar `X-Internal-Service-Token` = `internal_service_token`.
+# El proxy de LLM (`/complete`, `/stream`, `/budget`) es solo entre servicios:
+# cada ruta exige `X-Internal-Service-Token`. La firma del gateway no alcanza
+# (ANV5-AI-002); el detalle esta en `auth.require_service_token`.
 router = APIRouter(
     prefix="/api/v1",
     tags=["ai-gateway"],
-    dependencies=[Depends(require_gateway_auth)],
+    dependencies=[Depends(require_service_token)],
 )
+
+# Lista cerrada de `feature`. Es la clave del presupuesto (`aigw:budget:{tenant}:
+# {feature}:{mes}`) y la etiqueta de las metricas: un valor libre deja que quien
+# llama abra un presupuesto nuevo con el contador en cero. Al sumar un consumidor
+# del proxy, sumar aca su feature.
+Feature = Literal[
+    "tutor",
+    "correccion",
+    "devolucion",
+    "ejercicio_generator",
+    "tp_generator",
+    "episode_eje_fino",
+]
 
 
 # ── Resiliencia del streaming LLM ───────────────────────────────────
@@ -223,7 +233,7 @@ class Message(BaseModel):
 class CompleteRequest(BaseModel):
     messages: list[Message]
     model: str
-    feature: str  # "tutor" | "classifier" | "evaluation" | "tp_generator" | ...
+    feature: Feature
     temperature: float = Field(default=0.7, ge=0.0, le=2.0)
     # El techo de 8192 databa de cuando los modelos disponibles no daban mas.
     # Los actuales (Gemini 2.x/2.5) admiten 64k de salida, y el generador de
@@ -730,7 +740,7 @@ async def stream_complete(
 
 @router.get("/budget", response_model=BudgetOut)
 async def get_budget(
-    feature: str,
+    feature: Feature,
     caller: ServiceCaller = Depends(get_caller),
 ) -> BudgetOut:
     redis_client = _get_redis()

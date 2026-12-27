@@ -1,8 +1,10 @@
 """Config del ai-gateway."""
 
 from functools import lru_cache
+from typing import Self
 
-from pydantic import Field
+from platform_observability.arranque import exigir_configuracion
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -11,7 +13,9 @@ class Settings(BaseSettings):
 
     service_name: str = "ai-gateway"
     service_port: int = 8011
-    environment: str = "development"
+    # Sin `ENVIRONMENT` se asume produccion: desarrollo se declara a proposito
+    # (`platform_observability/arranque.py`).
+    environment: str = "production"
     log_level: str = "info"
     log_format: str = "json"
 
@@ -109,7 +113,27 @@ class Settings(BaseSettings):
     # token) y RECIÉN DESPUÉS prender este flag, o se cae el chat del tutor.
     require_gateway_signature: bool = Field(default=False)
     gateway_shared_secret: str = Field(default="")
+    #
+    # Desde ANV5-AI-002 lo de arriba vale para BYOK. El proxy de LLM exige
+    # siempre `internal_service_token` (`auth.require_service_token`), con el
+    # flag prendido o apagado.
     internal_service_token: str = Field(default="")
+
+    @model_validator(mode="after")
+    def _configuracion_segura(self) -> Self:
+        """Fuera de desarrollo no arranca sin el token de servicio.
+
+        El proxy de LLM (`/complete`, `/stream`, `/budget`) solo acepta ese
+        token. Sin el, en desarrollo se abre a cualquiera; en produccion eso
+        seria gastar la clave institucional sin saber quien pide.
+        """
+        problemas: list[str] = []
+        if not self.internal_service_token:
+            problemas.append(
+                "INTERNAL_SERVICE_TOKEN: falta (el proxy de LLM quedaria abierto a cualquiera)"
+            )
+        exigir_configuracion("ai-gateway", self.environment, problemas)
+        return self
 
 
 @lru_cache
