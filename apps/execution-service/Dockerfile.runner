@@ -17,11 +17,14 @@ RUN --mount=from=ghcr.io/astral-sh/uv:latest,source=/uv,target=/bin/uv \
     --mount=type=bind,source=pyproject.toml,target=pyproject.toml \
     uv sync --no-install-project --no-dev
 
+# Solo el paquete del runner y lo que el importa. Con `--all-packages` la
+# imagen del UNICO contenedor con el socket de Docker llevaba las dependencias
+# de todos los servicios de la plataforma.
 COPY . /app
 WORKDIR /app
 RUN --mount=from=ghcr.io/astral-sh/uv:latest,source=/uv,target=/bin/uv \
     --mount=type=cache,target=/root/.cache/uv \
-    uv sync --all-packages --no-dev
+    uv sync --package platform-execution-service --no-dev
 
 FROM python:3.12-slim
 

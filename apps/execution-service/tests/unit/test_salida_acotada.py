@@ -137,10 +137,10 @@ class TestElDaemonTampocoGuardaLaSalida:
     def test_el_contenedor_corre_SIN_log_driver(self) -> None:
         """Verificado por reversion: sacar el flag deja el log del daemon
         creciendo sin techo, y no hay nada mas en el sistema que lo acote."""
-        assert "--log-driver=none" in _docker_args("class Main {}")
+        assert "--log-driver=none" in _docker_args()
 
     def test_no_perdemos_la_salida_del_alumno(self) -> None:
         """El flag es seguro porque la salida viaja por el PIPE, que es de donde
         la leemos. El log del daemon era una copia que nadie consulta: no hay
         ningun `docker logs` en el camino de lectura de este servicio."""
-        assert "-i" in _docker_args("class Main {}")
+        assert "-i" in _docker_args()

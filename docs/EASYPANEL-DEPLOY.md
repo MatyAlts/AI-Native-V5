@@ -63,7 +63,7 @@ Todas las imágenes Python copian el repo entero (`COPY . /app`) y corren
 `uv sync --all-packages --no-dev`: cada imagen trae el workspace completo. Por
 eso el `governance-service` tiene los prompts adentro de su imagen y el
 `analytics-service` puede importar el pipeline del classifier para el A/B de
-perfiles.
+perfiles. La excepción es el `execution-runner` (`apps/execution-service/Dockerfile.runner`), el único contenedor con el socket de Docker: instala solo su paquete (`uv sync --package platform-execution-service`).
 
 ### Arranque y migraciones
 
