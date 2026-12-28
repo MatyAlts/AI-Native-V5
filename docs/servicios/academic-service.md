@@ -12,7 +12,7 @@ Plano: **académico-operacional**. Es la fuente de `TareaPractica`, a la que apu
 |---|---|
 | Puerto | `8002` |
 | Base de datos | `academic_main` (`ACADEMIC_DB_URL`), con RLS por `tenant_id` ([ADR-001](../adr/001-multi-tenancy-rls.md)). |
-| Redis | DB 4 (`RATE_LIMIT_REDIS_URL`), solo para el rate limit del canje de códigos de invitación. |
+| Redis | DB 4 (`RATE_LIMIT_REDIS_URL`): rate limit del canje de códigos de invitación (falla abierto) y cuota de los generadores con IA (`academic:gen-ia:*`, falla cerrada: sin Redis los `/generate` dan 503). |
 | Autorización | Casbin RBAC con dominios, in-process sobre la tabla `casbin_rules` ([ADR-008](../adr/008-casbin-autorizacion.md)). |
 
 Llamadas salientes:
@@ -76,6 +76,8 @@ Todas las rutas (salvo health) leen la identidad de los headers del [api-gateway
 
 ### Banco de ejercicios (`routes/ejercicios.py`, [ADR-047](../adr/047-ejercicio-primera-clase-reusable.md)/[048](../adr/048-ejercicio-schema-pedagogico.md))
 
+Los dos `/generate` pasan por la admisión de [`services/generacion_ia.py`](../../apps/academic-service/src/academic_service/services/generacion_ia.py), después de autorizar: una generación en curso por usuario (429), cuota por usuario (429 con `Retry-After`; 503 si Redis no responde) y espera acotada del lugar para generar (503 con `Retry-After`, y la unidad de cuota vuelve). Un pedido que da 403 no gasta cuota. `unidad_tematica` admite hasta 30 caracteres.
+
 `/api/v1/ejercicios`: CRUD con permiso `ejercicio:*`. Crear, editar y borrar exigen además ser staff de alguna comisión de la materia del ejercicio, o supervisión; un ejercicio sin materia pide ser staff de alguna comisión, y mudarlo de materia pide serlo en la de origen y en la de destino. El listado y el detalle devuelven el ejercicio completo (casos ocultos, pistas, banco socrático) solo a quien es staff de alguna comisión, a supervisión y a las cuentas de servicio; el resto recibe la vista saneada. `POST /generate` (`ejercicio:create`) genera un borrador completo con una sola llamada al LLM. Exige ser staff de alguna comisión de la materia del pedido, o supervisión; sin `materia_id` usa una materia donde el que llama es staff. Tiene presupuesto de `EJERCICIO_GENERATOR_BUDGET_SECONDS` (240 s) y el api-gateway le da un timeout largo (270 s).
 
 ### Campus (`routes/unidades.py`, `routes/plantillas_campus.py`)
@@ -128,13 +130,16 @@ Variables de [`config.py`](../../apps/academic-service/src/academic_service/conf
 | `INTERNAL_SERVICE_TOKEN` | vacío | Se envía como `X-Internal-Service-Token` al ai-gateway, al classifier, al content-service y al governance-service, y es el que este servicio acepta de las llamadas directas. |
 | `ACADEMIC_DB_URL` | `postgresql+asyncpg://academic_user:...@127.0.0.1:5432/academic_main` | Base. |
 | `DB_ECHO` | `false` | Log de SQL. |
-| `RATE_LIMIT_REDIS_URL` | `redis://127.0.0.1:6379/4` | Rate limit del `join`. |
+| `RATE_LIMIT_REDIS_URL` | `redis://127.0.0.1:6379/4` | Rate limit del `join` y cuota de los generadores con IA. |
 | `INVITE_JOIN_ACTOR_MAX_ATTEMPTS` / `_WINDOW_SECONDS` | `10` / `60` | Intentos de canje por actor. |
 | `INVITE_JOIN_CODE_MAX_FAILURES` / `_WINDOW_SECONDS` | `20` / `300` | Fallos tolerados por código. |
 | `GOVERNANCE_SERVICE_URL`, `AI_GATEWAY_URL`, `CONTENT_SERVICE_URL`, `CLASSIFIER_SERVICE_URL` | `http://127.0.0.1:8010/8011/8009/8008` | Servicios llamados. |
 | `TP_GENERATOR_PROMPT_VERSION`, `TP_GENERATOR_DEFAULT_MODEL`, `TP_GENERATOR_MAX_TOKENS` | `v1.0.0`, `google/gemini-2.0-flash`, `32768` | Generador de TPs. |
 | `EJERCICIO_GENERATOR_PROMPT_VERSION`, `_DEFAULT_MODEL`, `_MAX_TOKENS`, `_BUDGET_SECONDS` | `v1.0.0`, `google/gemini-2.0-flash`, `32768`, `240.0` | Generador de ejercicios. |
 | `AI_GENERATION_MAX_CONCURRENCY` | `4` | Generaciones con IA simultáneas por proceso. |
+| `AI_GENERATION_SEMAPHORE_WAIT_SECONDS` | `15` | Espera máxima por uno de esos lugares; pasada, 503 con `Retry-After: 30`. |
+| `AI_GENERATION_QUOTA_MAX` | `10` | Generaciones con IA por usuario por ventana, sumando ejercicios y TPs. Cuenta el pedido, no cada intento. |
+| `AI_GENERATION_QUOTA_WINDOW_SECONDS` | `3600` | Ventana de esa cuota. |
 
 ## 6. Invariantes y gotchas
 
