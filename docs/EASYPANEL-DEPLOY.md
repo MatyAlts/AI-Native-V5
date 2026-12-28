@@ -405,30 +405,46 @@ colgadas por un reinicio hay que cerrarlas a mano (runbook del piloto, I12).
 
 ## 9. Backups
 
+En producción no hay backup configurado al 2026-12-28. El procedimiento
+completo (claves, rol de backup, activación, restauración y ensayo trimestral)
+está en [`docs/runbooks/backups-y-restauracion.md`](runbooks/backups-y-restauracion.md).
+
 Scripts:
 
 - `scripts/backup.sh [target_dir]`: `pg_dump` en formato custom de las 4 bases
-  (`academic_main`, `ctr_store`, `classifier_db`, `content_db`), `BGSAVE` de
-  Redis (copia el `dump.rdb` solo si `REDIS_DUMP_PATH` apunta al archivo),
-  `mc mirror` de los buckets de MinIO (si hay credenciales y `mc` en el PATH),
-  los `attestations-*.jsonl` si existe `ATTESTATIONS_DIR`, un manifiesto con
-  SHA-256 y, si `REMOTE_BACKUP_URL` está seteada, subida con `aws s3 sync` o
-  `rclone copy`. Si la subida no se puede hacer (falta `aws` o `rclone`, o el
-  protocolo no es soportado), termina con exit 1 aunque la copia local quede.
+  (`academic_main`, `ctr_store`, `classifier_db`, `content_db`), la
+  configuración por base, `BGSAVE` de Redis (copia el `dump.rdb` solo si
+  `REDIS_DUMP_PATH` apunta al archivo), `mc mirror` de los buckets de MinIO (si
+  hay credenciales y `mc` en el PATH), los `attestations-*.jsonl` si existe
+  `ATTESTATIONS_DIR` y un manifiesto con SHA-256. **Cada archivo se cifra con
+  `age` antes de quedar en el destino**: sin `BACKUP_AGE_RECIPIENT` o sin el
+  binario `age` el script termina con error y no vuelca nada. Si `pg_dump`
+  falla o el volcado sale vacío, no sube nada. Con `REMOTE_BACKUP_URL` sube
+  los `.age` y el manifiesto con `aws s3 sync` o `rclone copy`; si la subida
+  no se puede hacer termina con exit 1 aunque la copia local quede.
   Default de destino: `/var/backups/platform/<fecha>/`.
-- `scripts/restore.sh <dir> [base]`: borra y recrea cada base (las mismas 4,
-  o solo la indicada) y hace `pg_restore` del dump más reciente, verificando
-  antes el SHA-256 contra el manifiesto si lo encuentra.
+- `scripts/restore.sh [--sobre-datos] <dir> [base]`: verifica el SHA-256,
+  descifra con `BACKUP_AGE_IDENTITY_FILE`, borra y recrea cada base, hace
+  `pg_restore`, repone la configuración por base, aplica
+  `infrastructure/postgres/roles-de-servicio.sql` y corre
+  `check-roles-de-servicio.py`, `check-rls.py` y la verificación de los
+  triggers de `events`. No pisa una base con tablas sin `--sobre-datos` y
+  termina con error si un chequeo falla.
+- `scripts/ensayo-restauracion.sh [dir]` (`make ensayo-restauracion`): ensayo
+  trimestral en un Postgres descartable.
 
-Variables de `backup.sh`: `PG_HOST`, `PG_PORT`, `PG_BACKUP_USER` (default
-`backup_user`), `PG_BACKUP_PASSWORD` (obligatoria), `REDIS_HOST`,
-`REDIS_PORT`, `REDIS_PASSWORD`, `REDIS_DUMP_PATH`, `MINIO_HOST`,
-`MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY`, `MINIO_BUCKETS`, `ATTESTATIONS_DIR`,
-`REMOTE_BACKUP_URL`.
+Variables de `backup.sh`: `BACKUP_AGE_RECIPIENT` (obligatoria; clave pública
+de age), `PG_HOST`, `PG_PORT`, `PG_BACKUP_USER` (default `backup_user`),
+`PG_BACKUP_PASSWORD` (obligatoria), `REDIS_HOST`, `REDIS_PORT`,
+`REDIS_PASSWORD`, `REDIS_DUMP_PATH`, `MINIO_HOST`, `MINIO_ACCESS_KEY`,
+`MINIO_SECRET_KEY`, `MINIO_BUCKETS`, `ATTESTATIONS_DIR`, `REMOTE_BACKUP_URL`.
+La clave privada de age no se carga en el servidor.
 
-El usuario `backup_user` no lo crea `infrastructure/postgres/init-dbs.sql`:
-hay que crearlo con permiso de lectura sobre las 4 bases (comando en
-[`infrastructure/systemd/README.md`](../infrastructure/systemd/README.md)).
+El usuario `backup_user` no lo crea `infrastructure/postgres/init-dbs.sql`.
+Necesita `BYPASSRLS` además de permiso de lectura: las tablas con `tenant_id`
+tienen RLS forzado y `pg_dump` falla con un rol que no puede saltearlo. Lee
+todos los tenants, así que su contraseña se custodia como la de `postgres`
+(comando en el runbook).
 El default de `MINIO_BUCKETS` es `materials,correcciones`, los buckets de
 `S3_BUCKET_MATERIALS` (content) y `S3_BUCKET_CORRECCIONES` (evaluation); si se
 cambian esas variables, cambiar también esta.
@@ -445,23 +461,12 @@ Cómo programarlo:
   `infrastructure/systemd/README.md` hay una plantilla de servicio que no está
   en el compose ni probada.
 
-El repo no tiene evidencia de cuál de las dos está activa en producción:
-verificarlo en el host antes de contar con el backup.
-
-Restore manual de una base, para probar sin pisar la original:
-
-```bash
-# Probar primero sobre una base temporal
-psql -h <host> -U postgres -c "CREATE DATABASE classifier_db_restore_test;"
-pg_restore -h <host> -U postgres -d classifier_db_restore_test \
-  --no-owner --no-privileges /ruta/al/backup/classifier_db-<timestamp>.sql.gz
-```
-
-Los archivos se llaman `.sql.gz` pero son formato custom de `pg_dump`: se
-restauran con `pg_restore`, no con `zcat | psql`. `--no-owner
---no-privileges` no restaura dueños ni `GRANT`: revisar después los permisos de
-los usuarios por plano (`academic_user`, `ctr_user`, `classifier_user`,
-`content_user`). Un backup sin restore probado no cuenta como backup.
+Los archivos de base se llaman `.sql.gz.age`: descifrados son formato custom
+de `pg_dump` y se restauran con `pg_restore`, no con `zcat | psql`. La
+restauración se hace con `scripts/restore.sh`, que es quien repone permisos y
+verifica; un `pg_restore` a mano deja las bases sin los permisos de los roles
+de servicio. Un backup sin restore probado no cuenta como backup: ver el
+ensayo trimestral en el runbook.
 
 ## 10. Si un servicio no levanta
 

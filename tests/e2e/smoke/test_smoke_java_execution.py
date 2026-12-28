@@ -60,20 +60,32 @@ def _alumno() -> dict[str, str]:
     }
 
 
-def _ejecutar(source: str, ejercicio_id: str, *, timeout: float = 90.0) -> dict:
-    """Pide una ejecucion y espera el resultado. Devuelve el `result`."""
+def _ejecutar(
+    source: str,
+    ejercicio_id: str,
+    *,
+    timeout: float = 90.0,
+    como: dict[str, str] | None = None,
+) -> dict:
+    """Pide una ejecucion y espera el resultado. Devuelve el `result`.
+
+    Sin `como` la pide el alumno. Va SIN episodio: el servicio lee el ejercicio
+    con la identidad de quien pide, asi que el alumno corre solo los casos
+    publicos y el docente de la comision (`como=_docente()`) tambien los ocultos.
+    """
+    headers = como or _alumno()
     with httpx.Client(base_url=EXECUTION_URL, timeout=30.0) as c:
         resp = c.post(
             "/api/v1/executions",
             json={"ejercicio_id": ejercicio_id, "source_code": source},
-            headers=_alumno(),
+            headers=headers,
         )
         assert resp.status_code == 202, f"{resp.status_code} {resp.text}"
         execution_id = resp.json()["execution_id"]
 
         deadline = time.time() + timeout
         while time.time() < deadline:
-            estado = c.get(f"/api/v1/executions/{execution_id}", headers=_alumno())
+            estado = c.get(f"/api/v1/executions/{execution_id}", headers=headers)
             assert estado.status_code == 200, f"{estado.status_code} {estado.text}"
             body = estado.json()
             if body["state"] == "done":
@@ -130,9 +142,12 @@ def test_ciclo_completo_el_alumno_ejecuta_y_pasa() -> None:
     result = _ejecutar(JAVA_OK, _state["ejercicio_id"])
 
     assert result["outcome"] == "completed", result
-    assert result["total"] == 2, "corrieron el publico Y el oculto"
-    assert result["passed"] == 2
+    # Fuera de un episodio el alumno corre solo el caso publico (ANV5-SBX-003):
+    # antes corria tambien el oculto de cualquier ejercicio del tenant.
+    assert result["total"] == 1, "sin episodio el alumno corre solo el caso publico"
+    assert result["passed"] == 1
     assert result["failed"] == 0
+    assert all(c["is_public"] for c in result["cases"])
 
 
 @pytest.mark.smoke
@@ -142,8 +157,11 @@ def test_el_caso_oculto_se_ejecuta_pero_no_se_revela() -> None:
     Para correr un caso oculto client-side habria que mandarselo al alumno, y
     ahi deja de ser oculto. Server-side se ejecuta sin que viaje.
     """
-    result = _ejecutar(JAVA_OK, _state["ejercicio_id"])
+    # Lo pide el docente de la comision (panel de prueba): sin episodio, es el
+    # unico al que el academic-service le entrega el caso oculto.
+    result = _ejecutar(JAVA_OK, _state["ejercicio_id"], como=_docente())
 
+    assert result["total"] == 2, "corrieron el publico Y el oculto"
     ocultos = [c for c in result["cases"] if not c["is_public"]]
     assert len(ocultos) == 1, "el oculto tiene que estar en el resultado"
     assert ocultos[0]["status"] == "pass", "y tiene que haberse EJECUTADO"

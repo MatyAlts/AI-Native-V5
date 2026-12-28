@@ -36,8 +36,9 @@ el mapa de servicios en [`../MAPA-DEPLOY.md`](../MAPA-DEPLOY.md).
 - [ ] **Redis con AOF** (`redis-cli CONFIG GET appendonly` → `yes`) y
   `maxmemory-policy noeviction` (`TEC`).
 - [ ] **Backup automatizado corriendo y restore probado** (`TEC`). Ver la
-  sección de backups del runbook de deploy: el usuario `backup_user` hay que
-  crearlo, y `scripts/restore.sh` no cubre `classifier_db` ni `content_db`.
+  `docs/runbooks/backups-y-restauracion.md`: el usuario `backup_user` hay que
+  crearlo con `BYPASSRLS`, el backup se cifra con `age` y el ensayo de
+  restauración tiene que estar anotado en el registro.
 - [ ] **Copia fuera del host** (`REMOTE_BACKUP_URL` con `aws` o `rclone`
   instalados) (`TEC`).
 

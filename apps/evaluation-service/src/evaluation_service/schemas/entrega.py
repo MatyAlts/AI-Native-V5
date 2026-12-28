@@ -9,6 +9,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from evaluation_service.services.origen_pruebas import con_origen
+
 
 class EjercicioEstadoSchema(BaseModel):
     """Estado de un ejercicio dentro de una Entrega.
@@ -37,6 +39,10 @@ class EjercicioEstadoSchema(BaseModel):
     # (estados viejos, o cerrar sin haber probado) deserializa en None.
     pruebas_pasadas: int | None = None
     pruebas_total: int | None = None
+    # ADR-066: lo que dio correr en el servidor el código entregado. Lo escribe
+    # solo el servidor; `pruebas_pasadas`/`pruebas_total` de arriba son lo que
+    # declaró el navegador. Ver `services/origen_pruebas.py`.
+    verificacion_servidor: dict[str, Any] | None = None
     # P5 (alumno-ve-entrega-solo-lectura): episodios de intentos anteriores de
     # este ejercicio, en orden, que una reapertura dejo atras. Estados previos
     # al cambio no traen la clave y deserializan en [].
@@ -181,6 +187,14 @@ class EntregaOut(BaseModel):
     # Derivado al leer en `_entrega_out_con_tp`, sin columna (change
     # `reentregas-marcadas-en-pendientes`, D1).
     es_reentrega: bool = False
+
+    @field_validator("ejercicio_estados", mode="after")
+    @classmethod
+    def _estados_con_origen(cls, v: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        # ADR-066: cada estado sale con `pruebas_origen` y `pruebas_vigentes`,
+        # para que quien lee sepa si el conteo lo declaró el navegador o lo
+        # verificó el servidor. Se calcula al leer, sobre una copia.
+        return con_origen(v)
 
     @field_validator("nota_final", mode="before")
     @classmethod

@@ -55,17 +55,57 @@ async def test_estudiante_get_keys_devuelve_403(client: AsyncClient) -> None:
     assert "byok_key:read" in response.json()["detail"]
 
 
-async def test_docente_normal_get_keys_devuelve_200(client: AsyncClient, monkeypatch) -> None:
-    # F11: el docente puede LEER keys (read-only); las mutaciones siguen admin.
+async def test_docente_normal_get_keys_devuelve_403(client: AsyncClient, monkeypatch) -> None:
+    """ANV5-CRYPTO-001: el rol `docente` solo no lee el inventario de claves.
+
+    Con Clerk toda cuenta trae `docente`, asi que admitirlo era abrirle el
+    inventario a cualquier usuario. Antes este test esperaba 200 (F11).
+    """
+    llamado = False
+
+    async def _fake_list(*args, **kwargs):
+        nonlocal llamado
+        llamado = True
+        return []
+
+    monkeypatch.setattr("ai_gateway.routes.byok.list_byok_keys", _fake_list)
+    for roles in ("docente", "estudiante,docente"):
+        response = await client.get(
+            "/api/v1/byok/keys",
+            headers={**ESTUDIANTE_HEADERS, "X-User-Roles": roles},
+        )
+        assert response.status_code == 403
+    assert llamado is False
+
+
+async def test_docente_normal_get_usage_devuelve_403(client: AsyncClient, monkeypatch) -> None:
+    llamado = False
+
+    async def _fake_usage(*args, **kwargs):
+        nonlocal llamado
+        llamado = True
+        return {}
+
+    monkeypatch.setattr("ai_gateway.routes.byok.get_byok_key_usage", _fake_usage)
+    response = await client.get(
+        f"/api/v1/byok/keys/{uuid4()}/usage",
+        headers={**ESTUDIANTE_HEADERS, "X-User-Roles": "docente"},
+    )
+    assert response.status_code == 403
+    assert llamado is False
+
+
+async def test_docente_admin_get_keys_devuelve_200(client: AsyncClient, monkeypatch) -> None:
     async def _fake_list(*args, **kwargs):
         return []
 
     monkeypatch.setattr("ai_gateway.routes.byok.list_byok_keys", _fake_list)
-    response = await client.get(
-        "/api/v1/byok/keys",
-        headers={**ESTUDIANTE_HEADERS, "X-User-Roles": "docente"},
-    )
-    assert response.status_code == 200
+    for roles in ("docente_admin", "superadmin", "docente,docente_admin"):
+        response = await client.get(
+            "/api/v1/byok/keys",
+            headers={**ESTUDIANTE_HEADERS, "X-User-Roles": roles},
+        )
+        assert response.status_code == 200
 
 
 async def test_docente_normal_post_key_devuelve_403(client: AsyncClient) -> None:

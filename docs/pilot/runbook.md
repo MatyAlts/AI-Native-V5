@@ -109,8 +109,8 @@ ctr-service o de los workers con errores de `seq` o de `chain_hash`.
   (RN-039/RN-040). Documentarlo.
 - Daño sistémico: detener el piloto en la cátedra afectada y restaurar
   `ctr_store` desde el último backup verificado
-  (`scripts/restore.sh <dir> ctr_store`; ver la sección de backups del runbook
-  de deploy).
+  (`scripts/restore.sh --sobre-datos <dir> ctr_store`; ver
+  `docs/runbooks/backups-y-restauracion.md`).
 
 Análisis posterior obligatorio antes de retomar.
 
@@ -539,14 +539,17 @@ directorio de destino.
 
 - Disco lleno en el destino: ajustar la retención (el unit borra a 30 días).
 - `PG_BACKUP_PASSWORD` no coincide con la del usuario `backup_user`, o el
-  usuario no existe (no lo crea el init de Postgres).
+  usuario no existe (no lo crea el init de Postgres) o no tiene `BYPASSRLS`.
+- Falta `BACKUP_AGE_RECIPIENT` o el binario `age`: el script no hace el backup
+  en claro, termina con exit 2.
 - `ATTESTATIONS_DIR` no existe o no es legible (el script avisa y sigue).
 - `pg_dump` tarda más que `TimeoutStartSec` (30 min).
 - `REMOTE_BACKUP_URL` sin `aws` o `rclone` instalados (o con un protocolo no
   soportado): el script termina con exit 1 y el backup queda solo local.
 
 **Acción inmediata**: correr el backup a mano
-(`PG_BACKUP_PASSWORD=... bash scripts/backup.sh`) mientras se diagnostica.
+(`PG_BACKUP_PASSWORD=... BACKUP_AGE_RECIPIENT=... bash scripts/backup.sh`)
+mientras se diagnostica.
 
 ---
 

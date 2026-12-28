@@ -1,6 +1,6 @@
 """Endpoints CRUD de BYOK keys (ADR-039, Sec 7 epic ai-native-completion).
 
-Solo `superadmin` y `docente_admin` pueden gestionar keys (Casbin policy
+Solo `superadmin` y `docente_admin` pueden gestionar y leer keys (Casbin policy
 `byok_key:CRUD` registrada en `apps/academic-service/.../seeds/casbin_policies.py`
 — por ahora la verificacion vive aca via X-User-Roles, mejorable con un
 PEP de Casbin compartido).
@@ -51,9 +51,12 @@ router = APIRouter(
 )
 
 _ADMIN_ROLES = {"superadmin", "docente_admin"}
-# Lectura read-only (GET keys / usage): admite ademas al docente (F11 — uso/costo
-# de IA para el docente). Las mutaciones siguen exigiendo _ADMIN_ROLES.
-_READ_ROLES = _ADMIN_ROLES | {"docente"}
+# Lectura (GET keys / usage): los mismos roles que administran. El rol
+# `docente` NO alcanza: con Clerk toda cuenta lo trae, asi que admitirlo era
+# abrirle el inventario de claves (alcance, proveedor, ultimos 4 caracteres,
+# gasto) a cualquier usuario (ANV5-CRYPTO-001). La unica pantalla que lee
+# estos endpoints es la de claves del web-admin.
+_READ_ROLES = frozenset(_ADMIN_ROLES)
 
 
 def _check_admin(roles_header: str) -> set[str]:
@@ -71,7 +74,7 @@ def _check_read(roles_header: str) -> set[str]:
     if not (_READ_ROLES & roles):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="byok_key:read requiere rol docente, docente_admin o superadmin",
+            detail="byok_key:read requiere rol superadmin o docente_admin",
         )
     return roles
 
@@ -100,7 +103,7 @@ async def _get_actor_read(
     x_user_id: str = Header(),
     x_user_roles: str = Header(""),
 ) -> tuple[UUID, UUID]:
-    """Auth de lectura (GET keys/usage) — admite docente read-only (F11)."""
+    """Auth de lectura (GET keys/usage): solo roles de administracion."""
     _check_read(x_user_roles)
     return _parse_actor(x_tenant_id, x_user_id)
 

@@ -77,6 +77,18 @@ class Settings(BaseSettings):
     execution_service_url: str = Field(default="http://127.0.0.1:8013")
     academic_service_url: str = Field(default="http://127.0.0.1:8002")
 
+    # ── Verificación en el servidor de la entrega (ADR-066) ───────────────
+    #
+    # Al entregar, el servidor corre el código de cada ejercicio contra todos
+    # sus casos y guarda el resultado junto al conteo que declaró el navegador.
+    # Es best-effort: apagado, o con el sandbox caído, la entrega sale igual y
+    # el ejercicio queda `sin_verificar`. `false` es el procedimiento de
+    # apagado si la carga extra sobre el sandbox molesta.
+    verificacion_servidor_enabled: bool = Field(default=True)
+    # Entregas que se verifican a la vez en este proceso (cada una corre sus
+    # ejercicios de a uno).
+    verificacion_servidor_concurrencia: int = Field(default=2, gt=0)
+
     # ── Active-IA (correccion asistida) ───────────────────────────────────
     #
     # FALLA CERRADO (default `false`), mismo criterio que `execution_enabled`

@@ -87,3 +87,27 @@ a env var legacy (`ANTHROPIC_API_KEY`, etc.). Migracion Alembic reversible
 - Resolver: `apps/ai-gateway/src/ai_gateway/services/byok.py`
 - Spec: `openspec/changes/ai-native-completion-and-byok/specs/byok-multiprovider/spec.md`
 - ADR-039 — Resolver jerarquico (consumidor de este ADR).
+
+## Actualización 2026-12-28 — formato con versión y datos asociados (ANV5-CRYPTO-001)
+
+La decisión no cambia (AES-256-GCM, master key por variable de entorno). Cambia
+el formato de `byok_keys.encrypted_value`:
+
+- **Formato 2 (vigente para toda escritura)**: `anv5:aead:v2:` + `nonce(12)` +
+  `ct+tag`, con datos asociados `tenant_id|key_id|provider`. El prefijo también
+  entra en los datos autenticados. Un valor solo descifra en la fila para la que
+  se cifró: copiado a otra fila, otro tenant u otro proveedor, falla.
+- **Formato 1 (el de arriba, `nonce(12) || ct+tag`)**: se sigue leyendo, sin
+  datos asociados, para no obligar a migrar. Cada lectura deja
+  `byok_formato_viejo` en el log. Una key en formato 1 no tiene la atadura a su
+  fila hasta que se rota o se recifra con `scripts/recifrar-byok.py`.
+- El formato 1 son bytes al azar, así que ningún prefijo es imposible en él. Por
+  eso el formato no se decide solo por el prefijo: es formato 2 lo que empieza
+  con el prefijo **y** autentica con los datos asociados de la fila; si no, se
+  intenta como formato 1 (`platform_ops.crypto.decrypt_con_formato`).
+- `encrypt`/`decrypt` sin datos asociados siguen produciendo y leyendo el
+  formato 1: los otros usos del helper no cambian.
+- El prefijo deja lugar a una versión futura (`anv5:aead:v3:`), que es lo que
+  hace falta para rotar la master key sin ventana de corte. Esa rotación sigue
+  siendo el procedimiento manual descripto arriba.
+

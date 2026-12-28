@@ -92,6 +92,10 @@ REVOKE CONNECT ON DATABASE academic_main, ctr_store, classifier_db, content_db F
 
 Antes, dar `CONNECT` explícito a cada rol que no sea de servicio y lo necesite.
 
+## Después de una restauración
+
+`scripts/restore.sh` vuelve a aplicar `roles-de-servicio.sql` y corre este chequeo. El `REVOKE CONNECT ... FROM PUBLIC` del paso 4 y los permisos de roles que no son de servicio hay que repetirlos a mano: ver [backups-y-restauracion.md](backups-y-restauracion.md).
+
 ## Tablas nuevas
 
 `roles-de-servicio.sql` deja permisos por defecto sobre las tablas que cree después **el rol que corrió el script**. Si una migración la corre otro rol, hay que volver a correr el script.

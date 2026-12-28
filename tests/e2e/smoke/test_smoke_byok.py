@@ -44,22 +44,27 @@ def test_get_keys_no_500_with_superadmin(client: httpx.Client, auth_headers) -> 
 
 @pytest.mark.smoke
 def test_get_keys_read_scope(client: httpx.Client, auth_headers) -> None:
-    """Scope de LECTURA de keys (ADR-039).
+    """Scope de LECTURA de keys (ADR-039, ANV5-CRYPTO-001).
 
-    Por diseño el READ es mas amplio que la mutacion: `_READ_ROLES` en
-    `ai_gateway/routes/byok.py` = {superadmin, docente_admin, docente} — el
-    docente PUEDE listar las keys de IA de su materia (para ver que proveedor
-    tiene configurado), pero las mutaciones (POST/rotate/revoke) siguen
-    exigiendo `_ADMIN_ROLES` (cubierto por `test_post_keys_403_for_non_admin`).
-    Un rol fuera de `_READ_ROLES` (estudiante) NO puede leer.
+    El inventario de keys es de administracion: `_READ_ROLES` en
+    `ai_gateway/routes/byok.py` = {superadmin, docente_admin}. El rol
+    `docente` solo NO alcanza (con Clerk lo trae toda cuenta), y `estudiante`
+    tampoco. Las mutaciones (POST/rotate/revoke) exigen `_ADMIN_ROLES`
+    (cubierto por `test_post_keys_403_for_non_admin`).
     """
-    # docente: read permitido por diseño (ADR-039)
+    # docente_admin: read permitido
+    resp_admin = client.get("/api/v1/byok/keys", headers=auth_headers("docente_admin"))
+    assert resp_admin.status_code == 200, (
+        f"docente_admin SI debe poder GET /api/v1/byok/keys. "
+        f"status={resp_admin.status_code} body={resp_admin.text[:200]}"
+    )
+    # docente solo: fuera de _READ_ROLES -> 403
     resp_docente = client.get("/api/v1/byok/keys", headers=auth_headers("docente"))
-    assert resp_docente.status_code == 200, (
-        f"docente SI debe poder GET /api/v1/byok/keys (ADR-039, _READ_ROLES). "
+    assert resp_docente.status_code == 403, (
+        f"docente solo NO debe poder GET /api/v1/byok/keys. "
         f"status={resp_docente.status_code} body={resp_docente.text[:200]}"
     )
-    # estudiante: fuera de _READ_ROLES → 403
+    # estudiante: fuera de _READ_ROLES -> 403
     resp_estudiante = client.get("/api/v1/byok/keys", headers=auth_headers("estudiante"))
     assert resp_estudiante.status_code == 403, (
         f"estudiante NO debe poder GET /api/v1/byok/keys. "

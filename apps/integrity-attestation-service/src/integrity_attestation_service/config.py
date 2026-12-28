@@ -84,6 +84,31 @@ class Settings(BaseSettings):
     gateway_shared_secret: str = Field(default="")
     internal_service_token: str = Field(default="")
 
+    # ── MAC de los pedidos del stream (ANV5-CTR-002) ─────────────────────────
+    # El stream `attestation.requests` lo puede escribir cualquier proceso con
+    # acceso al Redis compartido. El ctr-service autentica cada pedido con un
+    # HMAC-SHA256 (`services/request_mac.py`) y el consumer lo verifica antes de
+    # firmar. La clave es la misma en los dos servicios.
+    #
+    # attestation_request_hmac_key vacia (default) => comportamiento anterior:
+    # el consumer firma sin verificar y avisa con un WARNING al arrancar y por
+    # pedido. Existe solo para poder desplegar un lado antes que el otro.
+    #
+    # Con la clave cargada, un pedido sin MAC o con MAC invalido va a
+    # `attestation.dead` sin firmarse.
+    #
+    # attestation_require_request_mac=true => el consumer no arranca sin la
+    # clave. Es el cierre de la transicion: pasarlo a true cuando los dos lados
+    # ya tienen la clave, para que quitar la variable no devuelva el servicio
+    # al modo sin autenticar.
+    #
+    # ORDEN DE ACTIVACION: (1) cargar la clave en el ctr-service y sus workers,
+    # (2) cargarla aca y reiniciar el consumer, (3) poner
+    # ATTESTATION_REQUIRE_REQUEST_MAC=true. Al reves, los pedidos del
+    # ctr-service llegan sin MAC y van a la DLQ.
+    attestation_request_hmac_key: str = Field(default="")
+    attestation_require_request_mac: bool = Field(default=False)
+
 
 @lru_cache
 def get_settings() -> Settings:

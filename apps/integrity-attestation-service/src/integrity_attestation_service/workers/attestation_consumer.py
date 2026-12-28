@@ -18,11 +18,16 @@ el rediseno correcto es:
 
 Garantias (mismas que partition_worker.py del ctr-service):
 - At-least-once delivery: el caller del XADD no garantiza entrega exacta.
-- Idempotencia delegada al journal: si un mismo episode_id se attestiza dos
-  veces, el journal queda con dos lineas duplicadas. NO es bug de seguridad
-  (ambas firmas validan), pero el verificador externo deduplicara por
-  episode_id en su tool.
 - Retry con backoff: hasta MAX_ATTEMPTS reintentos, despues DLQ.
+
+Controles antes de firmar (ANV5-CTR-002):
+- MAC del pedido: con `ATTESTATION_REQUEST_HMAC_KEY` cargada, un pedido sin MAC
+  o con MAC invalido va a la DLQ sin firmarse (`services/request_mac.py`). Sin
+  la clave se firma como antes, con un WARNING al arrancar y por pedido.
+- Una attestation por episodio: el pedido se coteja con el journal
+  (`journal.IndiceDeJournal`). Repetido con los mismos datos: no se firma ni se
+  agrega otra linea. Con datos distintos: DLQ con log de alerta, sin firmar.
+Un pedido rechazado por estos controles no se reintenta: va directo a la DLQ.
 
 Ejecucion (paralelo al servicio HTTP, NO comparte proceso):
     python -m integrity_attestation_service.workers.attestation_consumer
@@ -44,7 +49,14 @@ from integrity_attestation_service.config import settings
 from integrity_attestation_service.services.journal import (
     Attestation,
     append_attestation,
+    indice_para,
     now_utc_z,
+)
+from integrity_attestation_service.services.request_mac import (
+    MAC_FIELD,
+    MAC_VERSION_FIELD,
+    mac_valido,
+    validar_configuracion,
 )
 from integrity_attestation_service.services.signing import (
     SCHEMA_VERSION,
@@ -69,6 +81,17 @@ MAX_ATTEMPTS = 3
 _XReadGroupMessages = list[tuple[str, list[tuple[str, dict[bytes, bytes]]]]]
 
 
+class PedidoRechazadoError(Exception):
+    """El pedido no se firma y no tiene sentido reintentarlo.
+
+    `motivo` es un rotulo corto y estable (va al campo `error` de la DLQ).
+    """
+
+    def __init__(self, motivo: str, detalle: str = "") -> None:
+        super().__init__(f"{motivo}: {detalle}" if detalle else motivo)
+        self.motivo = motivo
+
+
 @dataclass
 class ConsumerConfig:
     consumer_name: str = "worker-0"
@@ -85,11 +108,18 @@ class AttestationConsumer:
         private_key: Any,
         signer_pubkey_id: str,
         config: ConsumerConfig | None = None,
+        hmac_key: str | None = None,
+        exigir_mac: bool | None = None,
     ) -> None:
         self.redis = redis_client
         self.private_key = private_key
         self.signer_pubkey_id = signer_pubkey_id
         self.cfg = config or ConsumerConfig()
+        # None => lo que diga la configuracion del servicio.
+        self.hmac_key = settings.attestation_request_hmac_key if hmac_key is None else hmac_key
+        self.exigir_mac = (
+            settings.attestation_require_request_mac if exigir_mac is None else exigir_mac
+        )
         self._stop = asyncio.Event()
 
     def stop(self) -> None:
@@ -157,7 +187,19 @@ class AttestationConsumer:
                 return
 
             request: dict[str, Any] = json.loads(raw)
+            self._verificar_mac(request, fields)
             await self._sign_and_journal(request)
+            await self._ack(message_id)
+
+        except PedidoRechazadoError as exc:
+            # No se reintenta: el mismo mensaje daria el mismo resultado.
+            logger.error(
+                "attestation_pedido_rechazado motivo=%s mensaje=%s detalle=%s — NO se firmo",
+                exc.motivo,
+                message_id,
+                exc,
+            )
+            await self._move_to_dlq(message_id, fields, str(exc), 1)
             await self._ack(message_id)
 
         except Exception as exc:
@@ -180,8 +222,42 @@ class AttestationConsumer:
                     exc_info=exc,
                 )
 
+    def _verificar_mac(self, request: dict[str, Any], fields: dict[bytes, bytes]) -> None:
+        """Comprueba que el pedido lo emitio el ctr-service (ANV5-CTR-002).
+
+        Levanta `PedidoRechazadoError` si el pedido no se puede firmar.
+        """
+        if not isinstance(request, dict):
+            raise PedidoRechazadoError("pedido_malformado", "el payload no es un objeto")
+        mac = fields.get(MAC_FIELD.encode())
+        if not self.hmac_key:
+            if self.exigir_mac:
+                # `run_consumer` no deja arrancar asi; esto cubre un consumer
+                # construido a mano.
+                raise PedidoRechazadoError("mac_no_verificable", "falta la clave del consumer")
+            logger.warning(
+                "attestation_sin_verificar_mac episode_id=%s — falta "
+                "ATTESTATION_REQUEST_HMAC_KEY: se firma un pedido sin autenticar",
+                request.get("episode_id"),
+            )
+            return
+        if mac is None:
+            raise PedidoRechazadoError("mac_ausente", f"episode_id={request.get('episode_id')}")
+        version = fields.get(MAC_VERSION_FIELD.encode(), b"")
+        if not mac_valido(
+            self.hmac_key,
+            request,
+            mac.decode("utf-8", errors="replace"),
+            version.decode("utf-8", errors="replace"),
+        ):
+            raise PedidoRechazadoError("mac_invalido", f"episode_id={request.get('episode_id')}")
+
     async def _sign_and_journal(self, request: dict[str, Any]) -> None:
-        """Construye buffer canonico, firma, appendea al journal del dia."""
+        """Construye buffer canonico, firma, appendea al journal del dia.
+
+        Antes de firmar coteja con el journal: un pedido repetido no agrega
+        linea y uno que contradice una attestation ya emitida se rechaza.
+        """
         canonical = compute_canonical_buffer(
             episode_id=request["episode_id"],
             tenant_id=request["tenant_id"],
@@ -190,6 +266,26 @@ class AttestationConsumer:
             ts_episode_closed=request["ts_episode_closed"],
             schema_version=SCHEMA_VERSION,
         )
+
+        cotejo = indice_para(settings.attestation_log_dir).cotejar(
+            episode_id=str(request["episode_id"]),
+            tenant_id=str(request["tenant_id"]),
+            final_chain_hash=request["final_chain_hash"],
+            total_events=int(request["total_events"]),
+            ts_episode_closed=request["ts_episode_closed"],
+        )
+        if cotejo.estado == "repetido":
+            logger.info(
+                "attestation_repetida episode_id=%s — ya estaba en el journal, no se duplica",
+                request["episode_id"],
+            )
+            return
+        if cotejo.estado == "conflicto":
+            raise PedidoRechazadoError(
+                "episodio_ya_atestado",
+                f"episode_id={request['episode_id']} ya tiene una attestation con otros datos",
+            )
+
         signature = sign_buffer(self.private_key, canonical)
 
         attestation = Attestation(
@@ -268,6 +364,19 @@ async def run_consumer() -> None:
         public_path=settings.attestation_public_key_path,
         environment=settings.environment,
     )
+
+    # ANV5-CTR-002: no arranca con una configuracion de MAC incoherente.
+    validar_configuracion(
+        settings.attestation_request_hmac_key, settings.attestation_require_request_mac
+    )
+    if not settings.attestation_request_hmac_key:
+        logger.warning(
+            "ATENCION: ATTESTATION_REQUEST_HMAC_KEY no esta configurada. El consumer "
+            "FIRMA los pedidos del stream SIN verificar quien los emitio. Cargar la "
+            "clave (la misma del ctr-service) y poner ATTESTATION_REQUIRE_REQUEST_MAC=true."
+        )
+    # Arma el indice del journal antes de consumir: un journal ilegible se ve aca.
+    indice_para(settings.attestation_log_dir).refrescar()
 
     redis_client = redis.from_url(settings.redis_url, decode_responses=False)
     consumer = AttestationConsumer(
