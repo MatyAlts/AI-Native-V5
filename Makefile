@@ -1,7 +1,7 @@
 .PHONY: help init install dev dev-bootstrap test test-fast test-rls test-adversarial \
         test-e2e test-e2e-clean test-e2e-headed test-smoke test-smoke-local test-sin-stack \
         lint lint-fix typecheck migrate migrate-new setup-dev-perms setup-rls-user clean clean-all \
-        check-health check-rls check-claude-md generate-service seed-casbin seed-smoke eval-retrieval backup restore \
+        check-health check-rls check-claude-md generate-service seed-casbin seed-smoke eval-retrieval backup restore ensayo-restauracion \
         onboard-utn kappa progression export-academic generate-protocol status build check-tools
 
 SHELL := /bin/bash
@@ -184,13 +184,16 @@ seed-casbin: ## Carga la matriz Casbin en la DB
 seed-smoke: ## Seed idempotente con UUIDs canónicos para `make test-smoke-local`
 	$(UV) run python scripts/seed-smoke.py
 
-backup: ## Backup manual de las 4 bases, Redis, MinIO y attestations
+backup: ## Backup cifrado de las 4 bases, Redis, MinIO y attestations (exige BACKUP_AGE_RECIPIENT)
 	@test -n "$$PG_BACKUP_PASSWORD" || (echo "Setear PG_BACKUP_PASSWORD" && exit 1)
 	./scripts/backup.sh
 
-restore: ## Restore desde backup. Uso: make restore DIR=/path/to/backup
-	@test -n "$(DIR)" || (echo "Usar: make restore DIR=<path>" && exit 1)
-	./scripts/restore.sh $(DIR)
+restore: ## Restore y chequeos. Uso: make restore DIR=/path/to/backup [SOBRE_DATOS=1]
+	@test -n "$(DIR)" || (echo "Usar: make restore DIR=<path> [SOBRE_DATOS=1]" && exit 1)
+	./scripts/restore.sh $(if $(SOBRE_DATOS),--sobre-datos) $(DIR)
+
+ensayo-restauracion: ## Ensayo trimestral: backup, restore en un Postgres descartable y chequeos. DIR opcional
+	./scripts/ensayo-restauracion.sh $(DIR)
 
 
 ## Onboarding de tenants
