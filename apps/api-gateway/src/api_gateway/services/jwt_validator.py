@@ -8,6 +8,7 @@ Flujo:
   1. Extraer bearer token del header Authorization
   2. Parsear header sin verificar para obtener `kid` (key id)
   3. Buscar la llave en JWKS cache; si no está o es stale, refrescar
+     (como mucho un pedido al proveedor por intervalo, ver `JWKSCache`)
   4. Verificar firma con la llave correcta
   5. Validar claims: exp, iss, aud
   6. Extraer `sub`, `email`, `realm_access.roles`, `tenant_id` custom claim
@@ -18,9 +19,11 @@ Errores → 401 con mensaje descriptivo.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 import uuid
+from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Any
 
@@ -52,6 +55,11 @@ class JWTValidatorConfig:
     audience: str  # ej "platform-backend"
     jwks_uri: str  # ej "http://keycloak:8080/realms/demo_uni/protocol/openid-connect/certs"
     jwks_cache_ttl_seconds: int = 300  # 5 min default
+    # Mínimo entre dos pedidos del JWKS al proveedor (ANV5-GW-002).
+    jwks_min_refresh_interval_seconds: float = 30.0
+    # Cuánto se recuerda un `kid` que el JWKS confirmó ausente, y cuántos.
+    jwks_unknown_kid_ttl_seconds: float = 60.0
+    jwks_unknown_kid_max_entries: int = 1024
     leeway_seconds: int = 10  # tolerancia de clock skew
     allow_insecure_debug: bool = False  # solo dev/CI
     # ANV5-AUTH-002: claim que dice si el email del token está verificado, y si
@@ -69,47 +77,132 @@ class JWTValidationError(Exception):
 
 
 class JWKSCache:
-    """Cache simple de JWKS con TTL + refresh forzado on kid miss.
+    """Cache de JWKS con TTL y refresco acotado ante un `kid` desconocido.
 
-    Rota automáticamente: si viene un JWT firmado con una llave nueva
-    (kid desconocido), se refresca el JWKS inmediatamente antes de fallar.
+    Un `kid` que no está en la caché puede ser una llave nueva (el proveedor
+    rotó) o un valor inventado por quien llama. Para que la rotación siga
+    andando sin que cada token con `kid` inventado cueste un pedido al
+    proveedor (ANV5-GW-002):
+
+      - Se pide el JWKS como mucho una vez cada
+        `jwks_min_refresh_interval_seconds`, cuente o no como forzado y haya
+        salido bien o mal. Dentro de ese intervalo un `kid` ausente se rechaza
+        con lo que ya hay en memoria.
+      - Un `kid` que un JWKS recién pedido confirmó ausente queda anotado
+        `jwks_unknown_kid_ttl_seconds`: mientras dure no dispara refrescos.
+        La lista tiene tamaño acotado y descarta la entrada más vieja.
+      - Los pedidos se serializan con un lock: varios tokens a la vez con
+        `kid` desconocido producen un solo fetch.
+
+    Si el proveedor no responde se sigue usando el JWKS anterior. Un `kid` que
+    tampoco está ahí sale como 503, no como 500.
     """
+
+    # Un `kid` más largo que esto no se anota como desconocido: lo elige quien
+    # llama y la lista quedaría acotada en entradas pero no en memoria.
+    _KID_MAX_ANOTABLE = 256
 
     def __init__(self, config: JWTValidatorConfig) -> None:
         self.config = config
         self._cache: dict[str, Any] = {}
         self._fetched_at: float = 0.0
+        self._lock = asyncio.Lock()
+        # Reloj monotónico: no lo mueve un ajuste de hora del sistema.
+        self._ultimo_intento: float = float("-inf")
+        self._ultimo_intento_fallo = False
+        # kid -> instante (monotónico) en que deja de valer la anotación.
+        self._kids_desconocidos: OrderedDict[str, float] = OrderedDict()
 
     async def get_key(self, kid: str) -> Any:
-        """Obtiene la PyJWK para el kid dado, refrescando si hace falta."""
-        if self._is_stale() or kid not in self._cache:
-            await self._refresh()
+        """Obtiene la llave pública para el kid dado, refrescando si hace falta."""
+        if not self._is_stale():
+            if kid in self._cache:
+                return self._cache[kid]
+            if self._es_desconocido_vigente(kid):
+                raise JWTValidationError(f"Firmado con kid desconocido: {kid}")
 
-        if kid not in self._cache:
-            # Segundo intento: force-refresh por si apenas rotó Keycloak
-            await self._refresh(force=True)
+        async with self._lock:
+            # Otro pedido pudo refrescar mientras este esperaba el lock: se
+            # vuelve a mirar antes de decidir si hace falta un fetch.
+            necesita_fetch = self._is_stale() or (
+                kid not in self._cache and not self._es_desconocido_vigente(kid)
+            )
+            refrescado = False
+            if necesita_fetch and self._puede_pedir():
+                refrescado = await self._refresh(force=True)
 
-        if kid not in self._cache:
+            if kid in self._cache:
+                return self._cache[kid]
+
+            if not refrescado and self._ultimo_intento_fallo:
+                # El último pedido al proveedor falló: no se sabe si el `kid`
+                # existe, así que no se contesta que es desconocido.
+                raise JWTValidationError("Servicio de autenticación no disponible", status_code=503)
+            if refrescado:
+                # Solo se anota lo que un JWKS recién pedido confirmó ausente.
+                # Un rechazo por intervalo no se anota: si era una llave nueva,
+                # el próximo refresco permitido la encuentra.
+                self._anotar_desconocido(kid)
             raise JWTValidationError(f"Firmado con kid desconocido: {kid}")
-
-        return self._cache[kid]
 
     def _is_stale(self) -> bool:
         return (time.time() - self._fetched_at) > self.config.jwks_cache_ttl_seconds
 
-    async def _refresh(self, force: bool = False) -> None:
-        if not force and not self._is_stale() and self._cache:
-            return
+    def _puede_pedir(self) -> bool:
+        transcurrido = time.monotonic() - self._ultimo_intento
+        return transcurrido >= self.config.jwks_min_refresh_interval_seconds
 
+    def _es_desconocido_vigente(self, kid: str) -> bool:
+        vence = self._kids_desconocidos.get(kid)
+        if vence is None:
+            return False
+        if time.monotonic() >= vence:
+            del self._kids_desconocidos[kid]
+            return False
+        return True
+
+    def _anotar_desconocido(self, kid: str) -> None:
+        maximo = self.config.jwks_unknown_kid_max_entries
+        ttl = self.config.jwks_unknown_kid_ttl_seconds
+        if maximo <= 0 or ttl <= 0 or len(kid) > self._KID_MAX_ANOTABLE:
+            return
+        self._kids_desconocidos.pop(kid, None)
+        self._kids_desconocidos[kid] = time.monotonic() + ttl
+        while len(self._kids_desconocidos) > maximo:
+            self._kids_desconocidos.popitem(last=False)
+
+    async def _fetch_jwks(self) -> dict[str, Any]:
+        """Pide el JWKS al proveedor. Separado para poder contarlo en tests."""
         async with httpx.AsyncClient(timeout=5.0) as client:
             r = await client.get(self.config.jwks_uri)
             r.raise_for_status()
-            jwks = r.json()
+            jwks: dict[str, Any] = r.json()
+            return jwks
+
+    async def _refresh(self, force: bool = False) -> bool:
+        """Refresca el JWKS. Devuelve False si el proveedor no respondió bien.
+
+        Ante un fallo se conserva el JWKS anterior y el intento cuenta igual
+        para el intervalo mínimo: un proveedor caído no recibe un pedido por
+        request.
+        """
+        if not force and not self._is_stale() and self._cache:
+            return True
+
+        self._ultimo_intento = time.monotonic()
+        try:
+            jwks = await self._fetch_jwks()
+            claves = jwks.get("keys", [])
+        except Exception as e:
+            logger.warning("No se pudo refrescar el JWKS: %s", e)
+            self._ultimo_intento_fallo = True
+            return False
+        self._ultimo_intento_fallo = False
 
         from jwt.algorithms import RSAAlgorithm
 
         new_cache: dict[str, Any] = {}
-        for key_data in jwks.get("keys", []):
+        for key_data in claves:
             kid = key_data.get("kid")
             kty = key_data.get("kty")
             if not kid or kty != "RSA":
@@ -122,7 +215,11 @@ class JWKSCache:
 
         self._cache = new_cache
         self._fetched_at = time.time()
+        # Una llave que ahora sí está deja de figurar como desconocida.
+        for kid in new_cache:
+            self._kids_desconocidos.pop(kid, None)
         logger.debug("JWKS refreshed: %d keys cached", len(new_cache))
+        return True
 
 
 class JWTValidator:

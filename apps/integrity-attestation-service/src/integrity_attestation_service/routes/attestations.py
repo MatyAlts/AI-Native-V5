@@ -34,6 +34,7 @@ from integrity_attestation_service.config import settings
 from integrity_attestation_service.services.journal import (
     Attestation,
     append_attestation,
+    indice_para,
     now_utc_z,
     raw_jsonl_for_date,
 )
@@ -89,8 +90,11 @@ async def create_attestation(
     req: AttestationRequest,
     request: Request,
 ) -> Attestation:
-    """Firma + appendea al JSONL del dia. Idempotencia gestionada por el caller
-    (ctr-service usa `event_uuid` como dedup key del bus Redis).
+    """Firma + appendea al JSONL del dia.
+
+    Una attestation por episodio (ANV5-CTR-002): si el episodio ya tiene una con
+    los mismos datos se devuelve esa sin agregar linea; si tiene una con datos
+    distintos responde 409 y no firma.
 
     Validacion del `ts_episode_closed` se delega a `compute_canonical_buffer`
     — debe terminar en `Z`.
@@ -111,6 +115,25 @@ async def create_attestation(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e),
         ) from e
+
+    cotejo = indice_para(settings.attestation_log_dir).cotejar(
+        episode_id=str(req.episode_id),
+        tenant_id=str(req.tenant_id),
+        final_chain_hash=req.final_chain_hash,
+        total_events=req.total_events,
+        ts_episode_closed=req.ts_episode_closed,
+    )
+    if cotejo.estado == "repetido" and cotejo.existente is not None:
+        return cotejo.existente
+    if cotejo.estado == "conflicto":
+        logger.error(
+            "attestation_pedido_rechazado motivo=episodio_ya_atestado episode_id=%s — NO se firmo",
+            req.episode_id,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="El episodio ya tiene una attestation con otros datos.",
+        )
 
     signature = sign_buffer(private_key, canonical)
     attestation = Attestation(

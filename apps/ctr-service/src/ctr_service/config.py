@@ -70,6 +70,15 @@ class Settings(BaseSettings):
 
     redis_url: str = "redis://127.0.0.1:6379/0"
 
+    # MAC de los pedidos de attestation (ANV5-CTR-002). Clave compartida con el
+    # integrity-attestation-service (mismo valor en los dos). Con la clave
+    # cargada, cada XADD a `attestation.requests` lleva un HMAC-SHA256 del
+    # pedido (`services/attestation_producer.py`) y el consumer lo verifica
+    # antes de firmar. Vacia (default) => se publica sin MAC, como antes, con un
+    # WARNING al arrancar el worker. Se carga PRIMERO aca y despues en el
+    # consumer: al reves, los pedidos sin MAC van a la DLQ del consumer.
+    attestation_request_hmac_key: str = ""
+
     num_partitions: int = 8
 
 

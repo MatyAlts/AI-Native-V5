@@ -92,7 +92,9 @@ class _Academic:
     """Ejercicio de UN caso: cada pedido consume una unidad, como cuando el
     cupo se contaba por pedido."""
 
-    async def get_ejercicio(self, ejercicio_id: UUID, tenant_id: UUID) -> Ejercicio:
+    async def get_ejercicio(
+        self, ejercicio_id: UUID, tenant_id: UUID, *, como: User | None = None
+    ) -> Ejercicio:
         caso = TestCase(
             id="c1",
             name="caso",

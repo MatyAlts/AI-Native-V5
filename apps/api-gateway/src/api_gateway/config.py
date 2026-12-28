@@ -4,7 +4,7 @@ from functools import cached_property, lru_cache
 from typing import Self
 
 from platform_observability.arranque import exigir_configuracion
-from pydantic import model_validator
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 _DEFAULT_CORS_ORIGINS_CSV = "http://localhost:5173,http://localhost:5174,http://localhost:5175"
@@ -99,6 +99,26 @@ class Settings(BaseSettings):
     rate_limit_default: str = "100/minute"
     rate_limit_enabled: bool = True
 
+    # Limite por IP, ANTES de validar el token (ANV5-GW-002). Cuenta todo
+    # pedido, tambien el que termina en 401, con el mismo contador en Redis y
+    # la misma politica que el limite por path (si Redis falla, deja pasar).
+    # Es alto a proposito: un aula entera sale por la misma IP de la facultad.
+    # 0 lo apaga.
+    rate_limit_ip_per_minute: int = Field(default=3000, ge=0)
+    # Cuantos proxies propios hay delante del gateway. La IP del cliente es la
+    # que anoto el mas externo de ellos en `X-Forwarded-For`; lo que venga mas
+    # a la izquierda lo escribe el cliente y no se usa. Default 2: el proxy de
+    # borde y el nginx de `frontends` (despliegue con `VITE_API_URL` vacia).
+    # Con el gateway publicado directo detras del proxy de borde va 1; sin
+    # ningun proxy, 0 (se usa la IP de la conexion).
+    trusted_proxy_count: int = Field(default=2, ge=0)
+
+    # Tope del cuerpo de un pedido que pasa por el proxy (ANV5-GW-002). El
+    # mayor cuerpo legitimo es la subida de un material (50 MiB en el
+    # content-service, mas el envoltorio multipart); bulk import son 5 MiB.
+    # Pasado el tope: 413, venga o no `Content-Length`.
+    proxy_max_body_bytes: int = Field(default=64 * 1024 * 1024, ge=1)
+
     # JWT validation (F5). Si jwt_issuer está vacío, el gateway cae en
     # modo dev y acepta headers X-* tal cual vienen (solo para local).
     jwt_issuer: str = ""  # ej "http://keycloak:8080/realms/demo_uni"
@@ -107,6 +127,13 @@ class Settings(BaseSettings):
         ""  # ej "http://keycloak:8080/realms/demo_uni/protocol/openid-connect/certs"
     )
     jwt_jwks_cache_ttl: int = 300
+    # ANV5-GW-002: el JWKS se pide al proveedor como mucho una vez cada tantos
+    # segundos, aunque lleguen tokens con `kid` que no esta en memoria. Un
+    # `kid` que el JWKS confirmo ausente se recuerda `jwt_jwks_unknown_kid_ttl`
+    # segundos (hasta `jwt_jwks_unknown_kid_max` entradas) y no dispara pedidos.
+    jwt_jwks_min_refresh_interval: float = Field(default=30.0, ge=0)
+    jwt_jwks_unknown_kid_ttl: float = Field(default=60.0, ge=0)
+    jwt_jwks_unknown_kid_max: int = Field(default=1024, ge=0)
     # Proveedor de auth: "" o "keycloak" => validator Keycloak; "clerk" =>
     # ClerkJWTValidator (deriva user_id=uuid5(sub), email del token, tenant fijo).
     # Para activar Clerk en prod: AUTH_PROVIDER=clerk + JWT_ISSUER/JWT_JWKS_URI de

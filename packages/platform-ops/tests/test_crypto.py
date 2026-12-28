@@ -19,10 +19,16 @@ from io import StringIO
 
 import pytest
 from platform_ops.crypto import (
+    FORMATO_CON_DATOS_ASOCIADOS,
+    FORMATO_SIN_DATOS_ASOCIADOS,
+    NONCE_SIZE,
+    PREFIJO_V2,
     CryptoError,
     decrypt,
+    decrypt_con_formato,
     encrypt,
     generate_master_key,
+    tiene_prefijo_versionado,
 )
 
 
@@ -139,3 +145,100 @@ def test_helper_no_loguea_plaintext_ni_master_key() -> None:
     finally:
         crypto_logger.removeHandler(handler)
         root_logger.removeHandler(handler)
+
+
+# ── Formato con datos asociados (ANV5-CRYPTO-001) ──────────────────────
+
+
+def test_con_datos_asociados_sale_en_formato_versionado() -> None:
+    master_key = generate_master_key()
+    encrypted = encrypt(b"sk-secreto", master_key, b"tenant|key|anthropic")
+    assert encrypted.startswith(PREFIJO_V2)
+    assert tiene_prefijo_versionado(encrypted)
+    plaintext, formato = decrypt_con_formato(encrypted, master_key, b"tenant|key|anthropic")
+    assert plaintext == b"sk-secreto"
+    assert formato == FORMATO_CON_DATOS_ASOCIADOS
+
+
+def test_descifrar_con_otros_datos_asociados_falla() -> None:
+    master_key = generate_master_key()
+    encrypted = encrypt(b"sk-secreto", master_key, b"tenant|key-a|anthropic")
+    with pytest.raises(CryptoError):
+        decrypt(encrypted, master_key, b"tenant|key-b|anthropic")
+
+
+def test_formato_versionado_no_descifra_sin_datos_asociados() -> None:
+    master_key = generate_master_key()
+    encrypted = encrypt(b"sk-secreto", master_key, b"tenant|key|anthropic")
+    with pytest.raises(CryptoError):
+        decrypt(encrypted, master_key)
+
+
+def test_quitar_el_prefijo_no_convierte_el_valor_en_formato_viejo() -> None:
+    """Sin el prefijo queda `nonce || ct+tag`, pero el tag cubre los datos asociados."""
+    master_key = generate_master_key()
+    datos = b"tenant|key|anthropic"
+    encrypted = encrypt(b"sk-secreto", master_key, datos)
+    sin_prefijo = encrypted[len(PREFIJO_V2) :]
+    with pytest.raises(CryptoError):
+        decrypt(sin_prefijo, master_key, datos)
+    with pytest.raises(CryptoError):
+        decrypt(sin_prefijo, master_key)
+
+
+def test_sin_datos_asociados_el_formato_no_cambia() -> None:
+    """Quien no pasa datos asociados (otros servicios) sigue escribiendo el formato 1."""
+    master_key = generate_master_key()
+    encrypted = encrypt(b"plaintext", master_key)
+    assert len(encrypted) == NONCE_SIZE + len(b"plaintext") + 16
+    assert decrypt_con_formato(encrypted, master_key) == (b"plaintext", FORMATO_SIN_DATOS_ASOCIADOS)
+
+
+def test_valor_en_formato_viejo_se_lee_aunque_se_pasen_datos_asociados() -> None:
+    master_key = generate_master_key()
+    viejo = encrypt(b"sk-guardada-antes", master_key)
+    plaintext, formato = decrypt_con_formato(viejo, master_key, b"tenant|key|anthropic")
+    assert plaintext == b"sk-guardada-antes"
+    assert formato == FORMATO_SIN_DATOS_ASOCIADOS
+
+
+def test_valor_viejo_cuyo_nonce_empieza_como_el_prefijo_se_lee_igual() -> None:
+    """El formato viejo son bytes al azar: puede empezar como el prefijo.
+
+    El prefijo solo no decide el formato; decide que autentique.
+    """
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+    master_key = generate_master_key()
+    nonce = PREFIJO_V2[:NONCE_SIZE]
+    resto = PREFIJO_V2[NONCE_SIZE:]
+    # AES-GCM cifra byte a byte: de los 256 primeros bytes posibles del texto,
+    # exactamente uno hace que el cifrado empiece con el resto del prefijo.
+    assert len(resto) == 1
+    for primero in range(256):
+        plaintext = bytes([primero]) + b"-valor-guardado-antes"
+        viejo = nonce + AESGCM(master_key).encrypt(nonce, plaintext, None)
+        if viejo.startswith(PREFIJO_V2):
+            break
+    else:  # pragma: no cover
+        pytest.fail("no se encontro un valor viejo con el prefijo")
+    assert tiene_prefijo_versionado(viejo)
+    assert decrypt_con_formato(viejo, master_key, b"tenant|key|anthropic") == (
+        plaintext,
+        FORMATO_SIN_DATOS_ASOCIADOS,
+    )
+
+
+def test_tampering_en_formato_versionado_falla() -> None:
+    master_key = generate_master_key()
+    datos = b"tenant|key|anthropic"
+    tampered = bytearray(encrypt(b"sk-secreto", master_key, datos))
+    tampered[-1] ^= 0xFF
+    with pytest.raises(CryptoError):
+        decrypt(bytes(tampered), master_key, datos)
+
+
+def test_datos_asociados_que_no_son_bytes_se_rechazan() -> None:
+    master_key = generate_master_key()
+    with pytest.raises(CryptoError, match="associated_data debe ser bytes"):
+        encrypt(b"x", master_key, "tenant|key")  # type: ignore[arg-type]

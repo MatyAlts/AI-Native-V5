@@ -16,6 +16,8 @@ Environment=PG_HOST=127.0.0.1
 Environment=PG_PORT=5432
 Environment=PG_BACKUP_USER=backup_user
 Environment=ATTESTATIONS_DIR=/var/lib/platform/attestations
+# backup.env trae PG_BACKUP_PASSWORD, BACKUP_AGE_RECIPIENT (clave publica de
+# age; sin ella el script no hace el backup) y REMOTE_BACKUP_URL.
 EnvironmentFile=/etc/platform/backup.env
 
 # El script crea /var/backups/platform/YYYY-MM-DD/ y guarda ahi.

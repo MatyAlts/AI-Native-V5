@@ -17,6 +17,8 @@ Resolver jerarquico:
     5. None => caller decide 503.
 
 Encriptacion: ADR-038 / `packages/platform-ops/src/platform_ops/crypto.py`.
+Cada valor se cifra con datos asociados `tenant_id|key_id|provider`
+(`_datos_asociados`), asi que solo descifra en su propia fila.
 La master key viene de `BYOK_MASTER_KEY` env var (32 bytes base64).
 """
 
@@ -187,6 +189,41 @@ def _get_master_key_bytes() -> bytes | None:
     return decoded
 
 
+def _datos_asociados(tenant_id: UUID, key_id: UUID, provider: str) -> bytes:
+    """Datos asociados del cifrado de una key: `tenant_id|key_id|provider`.
+
+    Atan el valor cifrado a SU fila (ANV5-CRYPTO-001): copiado a otra fila,
+    a otro tenant o a otro proveedor no descifra. Cambiar esta formula deja
+    ilegibles todas las keys guardadas en formato nuevo.
+    """
+    return f"{tenant_id}|{key_id}|{provider}".encode()
+
+
+def _descifrar_fila(row: BYOKKey, master_key: bytes) -> str:
+    """Descifra el valor de `row` con los datos asociados de esa fila.
+
+    Los datos asociados salen de la fila y no del pedido: lo que se comprueba
+    es que el valor fue cifrado para esa fila. Un valor en el formato viejo
+    (sin datos asociados) se sigue leyendo, y queda un aviso en el log para
+    rotarla. Lanza `CryptoError` si no descifra.
+    """
+    from platform_ops.crypto import FORMATO_SIN_DATOS_ASOCIADOS, decrypt_con_formato
+
+    plaintext, formato = decrypt_con_formato(
+        bytes(row.encrypted_value),
+        master_key,
+        _datos_asociados(row.tenant_id, row.id, row.provider),
+    )
+    if formato == FORMATO_SIN_DATOS_ASOCIADOS:
+        logger.warning(
+            "byok_formato_viejo key_id=%s provider=%s: cifrada sin datos asociados; "
+            "rotarla o correr scripts/recifrar-byok.py",
+            row.id,
+            row.provider,
+        )
+    return plaintext.decode("utf-8")
+
+
 # Proveedores que `byok_keys` acepta. TIENE que coincidir con el check
 # `ck_byok_provider` de la tabla, y esta como constante para que un test pueda
 # compararlos — antes era un literal suelto acá adentro y las dos listas se
@@ -302,7 +339,7 @@ async def resolve_byok_key(  # noqa: PLR0911, PLR0912
             "env_fallback",
         )
 
-    from platform_ops.crypto import CryptoError, decrypt
+    from platform_ops.crypto import CryptoError
 
     sm = _get_sessionmaker()
     async with sm() as session:
@@ -321,7 +358,7 @@ async def resolve_byok_key(  # noqa: PLR0911, PLR0912
             row = (await session.execute(stmt)).scalar_one_or_none()
             if row is not None:
                 try:
-                    plaintext = decrypt(row.encrypted_value, master_key).decode("utf-8")
+                    plaintext = _descifrar_fila(row, master_key)
                 except CryptoError as exc:
                     logger.error("byok_decrypt_failed key_id=%s: %s", row.id, exc)
                 else:
@@ -359,7 +396,7 @@ async def resolve_byok_key(  # noqa: PLR0911, PLR0912
             row = (await session.execute(stmt)).scalar_one_or_none()
             if row is not None:
                 try:
-                    plaintext = decrypt(row.encrypted_value, master_key).decode("utf-8")
+                    plaintext = _descifrar_fila(row, master_key)
                 except CryptoError as exc:
                     logger.error("byok_decrypt_failed key_id=%s: %s", row.id, exc)
                 else:
@@ -390,7 +427,7 @@ async def resolve_byok_key(  # noqa: PLR0911, PLR0912
         row = (await session.execute(stmt)).scalar_one_or_none()
         if row is not None:
             try:
-                plaintext = decrypt(row.encrypted_value, master_key).decode("utf-8")
+                plaintext = _descifrar_fila(row, master_key)
             except CryptoError as exc:
                 logger.error("byok_decrypt_failed key_id=%s: %s", row.id, exc)
             else:
@@ -459,13 +496,20 @@ async def create_byok_key(
 
     from platform_ops.crypto import encrypt
 
-    encrypted = encrypt(plaintext_value.encode("utf-8"), master_key)
+    # El id se decide antes de cifrar porque entra en los datos asociados.
+    key_id = uuid4()
+    encrypted = encrypt(
+        plaintext_value.encode("utf-8"),
+        master_key,
+        _datos_asociados(tenant_id, key_id, provider),
+    )
     fingerprint = plaintext_value[-4:]
 
     sm = _get_sessionmaker()
     async with sm() as session:
         await _set_tenant_rls(session, tenant_id)
         key = BYOKKey(
+            id=key_id,
             tenant_id=tenant_id,
             scope_type=scope_type,
             scope_id=scope_id,
@@ -565,12 +609,75 @@ async def rotate_byok_key(
             return None
         if row.revoked_at is not None:
             return None  # key revocada — caller debe crear una nueva
-        row.encrypted_value = encrypt(new_plaintext_value.encode("utf-8"), master_key)
+        row.encrypted_value = encrypt(
+            new_plaintext_value.encode("utf-8"),
+            master_key,
+            _datos_asociados(row.tenant_id, row.id, row.provider),
+        )
         row.fingerprint_last4 = new_plaintext_value[-4:]
         await session.commit()
         await _set_tenant_rls(session, tenant_id)
         await session.refresh(row)
         return _key_to_dict(row)
+
+
+async def recifrar_catalogo(tenant_id: UUID, *, dry_run: bool = True) -> dict[str, int]:
+    """Pasa al formato con datos asociados las keys del tenant que siguen en el viejo.
+
+    Lo usa `scripts/recifrar-byok.py`. Es idempotente: una key que ya está en
+    el formato nuevo no se toca. Las filas sin valor (la sentinela del uso con
+    key de entorno) se saltean. Con `dry_run` cuenta y no escribe.
+
+    Devuelve `{"ya_nuevas", "recifradas", "sin_valor", "con_error"}`; con
+    `dry_run`, `recifradas` es cuántas se recifrarían. Una key que no descifra
+    (otra master key, valor movido de fila) cuenta en `con_error` y se deja
+    como está: hay que rotarla a mano.
+
+    Raises:
+        ValueError: si BYOK_MASTER_KEY no está configurada.
+    """
+    master_key = _get_master_key_bytes()
+    if master_key is None:
+        raise ValueError("BYOK_MASTER_KEY no configurada — no se puede recifrar")
+
+    from platform_ops.crypto import (
+        FORMATO_CON_DATOS_ASOCIADOS,
+        CryptoError,
+        decrypt_con_formato,
+        encrypt,
+    )
+
+    cuenta = {"ya_nuevas": 0, "recifradas": 0, "sin_valor": 0, "con_error": 0}
+    sm = _get_sessionmaker()
+    async with sm() as session:
+        await _set_tenant_rls(session, tenant_id)
+        rows = (
+            (await session.execute(select(BYOKKey).where(BYOKKey.tenant_id == tenant_id)))
+            .scalars()
+            .all()
+        )
+        for row in rows:
+            if not row.encrypted_value:
+                cuenta["sin_valor"] += 1
+                continue
+            datos = _datos_asociados(row.tenant_id, row.id, row.provider)
+            try:
+                plaintext, formato = decrypt_con_formato(
+                    bytes(row.encrypted_value), master_key, datos
+                )
+            except CryptoError:
+                logger.error("byok_recifrar_no_descifra key_id=%s", row.id)
+                cuenta["con_error"] += 1
+                continue
+            if formato == FORMATO_CON_DATOS_ASOCIADOS:
+                cuenta["ya_nuevas"] += 1
+                continue
+            cuenta["recifradas"] += 1
+            if not dry_run:
+                row.encrypted_value = encrypt(plaintext, master_key, datos)
+        if not dry_run and cuenta["recifradas"]:
+            await session.commit()
+    return cuenta
 
 
 async def revoke_byok_key(tenant_id: UUID, key_id: UUID) -> dict[str, Any] | None:

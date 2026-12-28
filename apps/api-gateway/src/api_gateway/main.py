@@ -13,6 +13,7 @@ from slowapi.errors import RateLimitExceeded
 
 from api_gateway.config import settings
 from api_gateway.middleware import (
+    IPRateLimitMiddleware,
     JWTMiddleware,
     RateLimitMiddleware,
     UserRateLimitMiddleware,
@@ -77,6 +78,9 @@ if settings.jwt_issuer:
         audience=settings.jwt_audience,
         jwks_uri=settings.jwt_jwks_uri,
         jwks_cache_ttl_seconds=settings.jwt_jwks_cache_ttl,
+        jwks_min_refresh_interval_seconds=settings.jwt_jwks_min_refresh_interval,
+        jwks_unknown_kid_ttl_seconds=settings.jwt_jwks_unknown_kid_ttl,
+        jwks_unknown_kid_max_entries=settings.jwt_jwks_unknown_kid_max,
         email_verified_claim=settings.jwt_email_verified_claim,
         email_verified_required=settings.email_verified_required,
     )
@@ -107,8 +111,10 @@ def instalar_auth_y_rate_limit(
     jwt_options: dict[str, Any],
     rate_limit_redis: Any,
     user_rate_limit_enabled: bool,
+    ip_rate_limit_per_minute: int = 0,
+    trusted_proxy_count: int = 0,
 ) -> None:
-    """Registra el JWTMiddleware y los dos rate limiters en el orden correcto.
+    """Registra el JWTMiddleware y los rate limiters en el orden correcto.
 
     En Starlette el ÚLTIMO `add_middleware` queda MÁS AFUERA y corre primero.
     Por eso los limitadores se registran ANTES que el JWT: así corren DESPUÉS
@@ -116,8 +122,10 @@ def instalar_auth_y_rate_limit(
     Así el cupo de cada usuario depende solo de su token: los headers X-* que
     manda el cliente no entran en la cuenta.
 
-    Orden resultante, de afuera hacia adentro: JWT → por usuario → Redis.
-    Las requests sin autenticar se cortan con 401 antes de contar.
+    Orden resultante, de afuera hacia adentro: por IP → JWT → por usuario →
+    Redis. Las requests sin autenticar se cortan con 401 antes de contar en
+    los dos limitadores por usuario; el límite por IP es el único que corre
+    antes del JWT y cuenta también esos pedidos (ANV5-GW-002).
     """
     # ── Rate limit (F4) ─────────────────────────────────────────────
     target.add_middleware(RateLimitMiddleware, redis_client=rate_limit_redis)
@@ -133,6 +141,17 @@ def instalar_auth_y_rate_limit(
 
     # ── JWT (F5): registrado último => corre primero ────────────────
     target.add_middleware(JWTMiddleware, **jwt_options)
+
+    # ── Límite por IP: registrado después del JWT => corre antes ────
+    # Mismo contador en Redis y misma política ante su caída que el límite
+    # por path. Con 0 no se instala.
+    if ip_rate_limit_per_minute > 0:
+        target.add_middleware(
+            IPRateLimitMiddleware,
+            redis_client=rate_limit_redis,
+            max_per_minute=ip_rate_limit_per_minute,
+            trusted_proxy_count=trusted_proxy_count,
+        )
 
 
 _rate_limit_redis = redis.from_url(
@@ -158,6 +177,8 @@ instalar_auth_y_rate_limit(
     },
     rate_limit_redis=_rate_limit_redis,
     user_rate_limit_enabled=settings.rate_limit_enabled,
+    ip_rate_limit_per_minute=settings.rate_limit_ip_per_minute,
+    trusted_proxy_count=settings.trusted_proxy_count,
 )
 
 app.include_router(health.router)

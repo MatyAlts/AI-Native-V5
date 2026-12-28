@@ -10,6 +10,7 @@ deja el editor congelado sin poder distinguir "esta compilando" de "se colgo".
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from typing import Any, Literal
@@ -45,7 +46,13 @@ from execution_service.services.quotas import (
     tomar_turno,
 )
 from execution_service.services.result_mapper import RunResult, infrastructure_failure
-from execution_service.services.tutor_client import TutorClient
+from execution_service.services.tutor_client import (
+    EpisodioAjenoError,
+    EpisodioDelUsuario,
+    EpisodioNoEncontradoError,
+    TutorClient,
+    TutorUnavailableError,
+)
 
 router = APIRouter(prefix="/api/v1/executions", tags=["executions"])
 
@@ -395,6 +402,91 @@ async def _run_and_store(
         logger.exception("execution_result_lost id=%s", execution_id)
 
 
+# Estados del episodio en los que se ejecuta. Son los que el tutor-service
+# acepta reanudar (`TutorCore.resume_episode`): reanudar no emite evento, asi que
+# el CTR sigue diciendo `paused` hasta el primer evento posterior, y un alumno
+# que retoma y ejecuta enseguida no puede quedar afuera. `closed` no esta: en un
+# episodio cerrado el `tests_ejecutados` ya se rechazaba.
+_ESTADOS_EJECUTABLES = frozenset({"open", "paused", "integrity_compromised"})
+
+
+# La espera entre intentos, con nombre propio para que un test la reemplace.
+_esperar = asyncio.sleep
+
+
+async def _buscar_episodio(episode_id: UUID, user: User) -> EpisodioDelUsuario:
+    """El episodio, con un reintento corto si todavia no aparece.
+
+    El CTR guarda el `episodio_abierto` de forma asincrona. Un alumno que
+    ejecuta apenas abre el ejercicio puede llegar antes que ese evento, y el
+    tutor-service responde que el episodio no existe. Se vuelve a preguntar
+    despues de cada espera configurada y recien entonces se da por no
+    encontrado.
+
+    Solo se reintenta ese caso. Un episodio ajeno y un tutor que no responde
+    salen en el primer intento.
+    """
+    esperas = settings.esperas_reintento_episodio()
+    intento = 0
+    while True:
+        try:
+            return await TutorClient().get_episodio(
+                episode_id=episode_id, user_id=user.id, tenant_id=user.tenant_id
+            )
+        except EpisodioAjenoError:
+            raise
+        except EpisodioNoEncontradoError:
+            if intento >= len(esperas):
+                raise
+            await _esperar(esperas[intento])
+            intento += 1
+
+
+async def _comprobar_episodio(req: ExecutionRequest, user: User, *, no_disponible: str) -> None:
+    """Corta el pedido si el episodio no es de quien pide o el ejercicio no es
+    el de ese episodio.
+
+    Sin esto, el `episode_id` no ataba nada: el servicio leia cualquier
+    ejercicio del tenant con su cuenta de servicio y lo corria con los casos
+    ocultos.
+
+    Falla CERRADO, igual que la lectura del ejercicio: si el tutor-service no
+    responde, no se ejecuta.
+    """
+    if req.episode_id is None:
+        return
+    try:
+        episodio = await _buscar_episodio(req.episode_id, user)
+    except EpisodioNoEncontradoError as exc:
+        # 404 tambien para el episodio ajeno: no se confirma que el id existe.
+        logger.warning("execution_episodio_ajeno user=%s episodio=%s", user.id, req.episode_id)
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Episodio no encontrado"
+        ) from exc
+    except TutorUnavailableError as exc:
+        logger.warning("execution_tutor_unavailable user=%s: %s", user.id, exc)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=no_disponible
+        ) from exc
+
+    if episodio.estado not in _ESTADOS_EJECUTABLES:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="El episodio ya esta cerrado. Abri el ejercicio de nuevo para ejecutar.",
+        )
+    if episodio.ejercicio_id != req.ejercicio_id:
+        logger.warning(
+            "execution_ejercicio_ajeno user=%s episodio=%s ejercicio=%s",
+            user.id,
+            req.episode_id,
+            req.ejercicio_id,
+        )
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="El ejercicio no corresponde a este episodio.",
+        )
+
+
 @router.post("", response_model=ExecutionAccepted, status_code=status.HTTP_202_ACCEPTED)
 async def request_execution(
     req: ExecutionRequest,
@@ -466,10 +558,27 @@ async def request_execution(
 
     # Desde aca el turno esta tomado: cualquier salida que no encole lo suelta.
     try:
+        # Con episodio, el ejercicio se lee con la cuenta de servicio, que trae
+        # los casos ocultos. Antes hay que saber que el episodio es de quien
+        # pide y que el ejercicio es el de ese episodio: va antes de leer el
+        # ejercicio y de cobrar, asi lo que se rechaza no gasta nada.
+        if req.episode_id is not None:
+            await _comprobar_episodio(req, user, no_disponible=no_disponible)
+
         # El ejercicio se lee ANTES de cobrar: la cuota es por caso, y sin el
         # ejercicio no se sabe cuantos casos va a ejecutar el pedido.
         try:
-            ejercicio = await AcademicClient().get_ejercicio(req.ejercicio_id, user.tenant_id)
+            if req.episode_id is not None or correccion:
+                ejercicio = await AcademicClient().get_ejercicio(req.ejercicio_id, user.tenant_id)
+            else:
+                # Sin episodio (panel de prueba del docente) no hay nada que
+                # ate el pedido a un ejercicio: se lee con la identidad de quien
+                # pide y el academic-service decide que casos ve. El staff de
+                # una comision recibe tambien los ocultos; el resto corre solo
+                # los publicos, que ya conoce.
+                ejercicio = await AcademicClient().get_ejercicio(
+                    req.ejercicio_id, user.tenant_id, como=user
+                )
         except AcademicUnavailableError as exc:
             logger.warning("execution_academic_unavailable user=%s: %s", user.id, exc)
             raise HTTPException(

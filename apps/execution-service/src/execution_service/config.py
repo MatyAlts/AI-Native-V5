@@ -157,6 +157,27 @@ class Settings(BaseSettings):
     # encolar sin limite: 8 del semaforo del runner mas 16 en espera.
     execution_max_in_flight: int = Field(default=24, gt=0)
 
+    # Esperas, en segundos y separadas por coma, antes de volver a preguntar por
+    # un episodio que el tutor-service todavia no encuentra. El CTR guarda el
+    # `episodio_abierto` de forma asincrona: un alumno que ejecuta apenas abre
+    # el ejercicio no puede recibir 404 por esa demora. Dos esperas = tres
+    # intentos en total. Vacio = sin reintento.
+    execution_episodio_reintento_esperas: str = Field(default="0.5,1.0")
+
+    def esperas_reintento_episodio(self) -> list[float]:
+        """Las esperas configuradas. Como mucho dos, de hasta 5 s cada una: el
+        pedido espera con el turno del usuario tomado. Un valor que no es un
+        numero positivo se descarta."""
+        esperas: list[float] = []
+        for parte in self.execution_episodio_reintento_esperas.split(","):
+            try:
+                valor = float(parte)
+            except ValueError:
+                continue
+            if 0 < valor <= 5.0:
+                esperas.append(valor)
+        return esperas[:2]
+
     # ── Auth cross-service (A0.4) ────────────────────────────────────────────
     # Mismo patron y mismo default OFF que el resto de los servicios: encender
     # enforcement por default rompe a los callers que todavia no firman.
