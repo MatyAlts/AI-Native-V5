@@ -192,11 +192,24 @@ class Escenario:
             (self.entrega, a, NOMBRE),
             (self.entrega_del_otro, b, "Otra Persona"),
         ):
+            # La entrega se actualiza dos veces en la misma transaccion (se borra
+            # su hash y se rota): la segunda vuelve a comprobar la FK a la TP.
+            tarea = uuid.uuid4()
+            await _insertar(
+                conn,
+                "tareas_practicas",
+                id=tarea,
+                tenant_id=t,
+                estado="draft",
+                peso=1,
+                version=1,
+            )
             await _insertar(
                 conn,
                 "entregas",
                 id=entrega,
                 tenant_id=t,
+                tarea_practica_id=tarea,
                 student_pseudonym=alumno,
                 estado="submitted",
                 artefacto_sha256="a" * 64,
