@@ -47,4 +47,4 @@ Rollback: `alembic downgrade 20260721_0002` elimina los triggers y la funcion.
   restauracion no se ve afectada. Al terminar, el script verifica que los dos triggers esten
   activos y termina con error si falta alguno; el ensayo trimestral
   (`docs/runbooks/backups-y-restauracion.md`) ademas comprueba que rechacen un `TRUNCATE`.
-- `scripts/olvidar-alumno.py` y similares actualizan `episodes.student_pseudonym`, no `events`: no cambia.
+- `scripts/olvidar-alumno.py` actualiza `episodes.student_pseudonym` y sobre `events` solo lee: no cambia. El evento `episodio_abierto` conserva el pseudonimo original en su payload; es un limite declarado del olvido (runbook del piloto, I06).

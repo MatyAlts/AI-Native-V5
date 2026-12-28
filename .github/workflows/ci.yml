@@ -813,6 +813,15 @@ jobs:
             echo "${par%%:*}_ADMIN_URL=postgresql+asyncpg://postgres:postgres@localhost:5432/${par##*:}" >> "$GITHUB_ENV"
           done
 
+      - name: Olvido de un alumno contra las cuatro bases
+        # Va ANTES de la prueba de aislamiento, que quita las CHECK de las
+        # tablas y siembra relleno. El script corre con los roles de aplicacion
+        # (sin superusuario ni BYPASSRLS). Con la variable, un test salteado por
+        # falta de bases es un fallo y no un verde.
+        env:
+          OLVIDO_INTEGRACION_OBLIGATORIA: "1"
+        run: uv run pytest tests/scripts/test_olvidar_alumno_integracion.py -q -rs
+
       - name: Verificar policies, RLS forzado y rol sin privilegios
         run: uv run python scripts/check-rls.py --runtime --strict
 

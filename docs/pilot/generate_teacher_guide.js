@@ -330,8 +330,9 @@ const section5 = [
   P("La plataforma soporta right-to-be-forgotten (Ley 25.326 y GDPR). El procedimiento:"),
   Numbered("El estudiante te escribe formalmente (mail o persona) pidiéndolo."),
   Numbered("Vos escribís a Alberto."),
-  Numbered("Alberto corre `platform_ops.anonymize_student(pseudonym, data_source)`."),
-  Numbered("Efecto: el pseudónimo del estudiante en la tabla operativa se rota. Los eventos CTR no se borran (por integridad criptográfica) pero ya no son vinculables a ese estudiante."),
+  Numbered("Quien opera las bases sigue el runbook I06 (`scripts/olvidar-alumno.py`), primero en seco y después con `--confirmar`."),
+  Numbered("Efecto: se borran el nombre, el email y el código entregado, y el pseudónimo se reemplaza por uno nuevo en el resto de los registros. Los eventos CTR no se modifican (por integridad criptográfica): el que abre cada episodio conserva el pseudónimo original, y el runbook declara ese límite."),
+  Numbered("Se borra la cuenta de acceso del estudiante: mientras exista, al volver a entrar recibe el mismo pseudónimo."),
   Numbered("Confirmación por escrito al estudiante."),
 
   P("Esto preserva la validez del estudio (la cadena CTR queda intacta) y respeta el derecho del estudiante."),

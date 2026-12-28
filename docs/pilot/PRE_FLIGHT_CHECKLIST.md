@@ -144,7 +144,9 @@ Con una cuenta de prueba, antes de que entre un alumno real:
   escrito (`INV`).
 - [ ] **Consentimiento informado** listo para cada alumno (`INV`).
 - [ ] **Procedimiento de retiro documentado**: si un alumno pide el borrado,
-  runbook I06 (`scripts/olvidar-alumno.py`) (`INV`).
+  runbook I06 (`scripts/olvidar-alumno.py`). Quien lo va a correr tiene las
+  credenciales `OLVIDO_ACADEMIC_DB_URL` y `OLVIDO_CTR_DB_URL`, y el
+  consentimiento declara los límites de la anonimización (`INV`).
 - [ ] **Política de datos comunicada** a los docentes: dónde están los datos y
   qué no pueden hacer con los exports (`INV`).
 
