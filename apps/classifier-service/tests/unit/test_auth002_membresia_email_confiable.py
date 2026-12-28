@@ -142,7 +142,7 @@ async def _usuario(**extra: str | None) -> User:
         "x_user_roles": ROLES,
         "x_gateway_signature": None,
         "x_gateway_ts": None,
-        "x_gateway_signature_version": None,
+        "x_gateway_signature_v2": None,
         "x_user_email_verified": None,
     }
     headers.update(extra)
@@ -150,12 +150,13 @@ async def _usuario(**extra: str | None) -> User:
 
 
 def _v2(ts: int, *, email: str = EMAIL, verificado: bool = True) -> dict[str, str]:
+    """Lo que manda el gateway nuevo: la firma v2 aparte y la vieja en su header."""
     return {
-        "x_gateway_signature": sign_headers_v2(
+        "x_gateway_signature": sign_headers(SECRETO, USER_ID, TENANT, ROLES, ts),
+        "x_gateway_signature_v2": sign_headers_v2(
             SECRETO, USER_ID, TENANT, ROLES, ts, email, verificado
         ),
         "x_gateway_ts": str(ts),
-        "x_gateway_signature_version": "2",
         "x_user_email_verified": "true" if verificado else "false",
     }
 

@@ -74,11 +74,6 @@ async def test_firma_los_headers_cuando_hay_secreto() -> None:
         h["X-User-Roles"],
         h["X-Gateway-Ts"],
         h["X-Gateway-Signature"],
-        # ANV5-AUTH-002: firma versión 2, con el email adentro.
-        version=h["X-Gateway-Signature-Version"],
-        email=h["X-User-Email"],
-        email_verified=h["X-User-Email-Verified"],
-        accept_legacy=False,
     )
     assert not verify_gateway_signature(
         "otro",
@@ -87,11 +82,6 @@ async def test_firma_los_headers_cuando_hay_secreto() -> None:
         h["X-User-Roles"],
         h["X-Gateway-Ts"],
         h["X-Gateway-Signature"],
-        # ANV5-AUTH-002: firma versión 2, con el email adentro.
-        version=h["X-Gateway-Signature-Version"],
-        email=h["X-User-Email"],
-        email_verified=h["X-User-Email-Verified"],
-        accept_legacy=False,
     )
 
 

@@ -78,11 +78,6 @@ def test_inyecta_signature_y_ts_con_secreto() -> None:
         headers["x-user-roles"],
         headers["x-gateway-ts"],
         headers["x-gateway-signature"],
-        # ANV5-AUTH-002: el gateway emite la versión 2, que cubre el email.
-        version=headers["x-gateway-signature-version"],
-        email=headers["x-user-email"],
-        email_verified=headers["x-user-email-verified"],
-        accept_legacy=False,
     )
 
 
@@ -125,9 +120,4 @@ def test_purga_firma_forjada_por_cliente() -> None:
         headers["x-user-roles"],
         headers["x-gateway-ts"],
         headers["x-gateway-signature"],
-        # ANV5-AUTH-002: el gateway emite la versión 2, que cubre el email.
-        version=headers["x-gateway-signature-version"],
-        email=headers["x-user-email"],
-        email_verified=headers["x-user-email-verified"],
-        accept_legacy=False,
     )

@@ -130,7 +130,7 @@ Variables de [`config.py`](../../apps/academic-service/src/academic_service/conf
 | `OTEL_ENDPOINT`, `SENTRY_DSN` | `http://127.0.0.1:4317`, vacío | Observabilidad. |
 | `KEYCLOAK_URL`, `KEYCLOAK_REALM` | `http://127.0.0.1:8180`, `demo_uni` | Declaradas; la identidad llega por headers del gateway. |
 | `REQUIRE_GATEWAY_SIGNATURE`, `GATEWAY_SHARED_SECRET` | `false`, vacío | Con `true`, exige la firma HMAC del api-gateway o un `X-Internal-Service-Token` válido (llamadas directas de otros servicios); si no, 401. |
-| `GATEWAY_SIGNATURE_ACCEPT_LEGACY` | `true` | Transición de la firma del gateway (ANV5-AUTH-002). Con `true` se acepta también la firma vieja, que no cubre el email; con `false` solo la versión 2. Se apaga cuando el api-gateway ya emite la versión 2 (orden en [api-gateway.md](api-gateway.md)). |
+| `GATEWAY_SIGNATURE_ACCEPT_LEGACY` | `true` | Transición de la firma del gateway (ANV5-AUTH-002). Si el pedido trae la firma versión 2 (`X-Gateway-Signature-V2`), manda ella. Si no la trae, con `true` se acepta la firma vieja, que no cubre el email, y con `false` se rechaza. Se apaga cuando gateway y servicios ya están desplegados (cierre en [api-gateway.md](api-gateway.md)). |
 | `INTERNAL_SERVICE_TOKEN` | vacío | Se envía como `X-Internal-Service-Token` al ai-gateway, al classifier, al content-service y al governance-service, y es el que este servicio acepta de las llamadas directas. |
 | `ACADEMIC_DB_URL` | `postgresql+asyncpg://academic_user:...@127.0.0.1:5432/academic_main` | Base. |
 | `DB_ECHO` | `false` | Log de SQL. |

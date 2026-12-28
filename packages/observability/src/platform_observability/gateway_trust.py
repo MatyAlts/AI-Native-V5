@@ -15,12 +15,11 @@ No se re-valida identidad: solo se valida procedencia. Va detrás de un flag
 ``REQUIRE_GATEWAY_SIGNATURE`` (default OFF) en cada servicio, de modo que con
 el flag apagado el comportamiento runtime es idéntico al actual.
 
-Hay dos versiones del mensaje firmado (orden fijo, separado por ``\\n``). La
-versión viaja en el header ``X-Gateway-Signature-Version`` y el verificador
-reconstruye el mensaje de la versión DECLARADA, nunca prueba las dos:
+Hay dos versiones del mensaje firmado (orden fijo, separado por ``\\n``), y
+cada una viaja en su propio header:
 
-  - versión 1 (sin header de versión): ``f"{user_id}\\n{tenant_id}\\n{roles}\\n{ts}"``
-  - versión 2 (ANV5-AUTH-002), la que emite el gateway:
+  - versión 1, en ``X-Gateway-Signature``: ``f"{user_id}\\n{tenant_id}\\n{roles}\\n{ts}"``
+  - versión 2 (ANV5-AUTH-002), en ``X-Gateway-Signature-V2``:
     ``f"v2\\n{user_id}\\n{tenant_id}\\n{roles}\\n{ts}\\n{email}\\n{verificado}"``
 
 donde ``roles`` es exactamente el string que inyecta el gateway (roles
@@ -29,11 +28,16 @@ ordenados, unidos por coma), ``ts`` es el epoch int del momento de la firma
 ``1`` o ``0`` según ``X-User-Email-Verified`` (el resultado que ya resolvió el
 gateway, no el claim crudo del token).
 
+Durante la transición el gateway manda las dos, así un servicio con código
+viejo sigue verificando la versión 1 en el header de siempre. El verificador
+nuevo: si viene la versión 2, manda ella (y si es inválida rechaza, aunque la
+versión 1 sea válida); si no viene, acepta la versión 1 solo con
+``accept_legacy``.
+
 La versión 1 no cubre el email: quien tenga una firma v1 válida puede cambiar
-``X-User-Email`` sin invalidarla. Por eso, aunque el verificador la acepte
-durante la transición (``accept_legacy``), el resultado dice que el email NO
-está cubierto, y el código que vincula o autoriza por email tiene que tratarlo
-como ausente.
+``X-User-Email`` sin invalidarla. Por eso, cuando se acepta sola, el resultado
+dice que el email NO está cubierto, y el código que vincula o autoriza por
+email tiene que tratarlo como ausente.
 """
 
 from __future__ import annotations
@@ -46,8 +50,7 @@ from dataclasses import dataclass
 __all__ = [
     "EMAIL_VERIFIED_HEADER",
     "SERVICE_TOKEN_HEADER",
-    "SIGNATURE_VERSION_HEADER",
-    "VERSION_FIRMA_VIGENTE",
+    "SIGNATURE_V2_HEADER",
     "FirmaGateway",
     "email_respaldado_por_firma",
     "service_token_headers",
@@ -58,13 +61,12 @@ __all__ = [
     "verify_gateway_signature",
 ]
 
-# Header con la versión del mensaje firmado. Ausente o "1" = versión vieja.
-SIGNATURE_VERSION_HEADER = "X-Gateway-Signature-Version"
+# Header de la firma versión 2 (la que cubre el email). La versión 1 sigue
+# viajando en ``X-Gateway-Signature``.
+SIGNATURE_V2_HEADER = "X-Gateway-Signature-V2"
 # Header que dice si el email sirve para vincular ("true" o "false"). Lo
 # escribe el gateway con el resultado ya resuelto y entra en la firma v2.
 EMAIL_VERIFIED_HEADER = "X-User-Email-Verified"
-# Versión que emite el gateway.
-VERSION_FIRMA_VIGENTE = "2"
 
 # Header del token de service-account para las llamadas DIRECTAS entre
 # servicios (las que no pasan por el api-gateway y por eso no llevan su firma).
@@ -107,8 +109,8 @@ def sign_headers_v2(
 ) -> str:
     """Firma versión 2: identidad + email + si el email está verificado.
 
-    Quien la emite tiene que mandar además ``X-Gateway-Signature-Version: 2`` y
-    ``X-User-Email-Verified`` con el mismo valor que firmó.
+    Viaja en ``X-Gateway-Signature-V2``, junto con ``X-User-Email-Verified``
+    con el mismo valor que se firmó.
     """
     message = _canonical_message_v2(user_id, tenant_id, roles, ts, email, email_verified)
     return hmac.new(secret.encode("utf-8"), message, hashlib.sha256).hexdigest()
@@ -182,7 +184,7 @@ def verificar_firma_gateway(
     ts: int,
     signature: str,
     *,
-    version: str | None = None,
+    signature_v2: str | None = None,
     email: str = "",
     email_verified: str | None = None,
     accept_legacy: bool = True,
@@ -190,12 +192,12 @@ def verificar_firma_gateway(
 ) -> FirmaGateway:
     """Verifica la firma del gateway y dice qué cubre.
 
-    Reconstruye el mensaje de la versión DECLARADA en ``version`` (el header
-    ``X-Gateway-Signature-Version``): ausente o ``"1"`` es la versión vieja,
-    ``"2"`` la que cubre el email. Cualquier otro valor es firma inválida.
-
-    La versión vieja solo se acepta con ``accept_legacy=True`` (la transición
-    de despliegue) y nunca deja el email como cubierto.
+    - Si viene la versión 2 (``signature_v2``, el header
+      ``X-Gateway-Signature-V2``), manda ella: válida deja el email cubierto;
+      inválida rechaza el pedido aunque la versión 1 sea válida.
+    - Si no viene, la versión 1 (``signature``) se acepta solo con
+      ``accept_legacy=True`` (la transición de despliegue) y nunca deja el
+      email como cubierto.
 
     Compara con ``hmac.compare_digest`` (constant-time). Rechaza un ``ts`` más
     viejo que ``max_age_seconds`` (anti-replay) o adelantado más que ese
@@ -207,14 +209,16 @@ def verificar_firma_gateway(
         tenant_id: valor de ``X-Tenant-Id`` recibido.
         roles: valor de ``X-User-Roles`` recibido.
         ts: epoch int recibido en ``X-Gateway-Ts``.
-        signature: hexdigest recibido en ``X-Gateway-Signature``.
-        version: valor de ``X-Gateway-Signature-Version`` recibido.
+        signature: hexdigest recibido en ``X-Gateway-Signature`` (versión 1).
+        signature_v2: hexdigest recibido en ``X-Gateway-Signature-V2``.
         email: valor de ``X-User-Email`` recibido.
         email_verified: valor de ``X-User-Email-Verified`` recibido.
-        accept_legacy: si se acepta la firma versión 1.
+        accept_legacy: si se acepta la versión 1 cuando no viene la 2.
         max_age_seconds: ventana anti-replay (default 300s = 5 min).
     """
-    if not secret or not signature:
+    trae_v2 = isinstance(signature_v2, str) and signature_v2 != ""
+    recibida = signature_v2 if trae_v2 else signature
+    if not secret or not recibida or not (trae_v2 or accept_legacy):
         return _FIRMA_INVALIDA
 
     try:
@@ -223,21 +227,15 @@ def verificar_firma_gateway(
         return _FIRMA_INVALIDA
 
     now = int(time.time())
-    declarada = version.strip() if isinstance(version, str) else ""
-    email = email if isinstance(email, str) else ""
-    es_vieja = declarada in ("", "1")
     # Anti-replay: rechazar firmas viejas. Tolerar un poco de skew de reloj
     # hacia el futuro (mismo margen que la ventana), no firmas arbitrariamente
-    # adelantadas. La versión vieja, además, solo vale durante la transición.
-    fuera_de_ventana = ts_int < now - max_age_seconds or ts_int > now + max_age_seconds
-    if fuera_de_ventana or (es_vieja and not accept_legacy):
+    # adelantadas.
+    if ts_int < now - max_age_seconds or ts_int > now + max_age_seconds:
         return _FIRMA_INVALIDA
 
-    if es_vieja:
-        expected = sign_headers(secret, user_id, tenant_id, roles, ts_int)
-        resultado = FirmaGateway(valida=True, version=1)
-    elif declarada == VERSION_FIRMA_VIGENTE:
+    if trae_v2:
         verificado = _es_verdadero(email_verified)
+        email = email if isinstance(email, str) else ""
         expected = sign_headers_v2(
             secret, user_id, tenant_id, roles, ts_int, _texto_de_header(email), verificado
         )
@@ -245,10 +243,11 @@ def verificar_firma_gateway(
             valida=True, version=2, email_cubierto=True, email_verificado=verificado
         )
     else:
-        return _FIRMA_INVALIDA
+        expected = sign_headers(secret, user_id, tenant_id, roles, ts_int)
+        resultado = FirmaGateway(valida=True, version=1)
 
     try:
-        coincide = hmac.compare_digest(expected, signature)
+        coincide = hmac.compare_digest(expected, recibida)
     except (TypeError, ValueError):
         coincide = False
     return resultado if coincide else _FIRMA_INVALIDA
@@ -263,7 +262,7 @@ def verify_gateway_signature(
     signature: str,
     *,
     max_age_seconds: int = 300,
-    version: str | None = None,
+    signature_v2: str | None = None,
     email: str = "",
     email_verified: str | None = None,
     accept_legacy: bool = True,
@@ -282,7 +281,7 @@ def verify_gateway_signature(
         roles,
         ts,
         signature,
-        version=version,
+        signature_v2=signature_v2,
         email=email,
         email_verified=email_verified,
         accept_legacy=accept_legacy,
@@ -296,18 +295,17 @@ def email_respaldado_por_firma(
     tenant_id: str,
     roles: str,
     ts: int | str | None,
-    signature: str | None,
+    signature_v2: str | None,
     *,
-    version: str | None,
     email: str,
     email_verified: str | None,
     max_age_seconds: int = 300,
 ) -> bool:
     """True si ``email`` viene en una firma v2 válida y el gateway lo dio por verificado.
 
-    Es la única prueba de que ``X-User-Email`` sirve para vincular una fila a
-    un usuario. Una firma vieja, un token de servicio o la ausencia de firma
-    dan False, tenga el servicio prendido o no ``REQUIRE_GATEWAY_SIGNATURE``.
+    Es la única prueba de que ``X-User-Email`` es el que validó el gateway. La
+    versión 1 sola, un token de servicio o la ausencia de firma dan False,
+    tenga el servicio prendido o no ``REQUIRE_GATEWAY_SIGNATURE``.
     """
     if not email or not isinstance(email, str):
         return False
@@ -317,8 +315,8 @@ def email_respaldado_por_firma(
         tenant_id,
         roles,
         ts,  # type: ignore[arg-type]  # verificar maneja None y no numéricos
-        signature or "",
-        version=version,
+        "",
+        signature_v2=signature_v2,
         email=email,
         email_verified=email_verified,
         accept_legacy=False,

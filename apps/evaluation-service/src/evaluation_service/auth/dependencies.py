@@ -26,7 +26,7 @@ def _enforce_gateway_signature(
     x_gateway_signature: str | None,
     x_gateway_ts: str | None,
     x_internal_service_token: str | None = None,
-    x_gateway_signature_version: str | None = None,
+    x_gateway_signature_v2: str | None = None,
     x_user_email: str | None = None,
     x_user_email_verified: str | None = None,
 ) -> None:
@@ -49,7 +49,7 @@ def _enforce_gateway_signature(
         x_user_roles or "",
         x_gateway_ts,  # type: ignore[arg-type]
         x_gateway_signature or "",
-        version=x_gateway_signature_version,
+        signature_v2=x_gateway_signature_v2,
         email=x_user_email or "",
         email_verified=x_user_email_verified,
         accept_legacy=settings.gateway_signature_accept_legacy,
@@ -78,7 +78,7 @@ async def get_current_user(
     x_gateway_signature: str | None = Header(default=None),
     x_gateway_ts: str | None = Header(default=None),
     x_internal_service_token: str | None = Header(default=None),
-    x_gateway_signature_version: str | None = Header(default=None),
+    x_gateway_signature_v2: str | None = Header(default=None),
     x_user_email_verified: str | None = Header(default=None),
 ) -> User:
     # Defensa en profundidad (default OFF): exigir firma del gateway si el flag
@@ -90,7 +90,7 @@ async def get_current_user(
         x_gateway_signature,
         x_gateway_ts,
         x_internal_service_token,
-        x_gateway_signature_version,
+        x_gateway_signature_v2,
         x_user_email,
         x_user_email_verified,
     )

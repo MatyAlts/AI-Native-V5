@@ -8,7 +8,7 @@ resuelve `item_id` de la muestra o de las anclas del estudio del caller: esta
 cuenta nunca se usa con un `episode_id` que venga del pedido.
 
 No se modifica ctr-service: se mandan los mismos headers que inyecta el
-gateway y, si hay `gateway_shared_secret`, la firma HMAC (`sign_headers_v2`).
+gateway y, si hay `gateway_shared_secret`, la firma HMAC (`sign_headers` y `sign_headers_v2`).
 
 Errores: 404 -> `EpisodioInexistenteError`; cualquier otro error HTTP o de red
 (incluido el timeout de 15 s) -> `CTRNoDisponibleError`, sin el cuerpo de la
@@ -28,8 +28,8 @@ from uuid import UUID
 import httpx
 from platform_observability import (
     EMAIL_VERIFIED_HEADER,
-    SIGNATURE_VERSION_HEADER,
-    VERSION_FIRMA_VIGENTE,
+    SIGNATURE_V2_HEADER,
+    sign_headers,
     sign_headers_v2,
 )
 
@@ -150,11 +150,19 @@ class CTRLector:
         if self.secreto:
             ts = int(time.time())
             headers["X-Gateway-Ts"] = str(ts)
-            # Firma versión 2 (ANV5-AUTH-002). El email va como NO verificado: este
-            # pedido no pasó por el gateway, y nadie tiene que vincular por él.
-            headers[SIGNATURE_VERSION_HEADER] = VERSION_FIRMA_VIGENTE
+            # Las dos firmas (ANV5-AUTH-002): la vieja en el header de siempre, para
+            # un ctr-service que todavía no verifica la versión 2, y la versión 2
+            # aparte. El email va como NO verificado: este pedido no pasó por el
+            # gateway, y nadie tiene que vincular por él.
+            headers["X-Gateway-Signature"] = sign_headers(
+                self.secreto,
+                headers["X-User-Id"],
+                headers["X-Tenant-Id"],
+                headers["X-User-Roles"],
+                ts,
+            )
             headers[EMAIL_VERIFIED_HEADER] = "false"
-            headers["X-Gateway-Signature"] = sign_headers_v2(
+            headers[SIGNATURE_V2_HEADER] = sign_headers_v2(
                 self.secreto,
                 headers["X-User-Id"],
                 headers["X-Tenant-Id"],

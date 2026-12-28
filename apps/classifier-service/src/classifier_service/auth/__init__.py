@@ -56,7 +56,7 @@ def _email_confiable(
     x_user_email_verified: str | None,
     x_gateway_signature: str | None,
     x_gateway_ts: str | None,
-    x_gateway_signature_version: str | None,
+    x_gateway_signature_v2: str | None,
 ) -> bool:
     """True si `X-User-Email` sirve para atar una membresía a este usuario.
 
@@ -84,8 +84,7 @@ def _email_confiable(
         x_tenant_id,
         x_user_roles or "",
         x_gateway_ts,
-        x_gateway_signature,
-        version=x_gateway_signature_version,
+        x_gateway_signature_v2,
         email=x_user_email,
         email_verified=x_user_email_verified,
     )
@@ -98,7 +97,7 @@ async def get_current_user(
     x_user_roles: str | None = Header(default=None),
     x_gateway_signature: str | None = Header(default=None),
     x_gateway_ts: str | None = Header(default=None),
-    x_gateway_signature_version: str | None = Header(default=None),
+    x_gateway_signature_v2: str | None = Header(default=None),
     x_user_email_verified: str | None = Header(default=None),
 ) -> User:
     if x_user_id and x_tenant_id and x_user_email:
@@ -116,7 +115,7 @@ async def get_current_user(
                 x_user_email_verified,
                 x_gateway_signature,
                 x_gateway_ts,
-                x_gateway_signature_version,
+                x_gateway_signature_v2,
             ),
         )
     raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Auth required")

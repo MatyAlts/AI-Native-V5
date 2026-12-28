@@ -11,6 +11,8 @@ resultado, firmado, a los servicios:
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 import time
 from dataclasses import dataclass
 from typing import Any
@@ -192,17 +194,22 @@ async def _eco(request):
     return JSONResponse({k.lower(): v for k, v in request.headers.items()})
 
 
-def _headers_que_llegan(principal: _Principal, **del_cliente: str) -> dict[str, str]:
+def _headers_que_llegan(
+    principal: _Principal, *, emitir_vieja: bool = True, **del_cliente: str
+) -> dict[str, str]:
     app = Starlette(routes=[Route("/eco", _eco)])
     app.add_middleware(
-        JWTMiddleware, validator=_ValidadorFijo(principal), gateway_shared_secret=SECRETO
+        JWTMiddleware,
+        validator=_ValidadorFijo(principal),
+        gateway_shared_secret=SECRETO,
+        emit_legacy_signature=emitir_vieja,
     )
     resp = TestClient(app).get("/eco", headers={"authorization": "Bearer t", **del_cliente})
     assert resp.status_code == 200
     return resp.json()
 
 
-def _verificar(h: dict[str, str], **cambios: str):
+def _verificar(h: dict[str, str], *, accept_legacy: bool = False, **cambios: str):
     datos = {**h, **cambios}
     return verificar_firma_gateway(
         SECRETO,
@@ -210,40 +217,68 @@ def _verificar(h: dict[str, str], **cambios: str):
         datos["x-tenant-id"],
         datos["x-user-roles"],
         datos["x-gateway-ts"],  # type: ignore[arg-type]
-        datos["x-gateway-signature"],
-        version=datos.get("x-gateway-signature-version"),
+        datos.get("x-gateway-signature", ""),
+        signature_v2=datos.get("x-gateway-signature-v2"),
         email=datos["x-user-email"],
         email_verified=datos.get("x-user-email-verified"),
-        accept_legacy=False,
+        accept_legacy=accept_legacy,
     )
 
 
 @pytest.mark.parametrize("verificado", [True, False])
 def test_el_gateway_firma_v2_con_el_email_y_el_resultado(verificado: bool) -> None:
     h = _headers_que_llegan(_Principal(email_verified=verificado))
-    assert h["x-gateway-signature-version"] == "2"
     assert h["x-user-email-verified"] == ("true" if verificado else "false")
     firma = _verificar(h)
-    assert firma.valida and firma.email_cubierto
+    assert firma.valida and firma.version == 2 and firma.email_cubierto
     assert firma.email_confiable is verificado
 
 
-def test_cambiar_el_email_despues_del_gateway_invalida_la_firma() -> None:
+def test_en_transicion_manda_tambien_la_firma_vieja_igual_que_antes() -> None:
+    """Un servicio con el verificador viejo (mensaje viejo sobre
+    `X-Gateway-Signature`) sigue aceptando lo que emite el gateway nuevo."""
     h = _headers_que_llegan(_Principal(email_verified=True))
-    assert not _verificar(h, **{"x-user-email": "otro@utn.edu.ar"}).valida
+    mensaje_viejo = (
+        f"{h['x-user-id']}\n{h['x-tenant-id']}\n{h['x-user-roles']}\n{h['x-gateway-ts']}"
+    )
+    esperada = hmac.new(SECRETO.encode(), mensaje_viejo.encode(), hashlib.sha256).hexdigest()
+    assert h["x-gateway-signature"] == esperada
+    assert h["x-gateway-signature-v2"] != h["x-gateway-signature"]
+
+
+def test_con_la_emision_vieja_apagada_solo_viaja_la_v2() -> None:
+    h = _headers_que_llegan(_Principal(email_verified=True), emitir_vieja=False)
+    assert "x-gateway-signature" not in h
+    assert _verificar(h).email_confiable
+
+
+def test_cambiar_el_email_despues_del_gateway_invalida_la_firma() -> None:
+    """Aunque la firma vieja siga siendo válida, la v2 manda y rechaza."""
+    h = _headers_que_llegan(_Principal(email_verified=True))
+    assert not _verificar(h, accept_legacy=True, **{"x-user-email": "otro@utn.edu.ar"}).valida
     sin_verificar = _headers_que_llegan(_Principal(email_verified=False))
-    assert not _verificar(sin_verificar, **{"x-user-email-verified": "true"}).valida
+    assert not _verificar(
+        sin_verificar, accept_legacy=True, **{"x-user-email-verified": "true"}
+    ).valida
 
 
-def test_el_cliente_no_puede_declararse_verificado_ni_elegir_la_version() -> None:
+def test_el_cliente_no_puede_declararse_verificado_ni_mandar_firmas() -> None:
     h = _headers_que_llegan(
         _Principal(email_verified=False),
         **{
             "x-user-email-verified": "true",
-            "x-gateway-signature-version": "1",
+            "x-gateway-signature-v2": "f" * 64,
+            "x-gateway-signature": "f" * 64,
             "x-user-email": "otro@utn.edu.ar",
         },
     )
     assert h["x-user-email-verified"] == "false"
-    assert h["x-gateway-signature-version"] == "2"
+    assert h["x-gateway-signature-v2"] != "f" * 64
+    assert h["x-gateway-signature"] != "f" * 64
     assert h["x-user-email"] == ADMIN
+    assert _verificar(h).valida
+
+
+def test_sin_emision_vieja_tampoco_pasa_la_firma_vieja_del_cliente() -> None:
+    h = _headers_que_llegan(_Principal(), emitir_vieja=False, **{"x-gateway-signature": "f" * 64})
+    assert "x-gateway-signature" not in h

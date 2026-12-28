@@ -158,7 +158,7 @@ async def _usuario(**extra: str | None) -> User:
         "x_gateway_signature": None,
         "x_gateway_ts": None,
         "x_internal_service_token": None,
-        "x_gateway_signature_version": None,
+        "x_gateway_signature_v2": None,
         "x_user_email_verified": None,
     }
     headers.update(extra)
@@ -166,12 +166,13 @@ async def _usuario(**extra: str | None) -> User:
 
 
 def _v2(ts: int, *, email: str = EMAIL, verificado: bool = True) -> dict[str, str]:
+    """Lo que manda el gateway nuevo: la firma v2 aparte y la vieja en su header."""
     return {
-        "x_gateway_signature": sign_headers_v2(
+        "x_gateway_signature": sign_headers(SECRETO, USER_ID, str(TENANT), ROLES, ts),
+        "x_gateway_signature_v2": sign_headers_v2(
             SECRETO, USER_ID, str(TENANT), ROLES, ts, email, verificado
         ),
         "x_gateway_ts": str(ts),
-        "x_gateway_signature_version": "2",
         "x_user_email_verified": "true" if verificado else "false",
     }
 
@@ -215,6 +216,17 @@ async def test_firma_vieja_rechazada_con_la_transicion_apagada(
     assert exc.value.status_code == 401
     user = await _usuario(**_v2(int(time.time())))
     assert user.email_confiable
+
+
+async def test_v2_invalida_se_rechaza_aunque_la_vieja_sea_valida(
+    produccion: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "require_gateway_signature", True)
+    firma = _v2(int(time.time()))
+    firma["x_gateway_signature_v2"] = "0" * 64
+    with pytest.raises(HTTPException) as exc:
+        await _usuario(**firma)
+    assert exc.value.status_code == 401
 
 
 async def test_email_cambiado_despues_de_la_firma(

@@ -174,6 +174,13 @@ class Settings(BaseSettings):
     # su flag REQUIRE_GATEWAY_SIGNATURE=true. Orden de activación seguro:
     # deployar el gateway con el secreto ANTES de prender el flag en servicios.
     gateway_shared_secret: str = ""
+    # Transición de la firma (ANV5-AUTH-002). La versión 2, que cubre el email,
+    # viaja en `X-Gateway-Signature-V2`. Con True (default) el gateway manda
+    # además la firma vieja en `X-Gateway-Signature`, igual que antes, para que
+    # un servicio con el verificador viejo siga aceptando los pedidos. Pasar a
+    # False al final: cuando todos los servicios están desplegados y ya tienen
+    # GATEWAY_SIGNATURE_ACCEPT_LEGACY=false.
+    gateway_emit_legacy_signature: bool = True
     # Fallback demo cuando dev_trust_headers=True y no llegan X-* desde proxy.
     # Deben matchear el seed oficial (`tests/e2e/smoke/_helpers.py`).
     demo_user_id: str = "b1b1b1b1-0001-0001-0001-000000000001"

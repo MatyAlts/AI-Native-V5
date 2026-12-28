@@ -32,7 +32,7 @@ def _enforce_gateway_signature(
     x_gateway_signature: str | None,
     x_gateway_ts: str | None,
     x_internal_service_token: str | None = None,
-    x_gateway_signature_version: str | None = None,
+    x_gateway_signature_v2: str | None = None,
     x_user_email: str | None = None,
     x_user_email_verified: str | None = None,
 ) -> None:
@@ -56,7 +56,7 @@ def _enforce_gateway_signature(
         x_user_roles or "",
         x_gateway_ts,  # type: ignore[arg-type]  # verify maneja None/no-int
         x_gateway_signature or "",
-        version=x_gateway_signature_version,
+        signature_v2=x_gateway_signature_v2,
         email=x_user_email or "",
         email_verified=x_user_email_verified,
         accept_legacy=settings.gateway_signature_accept_legacy,
@@ -118,7 +118,7 @@ def _email_confiable(
     x_user_email_verified: str | None,
     x_gateway_signature: str | None,
     x_gateway_ts: str | None,
-    x_gateway_signature_version: str | None,
+    x_gateway_signature_v2: str | None,
 ) -> bool:
     """True si `X-User-Email` sirve para vincular una fila a este usuario.
 
@@ -146,8 +146,7 @@ def _email_confiable(
         x_tenant_id or "",
         x_user_roles or "",
         x_gateway_ts,
-        x_gateway_signature,
-        version=x_gateway_signature_version,
+        x_gateway_signature_v2,
         email=x_user_email or "",
         email_verified=x_user_email_verified,
     )
@@ -162,7 +161,7 @@ async def get_current_user(
     x_gateway_signature: str | None = Header(default=None),
     x_gateway_ts: str | None = Header(default=None),
     x_internal_service_token: str | None = Header(default=None),
-    x_gateway_signature_version: str | None = Header(default=None),
+    x_gateway_signature_v2: str | None = Header(default=None),
     x_user_email_verified: str | None = Header(default=None),
 ) -> User:
     """Extrae el usuario del header Authorization (JWT Keycloak).
@@ -182,7 +181,7 @@ async def get_current_user(
         x_gateway_signature,
         x_gateway_ts,
         x_internal_service_token,
-        x_gateway_signature_version,
+        x_gateway_signature_v2,
         x_user_email,
         x_user_email_verified,
     )
@@ -203,7 +202,7 @@ async def get_current_user(
                 x_user_email_verified,
                 x_gateway_signature,
                 x_gateway_ts,
-                x_gateway_signature_version,
+                x_gateway_signature_v2,
             ),
         )
 

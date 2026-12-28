@@ -63,7 +63,7 @@ El hash es `sha256(content.encode("utf-8")).hexdigest()` sobre el texto de `syst
 | `PROMPTS_REPO_PATH` | `/var/lib/platform/prompts` | Raíz del repo de prompts. En dev apuntarla a `ai-native-prompts/`. |
 | `REQUIRE_GATEWAY_SIGNATURE` | `false` | Con `false`, la auth es un no-op. Con `true`, cada request a `/api/v1/*` tiene que traer un `X-Internal-Service-Token` válido **o** una firma HMAC del gateway válida (`X-Gateway-Signature` + `X-Gateway-Ts`); si no, 401. |
 | `GATEWAY_SHARED_SECRET` | vacío | Secreto de la firma del gateway. |
-| `GATEWAY_SIGNATURE_ACCEPT_LEGACY` | `true` | Transición de la firma del gateway (ANV5-AUTH-002). Con `true` se acepta también la firma vieja, que no cubre el email; con `false` solo la versión 2. Se apaga cuando el api-gateway ya emite la versión 2 (orden en [api-gateway.md](api-gateway.md)). |
+| `GATEWAY_SIGNATURE_ACCEPT_LEGACY` | `true` | Transición de la firma del gateway (ANV5-AUTH-002). Si el pedido trae la firma versión 2 (`X-Gateway-Signature-V2`), manda ella. Si no la trae, con `true` se acepta la firma vieja, que no cubre el email, y con `false` se rechaza. Se apaga cuando gateway y servicios ya están desplegados (cierre en [api-gateway.md](api-gateway.md)). |
 | `INTERNAL_SERVICE_TOKEN` | vacío | Token de service-account. Vacío deshabilita ese camino (no hay bypass con string vacío). Comparación en tiempo constante. |
 | `ENVIRONMENT` | `development` | Entorno. |
 | `LOG_LEVEL` / `LOG_FORMAT` | `info` / `json` | Logging. |

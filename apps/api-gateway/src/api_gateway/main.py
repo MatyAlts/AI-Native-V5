@@ -174,6 +174,7 @@ instalar_auth_y_rate_limit(
         "demo_user_roles": settings.demo_user_roles,
         "demo_user_realm": settings.demo_user_realm,
         "gateway_shared_secret": settings.gateway_shared_secret,
+        "emit_legacy_signature": settings.gateway_emit_legacy_signature,
     },
     rate_limit_redis=_rate_limit_redis,
     user_rate_limit_enabled=settings.rate_limit_enabled,

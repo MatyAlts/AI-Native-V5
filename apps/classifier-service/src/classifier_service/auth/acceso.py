@@ -29,8 +29,8 @@ from fastapi import HTTPException, status
 from platform_contracts.academic.membresia import ASIGNACION_VIGENTE_SQL
 from platform_observability import (
     EMAIL_VERIFIED_HEADER,
-    SIGNATURE_VERSION_HEADER,
-    VERSION_FIRMA_VIGENTE,
+    SIGNATURE_V2_HEADER,
+    sign_headers,
     sign_headers_v2,
 )
 from sqlalchemy import text
@@ -106,11 +106,19 @@ async def es_duenio_del_episodio(user: User, episode_id: UUID) -> bool:
     if settings.gateway_shared_secret:
         ts = int(time.time())
         headers["X-Gateway-Ts"] = str(ts)
-        # Firma versión 2 (ANV5-AUTH-002). El email va como NO verificado: este
-        # pedido no pasó por el gateway, y nadie tiene que vincular por él.
-        headers[SIGNATURE_VERSION_HEADER] = VERSION_FIRMA_VIGENTE
+        # Las dos firmas (ANV5-AUTH-002): la vieja en el header de siempre, para
+        # un ctr-service que todavía no verifica la versión 2, y la versión 2
+        # aparte. El email va como NO verificado: este pedido no pasó por el
+        # gateway, y nadie tiene que vincular por él.
+        headers["X-Gateway-Signature"] = sign_headers(
+            settings.gateway_shared_secret,
+            headers["X-User-Id"],
+            headers["X-Tenant-Id"],
+            headers["X-User-Roles"],
+            ts,
+        )
         headers[EMAIL_VERIFIED_HEADER] = "false"
-        headers["X-Gateway-Signature"] = sign_headers_v2(
+        headers[SIGNATURE_V2_HEADER] = sign_headers_v2(
             settings.gateway_shared_secret,
             headers["X-User-Id"],
             headers["X-Tenant-Id"],
