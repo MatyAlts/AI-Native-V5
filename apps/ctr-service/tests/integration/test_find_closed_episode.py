@@ -20,6 +20,7 @@ import pytest
 from ctr_service.auth import User
 from ctr_service.models import Episode
 from ctr_service.routes.events import find_closed_episode
+from fastapi import HTTPException
 from sqlalchemy import text
 
 from .conftest import requires_docker
@@ -27,12 +28,17 @@ from .conftest import requires_docker
 pytestmark = [pytest.mark.integration, requires_docker]
 
 
-def _user(tenant_id: UUID) -> User:
+def _user(tenant_id: UUID, roles: frozenset[str] = frozenset({"tutor_service"})) -> User:
+    """Quien llama a este endpoint es el tutor-service con su cuenta de servicio.
+
+    El rol `docente` solo no alcanza para buscar episodios de otro alumno
+    (`_assert_puede_buscar_episodios_de`); lo fija el ultimo test del archivo.
+    """
     return User(
         id=uuid4(),
         tenant_id=tenant_id,
-        email="docente@test.local",
-        roles=frozenset({"docente"}),
+        email="tutor@test.local",
+        roles=roles,
         realm=str(tenant_id),
     )
 
@@ -338,3 +344,57 @@ async def test_rls_no_deja_ver_un_episodio_cerrado_de_otro_tenant(
     )
     assert match_ok is not None
     assert match_ok.episode_id == ep.id
+
+
+# ── 6. AUTORIZACION ─────────────────────────────────────────────────────
+
+
+async def test_docente_suelto_no_busca_el_episodio_de_otro_alumno(
+    pg_engine, session_factory
+) -> None:
+    """El rol `docente` solo (toda cuenta lo trae) no alcanza: 403 antes de
+    consultar. Quien pregunta por su propio seudonimo si pasa."""
+    tenant = uuid4()
+    problema = uuid4()
+    ejercicio = uuid4()
+    alumno = uuid4()
+    ep = await _crear_episodio_cerrado(
+        session_factory,
+        tenant_id=tenant,
+        student_pseudonym=alumno,
+        problema_id=problema,
+        ejercicio_id=ejercicio,
+        closed_at=datetime.now(UTC),
+    )
+
+    async with session_factory() as s:
+        await s.execute(
+            text("SELECT set_config('app.current_tenant', :t, true)"),
+            {"t": str(tenant)},
+        )
+        with pytest.raises(HTTPException) as exc:
+            await find_closed_episode(
+                student_pseudonym=alumno,
+                problema_id=problema,
+                ejercicio_id=ejercicio,
+                user=_user(tenant, frozenset({"estudiante", "docente"})),
+                db=s,
+            )
+        assert exc.value.status_code == 403
+
+        propio = User(
+            id=alumno,
+            tenant_id=tenant,
+            email="alumno@test.local",
+            roles=frozenset({"estudiante", "docente"}),
+            realm=str(tenant),
+        )
+        match = await find_closed_episode(
+            student_pseudonym=alumno,
+            problema_id=problema,
+            ejercicio_id=ejercicio,
+            user=propio,
+            db=s,
+        )
+    assert match is not None
+    assert match.episode_id == ep.id

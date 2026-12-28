@@ -56,7 +56,9 @@ async def test_flujo_completo_no_toca_tablas_ni_endpoints_del_piloto(
         "X-User-Id": str(uuid4()),
         "X-Tenant-Id": str(e.tenant_id),
         "X-User-Email": "docente@utn.test",
-        "X-User-Roles": "docente",
+        # Rol de supervision: los endpoints del piloto exigen ser staff de la
+        # comision, y aca se prueba que el estudio no los cambia, no la membresia.
+        "X-User-Roles": "docente_admin",
     }
     rating = {
         "episode_id": str(episodios[0]),

@@ -99,7 +99,11 @@ async def test_precheck_mas_gobernanza_bajo_el_router_completo() -> None:
     tenant_id = uuid4()
     episode_id = uuid4()
     comision_id = uuid4()
-    docente_headers = _headers("docente", tenant_id)
+    # `docente_admin` y no `docente`: desde que revisar exige ser staff de la
+    # comision del episodio, un `docente` sin asignacion recibe 403. Aca se
+    # prueba la composicion de los dos endpoints, no la membresia (que tiene
+    # sus propios tests), asi que entra un rol de supervision.
+    docente_headers = _headers("docente_admin", tenant_id)
 
     # Todo el cuerpo va en un único try/finally: estos POSTs commitean de
     # verdad (vía `tenant_session` real, sin rollback) — el cleanup tiene
