@@ -132,7 +132,12 @@ def require_role(*roles: str):
     return checker
 
 
-CLASSIFY_ROLES = ("docente", "docente_admin", "superadmin", "classifier_worker")
+# `estudiante` está porque quien pide la clasificación al cerrar un episodio es
+# el alumno, desde su navegador (ANV5-AUTH-001: con `DOCENTE_POR_MEMBRESIA` un
+# alumno ya no trae `docente`). El rol no decide de quién es el episodio: eso lo
+# decide el ctr-service cuando se le pide la traza con la identidad del usuario
+# (dueño, docente de la comisión o supervisión).
+CLASSIFY_ROLES = ("docente", "docente_admin", "superadmin", "classifier_worker", "estudiante")
 READ_ROLES = ("docente", "docente_admin", "superadmin", "estudiante")
 
 

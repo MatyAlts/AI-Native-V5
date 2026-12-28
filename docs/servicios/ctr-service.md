@@ -20,7 +20,7 @@ Productores: el tutor-service (único rol de publicación junto a `superadmin`).
 
 ## 3. Endpoints
 
-Todos reciben la identidad por los headers `X-Tenant-Id`, `X-User-Id`, `X-User-Roles` que inyecta el api-gateway (`auth/dependencies.py`). Roles: `PUBLISH_ROLES = ("tutor_service", "superadmin")`, `READ_ROLES = ("docente", "docente_admin", "superadmin", "tutor_service", "classifier_worker")`.
+Todos reciben la identidad por los headers `X-Tenant-Id`, `X-User-Id`, `X-User-Roles` que inyecta el api-gateway (`auth/dependencies.py`). Roles: `PUBLISH_ROLES = ("tutor_service", "superadmin")`, `READ_ROLES = ("docente", "docente_admin", "superadmin", "tutor_service", "classifier_worker", "estudiante")`. `estudiante` está para que el dueño lea su episodio cuando no trae `docente` (ANV5-AUTH-001); el rol no abre nada solo, cada ruta comprueba después el objeto.
 
 | Método | Ruta | Quién lo llama | Qué hace |
 |---|---|---|---|

@@ -142,8 +142,22 @@ def require_role(*allowed_roles: str):
 PUBLISH_ROLES = ("tutor_service", "superadmin")
 
 # Leer episodios: docentes (solo los de sus comisiones; ABAC adicional),
-# docente_admin del tenant, superadmin
-READ_ROLES = ("docente", "docente_admin", "superadmin", "tutor_service", "classifier_worker")
+# docente_admin del tenant, superadmin, y el alumno (solo los suyos).
+# `estudiante` está porque el dueño lee su propio episodio: el pie de auditoría
+# y la clasificación al cierre, donde el classifier-service reenvía la identidad
+# del alumno. Con `DOCENTE_POR_MEMBRESIA` (ANV5-AUTH-001) un alumno ya no trae
+# `docente`, y sin esto el control de rol lo cortaba antes de mirar de quién es
+# el episodio. El rol no abre nada por sí solo: todas las rutas que usan esta
+# lista comprueban después el objeto (`assert_puede_leer_episodio`,
+# `_assert_puede_buscar_episodios_de`).
+READ_ROLES = (
+    "docente",
+    "docente_admin",
+    "superadmin",
+    "tutor_service",
+    "classifier_worker",
+    "estudiante",
+)
 
 # Roles con visión total del CTR: oversight académico del tenant
 # (superadmin / docente_admin) + service-accounts internos que leen
