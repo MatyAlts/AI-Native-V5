@@ -362,7 +362,7 @@ def test_un_error_del_sandbox_es_sin_verificar_y_nunca_fallas(
 def test_un_lenguaje_sin_runtime_es_sin_verificar() -> None:
     ver = vs.verificacion_desde_resultado(ResultadoTests(compila=True, ejecutado=False), "s")
     assert ver["estado"] == "sin_verificar"
-    assert ver["motivo"] == "lenguaje_no_disponible"
+    assert ver["motivo"] == "casos_no_ejecutados"
     assert ver["total"] is None
 
 

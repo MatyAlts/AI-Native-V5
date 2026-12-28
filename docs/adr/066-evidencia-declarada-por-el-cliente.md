@@ -75,7 +75,7 @@ El docente corrige entregas enviadas, así que el dato verificado está cuando l
 - Un código que no compila sí es información sobre el código: queda `ok` con `compila: false`.
 - `sin_verificar` no se reintenta solo. Se vuelve a intentar en la próxima entrega del alumno.
 
-Motivos: `codigo_no_entregado`, `pendiente`, `sin_ejercicio`, `sin_casos`, `cupo_agotado`, `ejecucion_no_disponible`, `lenguaje_no_disponible`, `falla_de_infraestructura`.
+Motivos: `codigo_no_entregado`, `pendiente`, `sin_ejercicio`, `sin_casos`, `cupo_agotado`, `ejecucion_no_disponible`, `casos_no_ejecutados` (el lenguaje no tiene runtime en el servidor o los casos son de un tipo que el servidor no corre, como `pytest_assert`), `falla_de_infraestructura`.
 
 **Cupo.** La corrida se pide con el rol interno `correccion_ia` sobre la identidad del alumno, así que se cobra de `exec:quota-correccion:{tenant}:{alumno}`: no gasta el cupo del editor del alumno ni el cupo de corrección de ningún docente. No hizo falta tocar el execution-service. El evaluation-service limita además cuántas entregas verifica a la vez (`VERIFICACION_SERVIDOR_CONCURRENCIA`).
 

@@ -50,10 +50,10 @@ from evaluation_service.services.correccion_pre_ejecucion import (
 from evaluation_service.services.origen_pruebas import (
     CLAVE_VERIFICACION,
     ESTADO_OK,
+    MOTIVO_CASOS_NO_EJECUTADOS,
     MOTIVO_CUPO_AGOTADO,
     MOTIVO_EJECUCION_NO_DISPONIBLE,
     MOTIVO_FALLA_DE_INFRAESTRUCTURA,
-    MOTIVO_LENGUAJE_NO_DISPONIBLE,
     MOTIVO_PENDIENTE,
     MOTIVO_SIN_CASOS,
     MOTIVO_SIN_EJERCICIO,
@@ -149,8 +149,9 @@ def marcar_pendientes(
 def verificacion_desde_resultado(resultado: ResultadoTests, sha256: str) -> dict[str, Any]:
     """Traduce lo que devolvió el sandbox a lo que se guarda."""
     if not resultado.ejecutado:
-        # Había casos y no corrió ninguno (lenguaje sin runtime). No es «falló todo».
-        return sin_verificar(MOTIVO_LENGUAJE_NO_DISPONIBLE, sha256=sha256)
+        # Había casos y no corrió ninguno (lenguaje sin runtime, o casos de un
+        # tipo que el servidor no ejecuta). No es «falló todo».
+        return sin_verificar(MOTIVO_CASOS_NO_EJECUTADOS, sha256=sha256)
     if not resultado.compila:
         # Que no compile SÍ es información sobre el código entregado.
         return verificado(pasadas=0, total=resultado.total, compila=False, sha256=sha256)
