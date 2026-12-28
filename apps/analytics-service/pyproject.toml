@@ -21,8 +21,21 @@ dependencies = [
     "platform-contracts",
     "platform-observability",
     "platform-ops",
+    # El servicio lee las bases del CTR, del classifier y del academic con los
+    # modelos de esos servicios (`ctr_service.models`, `classifier_service.models`,
+    # `academic_service.models`), y el A/B de perfiles usa el pipeline del
+    # classifier. Declarados para que la imagen, que instala solo este paquete
+    # (`uv sync --package`), los traiga.
+    "platform-academic-service",
+    "platform-classifier-service",
+    "platform-ctr-service",
     "strawberry-graphql[fastapi]>=0.235",
 ]
+
+[tool.uv.sources]
+platform-academic-service = { workspace = true }
+platform-classifier-service = { workspace = true }
+platform-ctr-service = { workspace = true }
 
 [dependency-groups]
 dev = [

@@ -12,19 +12,16 @@
 FROM python:3.12-slim AS builder
 
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy
-RUN --mount=from=ghcr.io/astral-sh/uv:latest,source=/uv,target=/bin/uv \
-    --mount=type=cache,target=/root/.cache/uv \
-    --mount=type=bind,source=pyproject.toml,target=pyproject.toml \
-    uv sync --no-install-project --no-dev
 
-# Solo el paquete del runner y lo que el importa. Con `--all-packages` la
-# imagen del UNICO contenedor con el socket de Docker llevaba las dependencias
-# de todos los servicios de la plataforma.
+# Solo este paquete y los del workspace de los que depende, con las versiones
+# de `uv.lock`. La etapa de build ve el repo entero (uv necesita el workspace
+# completo para resolver); la imagen final copia solo lo que usa.
+# Lo verifica scripts/check-dockerfiles-paquete.py.
 COPY . /app
 WORKDIR /app
 RUN --mount=from=ghcr.io/astral-sh/uv:latest,source=/uv,target=/bin/uv \
     --mount=type=cache,target=/root/.cache/uv \
-    uv sync --package platform-execution-service --no-dev
+    uv sync --package platform-execution-service --no-dev --frozen
 
 FROM python:3.12-slim
 
@@ -44,7 +41,11 @@ FROM python:3.12-slim
 RUN apt-get update && apt-get install -y --no-install-recommends docker-cli \
     && rm -rf /var/lib/apt/lists/*
 
-COPY --from=builder /app /app
+COPY --from=builder /app/.venv /app/.venv
+COPY --from=builder /app/packages/contracts /app/packages/contracts
+COPY --from=builder /app/packages/observability /app/packages/observability
+COPY --from=builder /app/packages/platform-ops /app/packages/platform-ops
+COPY --from=builder /app/apps/execution-service /app/apps/execution-service
 WORKDIR /app
 
 ENV PATH="/app/.venv/bin:$PATH" \

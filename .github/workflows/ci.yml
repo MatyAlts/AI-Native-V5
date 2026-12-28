@@ -51,6 +51,14 @@ jobs:
       - name: Dockerfiles con usuario sin root
         run: python3 scripts/check-dockerfiles-user.py
 
+      # Cada imagen instala solo su paquete (`uv sync --package`) y la etapa
+      # final copia solo lo que usa. Sin Docker: lee los Dockerfiles y los
+      # pyproject.toml del workspace.
+      - name: Dockerfiles que instalan solo su paquete
+        run: |
+          uv run python scripts/check-dockerfiles-paquete.py
+          uv run pytest tests/scripts/test_check_dockerfiles_paquete.py tests/scripts/test_dockerignore.py -q
+
   check-docs:
     name: Docs drift (CLAUDE.md)
     runs-on: ubuntu-latest
@@ -639,9 +647,10 @@ jobs:
         uses: docker/build-push-action@ca052bb54ab0790a636c9b5f226502c73d547a25 # v5
         with:
           # El context DEBE ser la raiz del monorepo, no la carpeta del servicio:
-          # los Dockerfiles corren `uv sync --all-packages`, que necesita el
-          # uv.lock y packages/ del workspace completo. Con `context: apps/<svc>`
-          # esos archivos no estan en el contexto de build.
+          # los Dockerfiles corren `uv sync --package <paquete> --frozen`, que
+          # necesita el uv.lock y el workspace completo (todos los
+          # pyproject.toml) aunque instale un solo paquete. Con
+          # `context: apps/<svc>` esos archivos no estan en el contexto de build.
           # Alineado con infrastructure/docker-compose.prod.yml (`context: ..`)
           # y con EasyPanel, que son los que hoy buildean prod.
           # OJO: al colapsar el wrapper, la "Ruta de compilacion" de CADA servicio
@@ -726,6 +735,21 @@ jobs:
         run: |
           docker run --rm --entrypoint sh platform/api-gateway:contenido -c \
             'test ! -e /app/.git && [ -z "$(find /app -maxdepth 3 -name ".env*" -not -path "*/.venv/*")" ]'
+
+      # La imagen trae solo su paquete: el servicio importa, y no estan ni las
+      # dependencias ni el codigo de los otros servicios.
+      - name: La imagen no lleva paquetes ni codigo de otros servicios
+        run: |
+          docker run --rm -e ENVIRONMENT=development --entrypoint python platform/api-gateway:contenido -c '
+          import importlib.util as u
+          import api_gateway.main
+          ajenos = ["casbin", "pgvector", "boto3", "pypdf", "openai", "torch", "transformers",
+                    "academic_service", "content_service", "tutor_service"]
+          presentes = [m for m in ajenos if u.find_spec(m) is not None]
+          assert not presentes, presentes
+          '
+          docker run --rm --entrypoint sh platform/api-gateway:contenido -c \
+            'test ! -e /app/apps/academic-service && test ! -e /app/scripts && test ! -e /app/uv.lock'
 
   security-scan:
     name: Security scan

@@ -111,7 +111,6 @@ def test_los_copy_de_los_dockerfiles_siguen_en_el_contexto():
         "infrastructure/nginx-frontends.conf",
         "tests/fixtures/",
         "scripts/check-clerk-key.sh",
-        "pyproject.toml",
     ):
         assert esperado in fuentes, f"no se detecto el COPY de {esperado}"
     for fuente in sorted(fuentes):
@@ -126,10 +125,15 @@ def test_los_copy_de_los_dockerfiles_siguen_en_el_contexto():
 
 
 def test_copy_de_todo_el_repo_conserva_el_workspace():
-    """Los Dockerfiles de servicios hacen `COPY . /app` + `uv sync --all-packages`."""
+    """La etapa de build de los servicios hace `COPY . /app` + `uv sync --package`.
+
+    uv necesita el workspace completo (todos los `pyproject.toml` y el lock)
+    aunque instale un solo paquete.
+    """
     reglas = _reglas()
     for f in _archivos():
         if re.match(r"(apps|packages)/[^/]+/(pyproject\.toml|src/)", f):
             assert _entra(f, reglas), f
     assert _entra("uv.lock", reglas)
+    assert _entra("pyproject.toml", reglas)
     assert _entra("ai-native-prompts/manifest.yaml", reglas)

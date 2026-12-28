@@ -21,6 +21,10 @@
         "opentelemetry-exporter-otlp>=1.27",
         "platform-contracts",
         "platform-observability",
+    # `platform_ops.crypto` (credenciales) y `platform_ops.storage` (PDF de
+    # correcciones). El cliente S3 de `storage` importa boto3 al usarse.
+    "platform-ops",
+    "boto3>=1.34",
         "jsonschema>=4.21",
     "openpyxl>=3.1",
     ]
