@@ -15,6 +15,7 @@ from uuid import UUID
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, status
+from platform_contracts.academic.membresia import asignacion_vigente_sql
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -158,8 +159,8 @@ async def _assert_tp_de_mi_comision(db: AsyncSession, tarea_practica_id: UUID, u
             text(
                 "SELECT 1 FROM tareas_practicas tp "
                 "JOIN usuarios_comision uc ON uc.comision_id = tp.comision_id "
-                "WHERE tp.id = :tp AND uc.user_id = :u AND uc.deleted_at IS NULL "
-                "LIMIT 1"
+                "WHERE tp.id = :tp AND uc.user_id = :u "
+                f"AND {asignacion_vigente_sql('uc')} LIMIT 1"
             ),
             {"tp": str(tarea_practica_id), "u": str(user.id)},
         )
