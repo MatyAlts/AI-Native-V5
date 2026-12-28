@@ -11,6 +11,7 @@ API estable en el servicio.
 from __future__ import annotations
 
 import hashlib
+import itertools
 import json
 import time
 from collections.abc import Sequence
@@ -138,28 +139,74 @@ def verify_chain_integrity(
     return True, None
 
 
+# Estados de una cadena contrastada con su episodio (ANV5-CTR-006).
+CADENA_INTEGRA = "integra"
+CADENA_CON_HUECOS_REGISTRADOS = "con_huecos_registrados"
+CADENA_INVALIDA = "invalida"
+
+# Cuantos `seq` sin registro se listan como maximo en el resultado.
+MAX_SEQS_LISTADOS = 100
+
+
 @dataclass(frozen=True)
 class EpisodeChainCheck:
-    """Resultado de contrastar una cadena con el estado del episodio."""
+    """Resultado de contrastar una cadena con el estado del episodio.
+
+    `seq_contiguo` conserva su significado: los eventos persistidos tienen
+    `seq` 0..n-1. Con huecos es False aunque todos esten registrados.
+
+    ANV5-CTR-006 agrega el detalle de los `seq` que faltan:
+      - `seqs_faltantes`: los `seq` menores al proximo esperado
+        (`events_count + seq_perdidos`) que no tienen evento persistido.
+      - `seqs_sin_registro`: los faltantes que ningun descarte registrado en
+        `dead_letters` explica. Cualquiera de estos es falla de integridad.
+      - `orden_valido`: los `seq` persistidos son crecientes, sin repetir y
+        menores al proximo esperado.
+    """
 
     hashes_validos: bool
     seq_contiguo: bool
     conteo_coincide: bool
     ancla_coincide: bool
     failing_seq: int | None = None
+    seqs_faltantes: tuple[int, ...] = ()
+    seqs_sin_registro: tuple[int, ...] = ()
+    orden_valido: bool = True
+
+    @property
+    def estado(self) -> str:
+        """`integra`, `con_huecos_registrados` o `invalida`."""
+        base = self.hashes_validos and self.conteo_coincide and self.ancla_coincide
+        if base and self.seq_contiguo and not self.seqs_faltantes:
+            return CADENA_INTEGRA
+        if base and self.orden_valido and self.seqs_faltantes and not self.seqs_sin_registro:
+            return CADENA_CON_HUECOS_REGISTRADOS
+        return CADENA_INVALIDA
 
     @property
     def valid(self) -> bool:
-        return (
-            self.hashes_validos
-            and self.seq_contiguo
-            and self.conteo_coincide
-            and self.ancla_coincide
-        )
+        """True solo si la traza esta completa e intacta.
+
+        Una cadena con huecos registrados NO es `valid`: lo persistido encadena
+        bien, pero faltan eventos, y quien lea solo este campo no debe concluir
+        que la traza esta completa. La diferencia con una cadena rota esta en
+        `estado`.
+        """
+        return self.estado == CADENA_INTEGRA
 
     def message(self) -> str:
-        if self.valid:
+        estado = self.estado
+        if estado == CADENA_INTEGRA:
             return "Cadena íntegra"
+        if estado == CADENA_CON_HUECOS_REGISTRADOS:
+            return (
+                "Traza incompleta con registro: "
+                f"{_plural(len(self.seqs_faltantes), 'falta', 'faltan')} "
+                f"{len(self.seqs_faltantes)} seq ({_rangos(self.seqs_faltantes)}), "
+                "explicados por eventos descartados que constan en dead_letters. "
+                "Los eventos persistidos encadenan correctamente; "
+                "no es evidencia de manipulación"
+            )
         fallos: list[str] = []
         if not self.hashes_validos:
             fallos.append(
@@ -167,6 +214,13 @@ class EpisodeChainCheck:
             )
         if not self.seq_contiguo:
             fallos.append("secuencia: seq no contiguo desde 0")
+        if not self.orden_valido:
+            fallos.append("secuencia: seq repetido, desordenado o fuera de rango")
+        if self.seqs_sin_registro:
+            fallos.append(
+                "secuencia: falta seq sin registro en dead_letters "
+                f"({_rangos(self.seqs_sin_registro)})"
+            )
         if not self.conteo_coincide:
             fallos.append("conteo: no coincide con events_count del episodio")
         if not self.ancla_coincide:
@@ -174,17 +228,49 @@ class EpisodeChainCheck:
         return "Cadena inválida (" + "; ".join(fallos) + ")"
 
 
+def _plural(n: int, singular: str, plural: str) -> str:
+    return singular if n == 1 else plural
+
+
+def _rangos(seqs: Sequence[int], maximo: int = 10) -> str:
+    """`[3, 4, 5, 9]` -> `"3-5, 9"`. Corta en `maximo` rangos."""
+    partes: list[str] = []
+    inicio = previo = None
+    for s in [*sorted(seqs), None]:
+        if previo is not None and s is not None and s == previo + 1:
+            previo = s
+            continue
+        if inicio is not None:
+            partes.append(str(inicio) if inicio == previo else f"{inicio}-{previo}")
+        inicio = previo = s
+    if len(partes) > maximo:
+        partes = [*partes[:maximo], "..."]
+    return ", ".join(partes)
+
+
 def verify_chain_against_episode(
     events: Sequence[tuple[dict[str, Any], str, str, str]],
     events_count: int,
     last_chain_hash: str | None,
+    seq_perdidos: int = 0,
+    huecos_registrados: Sequence[tuple[int, int]] = (),
 ) -> EpisodeChainCheck:
     """Verifica la cadena y la contrasta con el estado del episodio.
 
     Además de la coherencia eslabón a eslabón (`verify_chain_integrity`, que
-    no se modifica), exige que `seq` sea 0..n-1 sin huecos, que `n` sea el
-    `events_count` del episodio y que el último `chain_hash` sea el
-    `last_chain_hash` registrado (GENESIS_HASH si no hay eventos).
+    no se modifica), exige que `n` sea el `events_count` del episodio y que el
+    último `chain_hash` sea el `last_chain_hash` registrado (GENESIS_HASH si no
+    hay eventos).
+
+    Sobre la secuencia: sin `seq_perdidos` exige `seq` 0..n-1 sin huecos, como
+    siempre. Con `seq_perdidos` (ANV5-CTR-006) los `seq` van de 0 a
+    `events_count + seq_perdidos - 1` y los que faltan tienen que caer dentro
+    de algun rango de `huecos_registrados` (`(desde, hasta)` inclusive, de
+    `dead_letters`); un faltante fuera de esos rangos es falla de integridad.
+    La cadena de hashes se verifica igual: el evento posterior a un hueco
+    declara como anterior el `chain_hash` del ultimo evento persistido, asi
+    que borrar un evento del medio sigue rompiendo los hashes aunque alguien
+    escriba un hueco que lo "explique".
     """
     hashes_validos, failing = verify_chain_integrity(events)
     seqs = [ev[0].get("seq") for ev in events]
@@ -193,10 +279,26 @@ def verify_chain_against_episode(
     ultimo = events[-1][2] if events else GENESIS_HASH
     esperado = last_chain_hash if last_chain_hash is not None else GENESIS_HASH
     ancla_coincide = ultimo == esperado
+
+    proximo = events_count + max(seq_perdidos, 0)
+    enteros = [s for s in seqs if isinstance(s, int) and not isinstance(s, bool)]
+    orden_valido = (
+        len(enteros) == len(seqs)
+        and all(a < b for a, b in itertools.pairwise(enteros))
+        and all(0 <= s < proximo for s in enteros)
+    )
+    presentes = set(enteros)
+    faltantes = tuple(s for s in range(proximo) if s not in presentes)
+    sin_registro = tuple(
+        s for s in faltantes if not any(desde <= s <= hasta for desde, hasta in huecos_registrados)
+    )
     return EpisodeChainCheck(
         hashes_validos=hashes_validos,
         seq_contiguo=seq_contiguo,
         conteo_coincide=conteo_coincide,
         ancla_coincide=ancla_coincide,
         failing_seq=failing,
+        seqs_faltantes=faltantes,
+        seqs_sin_registro=sin_registro,
+        orden_valido=orden_valido,
     )

@@ -6,6 +6,10 @@ Garantiza:
   3. At-least-once delivery → idempotencia por event_uuid.
   4. Retry con backoff → tres intentos antes de DLQ.
   5. DLQ implica integrity_compromised=true para el episodio afectado.
+  6. Un evento descartado que habia consumido un `seq` deja ese `seq` sin
+     ocupar y el hueco registrado (ANV5-CTR-006): `episodes.seq_perdidos` y
+     `dead_letters.hueco_desde`/`hueco_hasta`. El `seq` esperado para el
+     evento siguiente es `events_count + seq_perdidos`.
 
 Ejecución:
     python -m ctr_service.workers.partition_worker --partition 0
@@ -28,7 +32,7 @@ from uuid import UUID
 
 import redis.asyncio as redis
 from platform_observability import setup_error_reporting
-from sqlalchemy import select, update
+from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import DBAPIError, InterfaceError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -39,7 +43,7 @@ from ctr_service.metrics import (
     ctr_episodes_integrity_compromised_total,
     ctr_worker_xpending_count,
 )
-from ctr_service.models import DeadLetter, Episode, Event
+from ctr_service.models import DeadLetter, Episode, Event, proximo_seq
 from ctr_service.models.base import GENESIS_HASH, utc_now
 from ctr_service.services.attestation_producer import AttestationProducer
 from ctr_service.services.hashing import compute_chain_hash, compute_self_hash
@@ -65,22 +69,34 @@ HEARTBEAT_TTL_SECONDS = 60
 # El CTR normalmente no conoce keys de otro servicio; la excepción es
 # deliberada, está acotada a un SET y se documenta acá.
 #
-# Cuando un evento no puede persistirse, ese contador queda adelantado
-# respecto de `events_count` y TODO evento posterior del episodio se rechaza:
-# el alumno sigue trabajando y nada se guarda. El worker es el único que sabe
-# cuál es el valor correcto —lo tiene en `events_count`— así que lo repone
-# directamente.
+# El worker es el único que sabe cuál es el próximo `seq` que la cadena
+# acepta: `proximo_seq(episodio)` = `events_count + seq_perdidos`. Después de
+# mandar un evento a la DLQ comprueba que el contador del tutor no haya
+# quedado POR DEBAJO de ese valor y, si quedó, lo sube. Nunca lo baja
+# (ANV5-CTR-006): bajarlo hacía que un evento posterior ocupara el `seq` del
+# evento perdido y la pérdida no dejara rastro en la cadena. La única
+# excepción es un salto de `seq` mayor que `MAX_SEQ_SALTEADOS`, que no se
+# registra como hueco y sí repone el contador hacia abajo.
 #
-# Se repone el contador y NO se toca `tutor:session:`. El `seq` del JSON de
-# sesión es un espejo no autoritativo (ver `SessionManager.next_seq`): el
-# contador manda. Borrar la sesión sería peor por tres razones: dependería de
-# que el frontend reanude (no lo hace para este estado), echaría al alumno de
-# una sesión viva, y una request en vuelo la recrearía dejando el contador
-# igual de desalineado.
+# NO se toca `tutor:session:`. El `seq` del JSON de sesión es un espejo no
+# autoritativo (ver `SessionManager.next_seq`): el contador manda. Borrar la
+# sesión sería peor por tres razones: dependería de que el frontend reanude
+# (no lo hace para este estado), echaría al alumno de una sesión viva, y una
+# request en vuelo la recrearía dejando el contador igual de desalineado.
 #
-# Reponer es además idempotente: si el mismo episodio manda N eventos a la
-# DLQ, las N reposiciones escriben el mismo valor.
+# Alinear es idempotente: si el mismo episodio manda N eventos a la DLQ, las N
+# llamadas dejan el contador en el mismo valor o no lo tocan.
 TUTOR_SEQ_KEY_PREFIX = "tutor:seq:"
+
+# Tope de `seq` que un solo evento descartado puede dejar sin ocupar. Un
+# evento que llega con un `seq` más adelantado que esto no es un hueco
+# creíble (es un contador roto o un mensaje mal armado): se archiva sin
+# registrar hueco y el contador del tutor se repone al valor esperado. El
+# incidente real más grande medido fue de 43 (`recibido=86 esperado=43`).
+MAX_SEQ_SALTEADOS = 1000
+
+# Reintentos del compare-and-set que sube el contador del tutor.
+_INTENTOS_ALINEAR_CONTADOR = 3
 
 # `SessionManager.SESSION_KEY_PREFIX`. Se usa SOLO en el camino de FALLO: si no
 # se pudo reponer el contador, borrar la sesion es lo que deja que el heal del
@@ -320,59 +336,88 @@ class PartitionWorker:
             for message_id, fields in entries:
                 await self._process_message(message_id, fields)
 
-    async def _reponer_contador_seq(self, episode_id: UUID, tenant_id: UUID) -> None:
-        """Repone el contador de seq del tutor al `events_count` del episodio.
+    async def _reponer_contador_seq(
+        self, episode_id: UUID, tenant_id: UUID, *, permitir_bajar: bool = False
+    ) -> None:
+        """Alinea el contador de seq del tutor con el próximo `seq` de la cadena.
 
-        Es el heal del incidente de desincronización: el tutor asigna el seq
-        con `INCR tutor:seq:{episode_id}` y el worker lo valida contra
-        `episodes.events_count`. Cuando un evento no entra, el contador ya lo
-        contó y la cadena no, y desde ahí todo lo que el alumno escriba se
-        rechaza. El worker es el único de los dos que sabe cuál es el valor
-        correcto.
+        El tutor asigna el seq con `INCR tutor:seq:{episode_id}` y el worker lo
+        valida contra `proximo_seq(episodio)` (`events_count + seq_perdidos`).
+        Si el contador quedó POR DEBAJO de ese valor (key vencida, Redis
+        reiniciado, sesión reconstruida con un valor viejo), todo lo que el
+        alumno escriba nace con un `seq` ya usado y se rechaza: acá se sube.
 
-        Escribe `events_count` — el próximo `INCR` devolverá `events_count + 1`
-        y `next_seq` entregará `events_count`, que es exactamente lo que la
-        cadena espera a continuación.
+        ANV5-CTR-006: el contador NO se baja. Antes se escribía `events_count`
+        sin condición, y con eso el `seq` del evento descartado lo ocupaba un
+        evento posterior: la secuencia quedaba contigua y la pérdida no dejaba
+        rastro (medido el 2026-09-01: 10.061 filas en `dead_letters` y cero
+        huecos de `seq` en 507.330 eventos). Ahora `_move_to_dlq` registra el
+        hueco y avanza `seq_perdidos`, así que el contador del tutor, que ya
+        contó ese `seq`, queda alineado sin tocarlo. Un contador que está por
+        ENCIMA (seqs reservados que nunca se publicaron, o eventos en vuelo) se
+        deja: el evento siguiente llega adelantado, y si no entra en los
+        reintentos deja su propio hueco registrado.
 
-        EFECTO SECUNDARIO MEDIDO (2026-09-01), no resuelto acá: al reponer el
-        contador, el número del evento perdido lo ocupa un evento posterior. La
-        secuencia queda contigua y la pérdida no deja rastro. Sobre producción:
-        10.061 eventos en `dead_letters` y CERO huecos de `seq` en 507.330
-        eventos. Una comprobación de contigüidad en el verificador no detectaría
-        ninguno — haría falta un contador de emisión separado del de
-        persistencia, o el ancla externa de la atestación (ADR-021). Desbloquear
-        al alumno sigue siendo lo correcto; que sea invisible, no.
+        `permitir_bajar=True` es solo para el salto que supera
+        `MAX_SEQ_SALTEADOS`: ahí no se registró hueco y, si no se baja el
+        contador, el episodio no vuelve a aceptar eventos.
 
         Fail-soft y sin excepciones hacia afuera: llega desde `_move_to_dlq`,
         donde el evento ya está archivado y el episodio marcado. Un fallo acá
-        deja el episodio bloqueado —el estado previo al fix— pero no debe
-        frenar la ingesta del resto.
+        no debe frenar la ingesta del resto.
         """
         try:
             async with tenant_session(tenant_id) as session:
                 ep = await session.get(Episode, episode_id)
                 if ep is None:
                     return
-                events_count = int(ep.events_count)
+                objetivo = proximo_seq(ep)
 
-            await self.redis.set(
-                f"{TUTOR_SEQ_KEY_PREFIX}{episode_id}",
-                events_count,
-                ex=TUTOR_SEQ_TTL_SECONDS,
-            )
-            logger.info(
-                "Contador de seq repuesto a %d para episodio %s",
-                events_count,
-                episode_id,
-            )
+            key = f"{TUTOR_SEQ_KEY_PREFIX}{episode_id}"
+            if permitir_bajar:
+                await self.redis.set(key, objetivo, ex=TUTOR_SEQ_TTL_SECONDS)
+                logger.info("Contador de seq repuesto a %d para episodio %s", objetivo, episode_id)
+                return
+            await self._subir_contador_seq(key, objetivo, episode_id)
         except Exception:
             logger.warning(
-                "No se pudo reponer el contador de seq del episodio %s; "
+                "No se pudo alinear el contador de seq del episodio %s; "
                 "se intenta borrar la sesion para que el tutor la reconstruya",
                 episode_id,
                 exc_info=True,
             )
             await self._forzar_reconstruccion_de_sesion(episode_id)
+
+    async def _subir_contador_seq(self, key: str, objetivo: int, episode_id: UUID) -> None:
+        """Deja el contador en `objetivo` si está ausente o vale menos.
+
+        Compare-and-set con WATCH: entre leer y escribir el tutor puede hacer
+        `INCR`, y pisar ese valor hacia abajo produciría dos eventos con el
+        mismo `seq`. Si pierde la carrera `_INTENTOS_ALINEAR_CONTADOR` veces,
+        levanta la excepción y el caller cae a borrar la sesión.
+        """
+        ultimo: Exception | None = None
+        for _ in range(_INTENTOS_ALINEAR_CONTADOR):
+            try:
+                async with self.redis.pipeline() as pipe:
+                    await pipe.watch(key)
+                    actual = await pipe.get(key)
+                    if actual is not None and int(actual) >= objetivo:
+                        await pipe.unwatch()
+                        return
+                    pipe.multi()
+                    pipe.set(key, objetivo, ex=TUTOR_SEQ_TTL_SECONDS)
+                    await pipe.execute()
+                logger.info(
+                    "Contador de seq subido de %s a %d para episodio %s",
+                    actual.decode() if isinstance(actual, bytes) else actual,
+                    objetivo,
+                    episode_id,
+                )
+                return
+            except redis.WatchError as exc:
+                ultimo = exc
+        raise RuntimeError("el contador de seq cambio durante la alineacion") from ultimo
 
     async def _forzar_reconstruccion_de_sesion(self, episode_id: UUID) -> None:
         """Ultimo recurso cuando no se pudo reponer el contador.
@@ -472,8 +517,8 @@ class PartitionWorker:
         """¿El fallo es de INFRAESTRUCTURA, o del contenido del mensaje?
 
         La diferencia decide si el mensaje puede ir a la DLQ, y no es un matiz:
-        **un evento que va a la DLQ sale de la cadena para siempre**, y su lugar
-        lo termina ocupando otro (el heal repone el contador al `events_count`).
+        **un evento que va a la DLQ sale de la cadena para siempre** y deja un
+        hueco registrado en su `seq` (ANV5-CTR-006).
 
         - **Permanente** — `ValueError` de `_persist_event` (seq inesperado,
           episodio inexistente), JSON roto, campos que faltan. Reintentar
@@ -650,8 +695,10 @@ class PartitionWorker:
                     f"{episode_id}, que es de otro tenant"
                 )
 
-            # 2. Validar seq esperado
-            expected_seq = ep.events_count
+            # 2. Validar seq esperado. ANV5-CTR-006: los `seq` que quedaron sin
+            # ocupar por eventos descartados no se reusan, asi que el esperado
+            # es la cantidad persistida mas los perdidos.
+            expected_seq = proximo_seq(ep)
             if seq != expected_seq:
                 # Si el mismo evento ya fue persistido, es idempotencia OK
                 existing = await session.execute(
@@ -707,8 +754,9 @@ class PartitionWorker:
                 # Conflicto: evento duplicado, skip silencioso
                 return None
 
-            # 5. Actualizar el episodio
-            ep.events_count = expected_seq + 1
+            # 5. Actualizar el episodio. `events_count` es la cantidad de
+            # eventos persistidos, no el proximo seq (difieren si hay huecos).
+            ep.events_count = ep.events_count + 1
             ep.last_chain_hash = chain_hash
             if event["event_type"] == "episodio_abandonado":
                 # ADR-055 (fix 2026-06-10 #2): el abandono pausa el episodio en
@@ -771,7 +819,24 @@ class PartitionWorker:
         episodio). Si no cuadra devuelve None con un log de error: el cierre se
         persiste igual (la attestation es un side-channel y perder el evento
         seria peor), pero no se pide firma para una cadena inconsistente.
+
+        ANV5-CTR-006: un episodio con `seq` perdidos tampoco pide attestation.
+        Con un hueco, el `seq` del cierre es mayor que `events_count - 1`, y el
+        buffer firmado (`final_chain_hash` + `total_events`) no tiene donde
+        decir que faltan eventos: firmarlo seria atestiguar como completa una
+        traza que no lo es. El cierre se persiste, queda el log
+        `attestation_no_pedida` con el motivo y el hueco se consulta con
+        `/verify`. El buffer firmado no cambia.
         """
+        perdidos = proximo_seq(ep) - ep.events_count
+        if perdidos > 0:
+            logger.error(
+                "attestation_no_pedida episodio=%s motivo=seq_perdidos perdidos=%d: la traza "
+                "tiene huecos registrados; el episodio se cierra sin pedir attestation",
+                ep.id,
+                perdidos,
+            )
+            return None
         await session.flush()
         cola = (
             await session.execute(
@@ -854,7 +919,15 @@ class PartitionWorker:
         error: str,
         attempts: int,
     ) -> None:
-        """Mueve el mensaje a DLQ y marca el episodio como integrity_compromised.
+        """Mueve el mensaje a DLQ, marca el episodio y registra el hueco.
+
+        ANV5-CTR-006: si el evento habia consumido un `seq` (su `seq` es el
+        esperado o uno posterior), ese rango queda sin ocupar: se guarda en
+        `dead_letters.hueco_desde`/`hueco_hasta` y `episodes.seq_perdidos`
+        avanza, en la misma transaccion. Los eventos siguientes del episodio se
+        persisten con su propio `seq` y encadenan con el ultimo evento
+        persistido. Un evento con un `seq` ya ocupado (contador atrasado) no
+        deja hueco: queda solo la fila de `dead_letters`.
 
         `integrity_compromised` NO significa que el alumno haya adulterado nada.
         Ver `_causa_del_hueco`: todo lo que llega hasta aca es una falla de
@@ -888,14 +961,34 @@ class PartitionWorker:
             try:
                 tenant_id = UUID(tenant_raw)
                 episode_id = UUID(episode_raw)
+                seq_evento = self._seq_declarado(event_data)
+                hueco: tuple[int, int] | None = None
+                salto_excesivo = False
                 async with tenant_session(tenant_id) as session:
+                    # Mismo bloqueo que `_persist_event`: el hueco y el avance
+                    # de `seq_perdidos` se deciden contra el estado del
+                    # episodio de este momento.
+                    ep = await session.get(Episode, episode_id, with_for_update=True)
+                    if ep is not None and seq_evento is not None:
+                        esperado = proximo_seq(ep)
+                        if seq_evento - esperado >= MAX_SEQ_SALTEADOS:
+                            salto_excesivo = True
+                        elif seq_evento >= esperado:
+                            # ANV5-CTR-006: el evento habia consumido su `seq`
+                            # (y, si llego adelantado, los anteriores que nunca
+                            # se recibieron). Esos numeros no se reusan.
+                            hueco = (esperado, seq_evento)
+                            ep.seq_perdidos = (
+                                proximo_seq(ep) - ep.events_count + (seq_evento - esperado + 1)
+                            )
+
                     dl = DeadLetter(
                         tenant_id=tenant_id,
                         event_uuid=UUID(
                             event_data.get("event_uuid", "0" * 8 + "-0000-0000-0000-000000000000")
                         ),
                         episode_id=episode_id,
-                        seq=int(event_data.get("seq", 0)),
+                        seq=seq_evento if seq_evento is not None else 0,
                         raw_payload=event_data,
                         # El rotulo va PRIMERO y en el mismo campo que ya
                         # existia: sin migracion, y visible para quien lea la
@@ -903,6 +996,8 @@ class PartitionWorker:
                         error_reason=f"[{causa}] {error}"[:1000],
                         failed_attempts=attempts,
                         first_seen_at=utc_now(),
+                        hueco_desde=hueco[0] if hueco else None,
+                        hueco_hasta=hueco[1] if hueco else None,
                     )
                     session.add(dl)
 
@@ -916,16 +1011,10 @@ class PartitionWorker:
                     # reflexion final, que exige `estado == "closed"`. Con el
                     # reclamo de pendientes activo esto dejo de ser
                     # improbable: los mensajes viejos ahora si se reprocesan.
-                    await session.execute(
-                        update(Episode)
-                        .where(Episode.id == episode_id)
-                        .values(integrity_compromised=True)
-                    )
-                    await session.execute(
-                        update(Episode)
-                        .where(Episode.id == episode_id, Episode.estado != "closed")
-                        .values(estado="integrity_compromised")
-                    )
+                    if ep is not None:
+                        ep.integrity_compromised = True
+                        if ep.estado != "closed":
+                            ep.estado = "integrity_compromised"
 
                 # Métrica: incremento del counter post-commit. tenant_id como
                 # único label (episode_id prohibido por cardinalidad).
@@ -938,24 +1027,52 @@ class PartitionWorker:
                     1, {"tenant_id": str(tenant_id), "causa": causa}
                 )
                 logger.error(
-                    "ctr_hueco_en_la_cadena episodio=%s causa=%s intentos=%s — "
-                    "NO es adulteracion del alumno: es una falla de ingesta nuestra",
+                    "ctr_hueco_en_la_cadena episodio=%s causa=%s intentos=%s seq=%s "
+                    "hueco_registrado=%s — NO es adulteracion del alumno: es una falla "
+                    "de ingesta nuestra",
                     episode_id,
                     causa,
                     attempts,
+                    seq_evento,
+                    f"{hueco[0]}..{hueco[1]}" if hueco else "ninguno",
                 )
+                if salto_excesivo:
+                    logger.error(
+                        "ctr_salto_de_seq_excesivo episodio=%s seq=%s: supera "
+                        "MAX_SEQ_SALTEADOS=%d, no se registra hueco y el contador del "
+                        "tutor se repone al valor esperado",
+                        episode_id,
+                        seq_evento,
+                        MAX_SEQ_SALTEADOS,
+                    )
 
-                # Desbloquear al alumno reponiendo el contador de seq al
-                # valor que la cadena espera. Sin esto el episodio queda mudo:
-                # cada evento nuevo nace con un seq que ya no puede entrar, y
-                # el alumno escribe sin que nada se guarde.
+                # Dejar al alumno trabajando: el contador del tutor no puede
+                # quedar por debajo del proximo `seq` de la cadena. Con el
+                # hueco registrado el contador ya esta alineado (conto el
+                # `seq` perdido) y esto no escribe nada; solo lo sube si
+                # quedo atras. Sin esto, un contador atrasado deja el
+                # episodio mudo: cada evento nuevo nace con un seq ya usado.
                 #
                 # Fail-soft: el evento ya está en la DLQ y el episodio quedó
-                # marcado; no poder reponer el contador no debe frenar al
+                # marcado; no poder alinear el contador no debe frenar al
                 # worker.
-                await self._reponer_contador_seq(episode_id, tenant_id)
+                await self._reponer_contador_seq(
+                    episode_id, tenant_id, permitir_bajar=salto_excesivo
+                )
             except Exception:
                 logger.exception("Error guardando dead-letter en DB")
+
+    @staticmethod
+    def _seq_declarado(event_data: dict[str, Any]) -> int | None:
+        """`seq` del mensaje descartado, o None si no es un entero >= 0."""
+        valor = event_data.get("seq")
+        if isinstance(valor, bool) or not isinstance(valor, int | str):
+            return None
+        try:
+            seq = int(valor)
+        except ValueError:
+            return None
+        return seq if seq >= 0 else None
 
     async def _dlq_sin_tocar_episodio(
         self, message_id: str, fields: dict[bytes, bytes], causa: str, error: str

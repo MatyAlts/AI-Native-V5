@@ -38,6 +38,7 @@ from tutor_service.services.clients import (
 from tutor_service.services.evaluation_client import EvaluationClient
 from tutor_service.services.guardrails import OveruseDetector
 from tutor_service.services.session import SeqReservationPendingError, SessionManager
+from tutor_service.services.texto_seguro import TextoSinNul
 from tutor_service.services.tutor_core import TutorCore
 
 logger = logging.getLogger(__name__)
@@ -178,7 +179,9 @@ class OpenEpisodeResponse(BaseModel):
 
 
 class MessageRequest(BaseModel):
-    content: str = Field(min_length=1, max_length=10000)
+    # ANV5-CTR-006: un NUL hace fallar el INSERT del evento en el CTR. En texto
+    # libre del alumno se rechaza con 422 (`TextoSinNul`).
+    content: TextoSinNul = Field(min_length=1, max_length=10000)
 
 
 class CloseEpisodeRequest(BaseModel):
@@ -1056,7 +1059,7 @@ class AnotacionCreadaRequest(BaseModel):
     huérfanos de evidencia y se distorsiona la métrica.
     """
 
-    contenido: str = Field(
+    contenido: TextoSinNul = Field(
         ...,
         min_length=1,
         max_length=5000,
@@ -1487,9 +1490,9 @@ class ReflectionRequest(BaseModel):
     versiones distintas en analisis longitudinal.
     """
 
-    que_aprendiste: str = Field(min_length=0, max_length=500)
-    dificultad_encontrada: str = Field(min_length=0, max_length=500)
-    que_haria_distinto: str = Field(min_length=0, max_length=500)
+    que_aprendiste: TextoSinNul = Field(min_length=0, max_length=500)
+    dificultad_encontrada: TextoSinNul = Field(min_length=0, max_length=500)
+    que_haria_distinto: TextoSinNul = Field(min_length=0, max_length=500)
     prompt_version: str = Field(
         default="reflection/v1.0.0",
         max_length=64,

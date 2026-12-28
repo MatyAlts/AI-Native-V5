@@ -493,17 +493,35 @@ async def test_seq_adelantado_se_reintenta_y_termina_en_dlq(
     assert ep.integrity_compromised is True
     assert ep.estado == "integrity_compromised"
 
-    # Y el contador del tutor quedo repuesto al valor que la cadena espera.
-    # Sin esto el episodio queda mudo: todo evento nuevo nace con un seq que
-    # ya no puede entrar. `events_count` es 1 (solo entro la apertura), asi
-    # que el proximo `next_seq` del tutor entregara 1.
-    assert int(await r.get(seq_key)) == 1
+    # ANV5-CTR-006: los seq 1..5 quedan sin ocupar y registrados. Antes el
+    # worker reponia el contador a `events_count` (1) y un evento posterior
+    # ocupaba el seq del perdido sin dejar rastro.
+    from ctr_service.models import DeadLetter, proximo_seq
+
+    assert ep.events_count == 1
+    assert ep.seq_perdidos == 5
+    assert proximo_seq(ep) == 6
+    async with session_factory() as s:
+        await s.execute(
+            text("SELECT set_config('app.current_tenant', :t, true)"),
+            {"t": str(tenant)},
+        )
+        dl = (
+            await s.execute(select(DeadLetter).where(DeadLetter.episode_id == episode_id))
+        ).scalar_one()
+    assert (dl.seq, dl.hueco_desde, dl.hueco_hasta) == (5, 1, 5)
+
+    # El contador del tutor queda en el proximo seq de la cadena. El test lo
+    # habia dejado en 5 (por debajo de 6), asi que el worker lo sube; nunca
+    # lo baja. Sin esto el episodio queda mudo: todo evento nuevo nace con un
+    # seq que ya no puede entrar.
+    assert int(await r.get(seq_key)) == 6
 
     # Idempotente: el mismo episodio puede mandar decenas de eventos a la DLQ
-    # y cada reposicion escribe el mismo valor.
+    # y cada alineacion deja el mismo valor.
     for _ in range(3):
         await worker._reponer_contador_seq(episode_id, tenant)
-    assert int(await r.get(seq_key)) == 1
+    assert int(await r.get(seq_key)) == 6
 
     await r.aclose()
 
@@ -561,15 +579,37 @@ async def test_episodio_marcado_vuelve_a_open_con_el_evento_siguiente(
     assert estado == "integrity_compromised"
     assert marcado is True
 
-    # El alumno sigue trabajando con el contador ya repuesto: entra el seq 1.
+    # El alumno sigue trabajando: los seq 1..6 quedaron sin ocupar
+    # (ANV5-CTR-006), asi que el evento siguiente entra con el seq 7.
     await producer.publish(
-        _seq_event(episode_id, tenant, 1, "edicion_codigo", {"snapshot": "y", "origin": "typed"})
+        _seq_event(episode_id, tenant, 7, "edicion_codigo", {"snapshot": "y", "origin": "typed"})
     )
     await worker._process_batch()
 
     estado, marcado = await _episodio()
     assert estado == "open", "el episodio vuelve a ser visible para el docente"
     assert marcado is True, "pero el hueco en la cadena queda registrado"
+
+    # La cadena de lo persistido sigue encadenando: el evento posterior al
+    # hueco declara como anterior el chain_hash del ultimo persistido.
+    from ctr_service.models import Event
+
+    async with session_factory() as sess:
+        await sess.execute(
+            text("SELECT set_config('app.current_tenant', :t, true)"),
+            {"t": str(tenant)},
+        )
+        events = (
+            (
+                await sess.execute(
+                    select(Event).where(Event.episode_id == episode_id).order_by(Event.seq)
+                )
+            )
+            .scalars()
+            .all()
+        )
+    assert [e.seq for e in events] == [0, 7]
+    assert events[1].prev_chain_hash == events[0].chain_hash
 
     await r.aclose()
 
