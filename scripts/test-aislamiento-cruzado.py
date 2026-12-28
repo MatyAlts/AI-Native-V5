@@ -6,7 +6,11 @@ Para cada tabla con ``tenant_id`` de las cuatro bases:
   2. con el rol de aplicacion y SIN ``app.current_tenant`` no se ve ninguna fila
      (o la consulta falla: ambas cosas dejan los datos cerrados);
   3. con el tenant A solo se ven filas de A, y con B solo de B;
-  4. un ``INSERT`` con tenant ajeno es rechazado por la policy.
+  4. un ``INSERT`` con tenant ajeno es rechazado por la policy;
+  5. con las variables de sesion que abren policies adicionales
+     (``VARIABLES_QUE_ABREN``) prendidas dentro del tenant A, las filas de B
+     siguen sin verse en toda tabla que no este en ``TABLAS_ABIERTAS_POR_VARIABLE``,
+     y el ``INSERT`` con tenant ajeno sigue sin entrar en todas (ADR-067).
 Ademas, el rol de una base no puede conectarse a las otras tres.
 
 ATENCION: siembra filas y elimina restricciones CHECK de las tablas para poder
@@ -35,6 +39,17 @@ from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
 
 TENANT_A = "aaaaaaaa-0000-4000-8000-00000000000a"
 TENANT_B = "bbbbbbbb-0000-4000-8000-00000000000b"
+
+# Variables de sesion que hoy habilitan una policy permisiva adicional, con el
+# valor que la habilita, y las unicas tablas donde eso abre LECTURA entre
+# tenants (ADR-067; las mismas policies estan en POLITICAS_ADICIONALES de
+# scripts/check-rls.py). Una tabla nueva que se abra con estas variables hace
+# fallar el paso 5: antes de sumarla aca hay que leer el ADR.
+VARIABLES_QUE_ABREN = {
+    "app.user_roles": "superadmin",
+    "app.reconciliador": "on",
+}
+TABLAS_ABIERTAS_POR_VARIABLE = frozenset({"universidades", "correcciones_ia"})
 
 BASES = {
     "academic_main": ("ACADEMIC_DB_URL", "ACADEMIC_ADMIN_URL"),
@@ -239,6 +254,58 @@ async def probar_base(base: str, url: str, sembradas: dict[str, bool]) -> list[s
     return fallas
 
 
+async def abrir_variables(conn: AsyncConnection) -> None:
+    for nombre, valor in VARIABLES_QUE_ABREN.items():
+        await conn.execute(text("SELECT set_config(:n, :v, true)"), {"n": nombre, "v": valor})
+
+
+async def probar_variables_de_sesion(base: str, url: str) -> list[str]:
+    """Paso 5: las variables que abren policies no abren nada mas que lo declarado."""
+    fallas: list[str] = []
+    engine = create_async_engine(url)
+    try:
+        async with engine.connect() as conn:
+            tablas = await tablas_con_tenant(conn)
+            await conn.rollback()
+            for tabla in tablas:
+                if tabla not in TABLAS_ABIERTAS_POR_VARIABLE:
+                    try:
+                        await en_tenant(conn, TENANT_A)
+                        await abrir_variables(conn)
+                        fuera = await contar(conn, tabla, f"WHERE tenant_id <> '{TENANT_A}'")
+                        if fuera:
+                            fallas.append(
+                                f"{base}.{tabla}: con las variables de sesion prendidas se ven "
+                                f"{fuera} fila(s) de otro tenant y la tabla no esta declarada"
+                            )
+                    except Exception as e:
+                        fallas.append(
+                            f"{base}.{tabla}: consulta con variables de sesion fallo: "
+                            f"{type(e).__name__}"
+                        )
+                    await conn.rollback()
+                # Las policies adicionales son de lectura: escribir con el
+                # tenant de otro no entra, tampoco en las tablas declaradas.
+                sentencia = await insert_para(conn, tabla, TENANT_B)
+                await conn.rollback()
+                if sentencia is None:
+                    continue
+                try:
+                    await en_tenant(conn, TENANT_A)
+                    await abrir_variables(conn)
+                    await conn.exec_driver_sql(sentencia)
+                    fallas.append(
+                        f"{base}.{tabla}: con las variables de sesion prendidas se pudo "
+                        "insertar con el tenant de otro"
+                    )
+                except Exception:
+                    pass
+                await conn.rollback()
+    finally:
+        await engine.dispose()
+    return fallas
+
+
 async def probar_conexion_cruzada(urls: dict[str, str]) -> list[str]:
     fallas: list[str] = []
     for base, url in urls.items():
@@ -280,6 +347,7 @@ async def main() -> int:
                 + (f"; sin sembrar: {', '.join(sin)}" if sin else "")
             )
             fallas.extend(await probar_base(base, os.environ[var_app], sembradas))
+            fallas.extend(await probar_variables_de_sesion(base, os.environ[var_app]))
         fallas.extend(await probar_conexion_cruzada(urls))
     except Exception as e:
         print(f"ERROR de conexion: {type(e).__name__}: {e}", file=sys.stderr)
