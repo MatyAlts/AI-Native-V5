@@ -35,7 +35,10 @@ MOTIVO_SIN_EJERCICIO = "sin_ejercicio"
 MOTIVO_SIN_CASOS = "sin_casos"
 MOTIVO_CUPO_AGOTADO = "cupo_agotado"
 MOTIVO_EJECUCION_NO_DISPONIBLE = "ejecucion_no_disponible"
-MOTIVO_LENGUAJE_NO_DISPONIBLE = "lenguaje_no_disponible"
+# El sandbox no corrió ningún caso: el lenguaje no tiene runtime en el servidor
+# o los casos son de un tipo que el servidor no ejecuta (por ejemplo
+# `pytest_assert`). No dice cuál de las dos: el resultado es el mismo.
+MOTIVO_CASOS_NO_EJECUTADOS = "casos_no_ejecutados"
 MOTIVO_FALLA_DE_INFRAESTRUCTURA = "falla_de_infraestructura"
 
 
