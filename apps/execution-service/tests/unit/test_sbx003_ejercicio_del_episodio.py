@@ -29,6 +29,7 @@ from execution_service.routes import executions as ruta
 from execution_service.services import academic_client, quotas, tutor_client
 from execution_service.services.academic_client import AcademicClient, Ejercicio, TestCase
 from execution_service.services.tutor_client import (
+    EpisodioAjenoError,
     EpisodioDelUsuario,
     EpisodioNoEncontradoError,
     TutorClient,
@@ -53,6 +54,10 @@ class _Entorno:
         self.estado = "open"
         self.ejercicio_del_episodio: UUID | None = EJERCICIO
         self.tutor_caido = False
+        # Cuantas consultas responde "no existe" antes de encontrarlo (el CTR
+        # todavia no guardo el `episodio_abierto`).
+        self.faltan_por_aparecer = 0
+        self.esperas: list[float] = []
         self.lecturas: list[tuple[UUID, User | None]] = []
         self.consultas_al_tutor = 0
 
@@ -62,8 +67,11 @@ class _Entorno:
         self.consultas_al_tutor += 1
         if self.tutor_caido:
             raise TutorUnavailableError("tutor no responde")
+        if self.faltan_por_aparecer > 0:
+            self.faltan_por_aparecer -= 1
+            raise EpisodioNoEncontradoError("todavia no esta")
         if user_id != self.dueno:
-            raise EpisodioNoEncontradoError("ajeno")
+            raise EpisodioAjenoError("ajeno")
         return EpisodioDelUsuario(
             estado=self.estado, tarea_practica_id=TP, ejercicio_id=self.ejercicio_del_episodio
         )
@@ -105,6 +113,12 @@ async def entorno(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(ruta, "AcademicClient", lambda: e)
     monkeypatch.setattr(ruta, "TutorClient", lambda: e)
     monkeypatch.setattr(ruta, "_en_curso", 0)
+    monkeypatch.setattr(settings, "execution_episodio_reintento_esperas", "0.5,1.0")
+
+    async def _sin_dormir(segundos: float) -> None:
+        e.esperas.append(segundos)
+
+    monkeypatch.setattr(ruta, "_esperar", _sin_dormir)
     yield e
     await r.aclose()
 
@@ -210,6 +224,78 @@ async def test_si_el_tutor_no_responde_no_se_ejecuta(entorno: _Entorno) -> None:
     await _nada_paso(entorno, user, encoladas)
 
 
+# ── Episodio que el CTR todavia no guardo ────────────────────────────
+
+
+async def test_el_segundo_intento_encuentra_el_episodio_y_la_corrida_sigue(
+    entorno: _Entorno,
+) -> None:
+    entorno.faltan_por_aparecer = 1
+    user = _usuario(entorno.dueno)
+
+    codigo, encoladas = await _pedir(user, episode_id=uuid4())
+
+    assert codigo == 202
+    assert encoladas == 1
+    assert entorno.consultas_al_tutor == 2
+    assert entorno.esperas == [0.5]
+    assert await entorno.usados(user) == 3
+
+
+async def test_el_tercer_intento_tambien_vale(entorno: _Entorno) -> None:
+    entorno.faltan_por_aparecer = 2
+    user = _usuario(entorno.dueno)
+
+    codigo, _ = await _pedir(user, episode_id=uuid4())
+
+    assert codigo == 202
+    assert entorno.esperas == [0.5, 1.0]
+
+
+async def test_despues_de_tres_intentos_es_404(entorno: _Entorno) -> None:
+    entorno.faltan_por_aparecer = 99
+    user = _usuario(entorno.dueno)
+
+    codigo, encoladas = await _pedir(user, episode_id=uuid4())
+
+    assert codigo == 404
+    assert entorno.consultas_al_tutor == 3
+    assert entorno.esperas == [0.5, 1.0]
+    await _nada_paso(entorno, user, encoladas)
+
+
+async def test_el_episodio_ajeno_y_el_tutor_caido_no_se_reintentan(entorno: _Entorno) -> None:
+    codigo, _ = await _pedir(_usuario(), episode_id=uuid4())
+    assert codigo == 404
+    assert entorno.consultas_al_tutor == 1
+
+    entorno.tutor_caido = True
+    codigo, _ = await _pedir(_usuario(entorno.dueno), episode_id=uuid4())
+    assert codigo == 503
+    assert entorno.consultas_al_tutor == 2
+    assert entorno.esperas == []
+
+
+async def test_un_episodio_cerrado_no_se_reintenta(entorno: _Entorno) -> None:
+    entorno.estado = "closed"
+
+    codigo, _ = await _pedir(_usuario(entorno.dueno), episode_id=uuid4())
+
+    assert codigo == 409
+    assert entorno.consultas_al_tutor == 1
+    assert entorno.esperas == []
+
+
+@pytest.mark.parametrize(
+    ("valor", "esperado"),
+    [("0.5,1.0", [0.5, 1.0]), ("", []), ("x, 2", [2.0]), ("1,1,1,1", [1.0, 1.0]), ("0,-1,60", [])],
+)
+def test_esperas_configuradas(monkeypatch: pytest.MonkeyPatch, valor: str, esperado) -> None:
+    monkeypatch.setattr(settings, "execution_episodio_reintento_esperas", valor)
+
+    assert settings.esperas_reintento_episodio() == esperado
+
+
 async def test_el_rol_de_la_correccion_no_saltea_la_comprobacion(entorno: _Entorno) -> None:
     intruso = _usuario(roles=CLERK | {"correccion_ia"})
 
@@ -295,10 +381,13 @@ async def test_el_tutor_se_consulta_con_la_identidad_del_usuario(
 async def test_episodio_ajeno_o_inexistente(monkeypatch: pytest.MonkeyPatch, status: int) -> None:
     _transporte(monkeypatch, tutor_client, lambda _r: httpx.Response(status, json={}))
 
-    with pytest.raises(EpisodioNoEncontradoError):
+    with pytest.raises(EpisodioNoEncontradoError) as error:
         await TutorClient("http://tutor").get_episodio(
             episode_id=uuid4(), user_id=uuid4(), tenant_id=TENANT
         )
+
+    # Solo el 403 es "ajeno": es el que la ruta no reintenta.
+    assert isinstance(error.value, EpisodioAjenoError) == (status == 403)
 
 
 @pytest.mark.parametrize(

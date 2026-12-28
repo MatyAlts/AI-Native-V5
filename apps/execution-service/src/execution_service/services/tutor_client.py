@@ -66,6 +66,14 @@ class EpisodioNoEncontradoError(LookupError):
     """
 
 
+class EpisodioAjenoError(EpisodioNoEncontradoError):
+    """El tutor-service dijo que el episodio existe y no es de quien pide.
+
+    Hacia afuera se responde igual que si no existiera. Se distingue solo para
+    no reintentar: esperar no lo va a volver propio.
+    """
+
+
 class TutorUnavailableError(RuntimeError):
     """El tutor-service no pudo decir de quien es el episodio.
 
@@ -104,7 +112,8 @@ class TutorClient:
         cuenta de servicio: la comprobacion de pertenencia la hace el tutor.
 
         Raises:
-            EpisodioNoEncontradoError: 404 o 403 del tutor.
+            EpisodioNoEncontradoError: 404 del tutor.
+            EpisodioAjenoError: 403 del tutor (subclase de la anterior).
             TutorUnavailableError: no respondio, o respondio otra cosa.
         """
         headers = {
@@ -125,8 +134,10 @@ class TutorClient:
                 f"tutor-service no alcanzable: {type(exc).__name__}"
             ) from exc
 
-        if resp.status_code in (403, 404):
-            raise EpisodioNoEncontradoError(f"episodio {episode_id}: {resp.status_code}")
+        if resp.status_code == 403:
+            raise EpisodioAjenoError(f"episodio {episode_id}: 403")
+        if resp.status_code == 404:
+            raise EpisodioNoEncontradoError(f"episodio {episode_id}: 404")
         if resp.status_code != 200:
             raise TutorUnavailableError(f"tutor-service respondio {resp.status_code}")
 

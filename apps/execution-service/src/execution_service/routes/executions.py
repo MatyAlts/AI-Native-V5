@@ -10,6 +10,7 @@ deja el editor congelado sin poder distinguir "esta compilando" de "se colgo".
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from typing import Any, Literal
@@ -46,6 +47,8 @@ from execution_service.services.quotas import (
 )
 from execution_service.services.result_mapper import RunResult, infrastructure_failure
 from execution_service.services.tutor_client import (
+    EpisodioAjenoError,
+    EpisodioDelUsuario,
     EpisodioNoEncontradoError,
     TutorClient,
     TutorUnavailableError,
@@ -407,6 +410,38 @@ async def _run_and_store(
 _ESTADOS_EJECUTABLES = frozenset({"open", "paused", "integrity_compromised"})
 
 
+# La espera entre intentos, con nombre propio para que un test la reemplace.
+_esperar = asyncio.sleep
+
+
+async def _buscar_episodio(episode_id: UUID, user: User) -> EpisodioDelUsuario:
+    """El episodio, con un reintento corto si todavia no aparece.
+
+    El CTR guarda el `episodio_abierto` de forma asincrona. Un alumno que
+    ejecuta apenas abre el ejercicio puede llegar antes que ese evento, y el
+    tutor-service responde que el episodio no existe. Se vuelve a preguntar
+    despues de cada espera configurada y recien entonces se da por no
+    encontrado.
+
+    Solo se reintenta ese caso. Un episodio ajeno y un tutor que no responde
+    salen en el primer intento.
+    """
+    esperas = settings.esperas_reintento_episodio()
+    intento = 0
+    while True:
+        try:
+            return await TutorClient().get_episodio(
+                episode_id=episode_id, user_id=user.id, tenant_id=user.tenant_id
+            )
+        except EpisodioAjenoError:
+            raise
+        except EpisodioNoEncontradoError:
+            if intento >= len(esperas):
+                raise
+            await _esperar(esperas[intento])
+            intento += 1
+
+
 async def _comprobar_episodio(req: ExecutionRequest, user: User, *, no_disponible: str) -> None:
     """Corta el pedido si el episodio no es de quien pide o el ejercicio no es
     el de ese episodio.
@@ -421,9 +456,7 @@ async def _comprobar_episodio(req: ExecutionRequest, user: User, *, no_disponibl
     if req.episode_id is None:
         return
     try:
-        episodio = await TutorClient().get_episodio(
-            episode_id=req.episode_id, user_id=user.id, tenant_id=user.tenant_id
-        )
+        episodio = await _buscar_episodio(req.episode_id, user)
     except EpisodioNoEncontradoError as exc:
         # 404 tambien para el episodio ajeno: no se confirma que el id existe.
         logger.warning("execution_episodio_ajeno user=%s episodio=%s", user.id, req.episode_id)
