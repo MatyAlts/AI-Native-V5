@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup · Generar código nuevo (rotar-codigo-de-invitacion)</title>
+<link rel="stylesheet" href="../../../../design-system/tokens.css">
+<script src="../../../../design-system/brand.js" defer></script>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: var(--font-sans); background: var(--color-surface-alt); color: var(--color-ink); }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 32px 20px 64px; display: grid; gap: 36px; }
+  h1 { font-size: 22px; margin: 0; }
+  .lead { color: var(--color-muted); font-size: 14px; margin: 6px 0 0; line-height: 1.5; max-width: 72ch; }
+  section > h2 { font-size: 15px; margin: 0 0 4px; }
+  section > .nota { font-size: 13px; color: var(--color-muted); margin: 0 0 14px; line-height: 1.5; max-width: 80ch; }
+  .nuevo-tag { display: inline-block; font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; padding: 1px 6px; border-radius: var(--radius-pill); background: var(--color-accent-brand); color: #fff; margin-left: 6px; vertical-align: 1px; }
+  .estado-lbl { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--color-muted); margin: 0 0 6px; }
+  .grilla { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+  @media (max-width: 860px) { .grilla { grid-template-columns: 1fr; } }
+
+  /* ── Tarjeta de la comisión (ComisionDelDocenteCard) ── */
+  .tarjeta { position: relative; overflow: hidden; border: 1px solid var(--color-border); border-radius: 16px; background: var(--color-surface); box-shadow: 0 1px 3px 0 rgba(15,23,42,.04); display: flex; flex-direction: column; }
+  .cuerpo { padding: 24px; }
+  .kicker { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
+  .kicker-izq { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .cod-comision { font-family: var(--font-mono); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--color-muted); padding: 2px 8px; border-radius: 4px; background: var(--color-surface-alt); border: 1px solid var(--color-border-soft); }
+  .horario { font-size: 11px; color: var(--color-muted); }
+  .estado { display: inline-flex; align-items: center; gap: 4px; font-size: 10px; font-weight: 500; text-transform: uppercase; letter-spacing: .04em; color: var(--color-success); }
+  .estado i { width: 6px; height: 6px; border-radius: 50%; background: var(--color-success); }
+  h3.titulo { font-size: 18px; font-weight: 600; line-height: 1.35; letter-spacing: -.01em; margin: 0 0 24px; }
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin: 0; }
+  @media (max-width: 520px) { .kpis { grid-template-columns: repeat(2, 1fr); row-gap: 20px; } }
+  .kpi b { display: block; font-size: 36px; font-weight: 600; line-height: 1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+  .kpi span { display: block; font-size: 12px; color: var(--color-muted); margin-top: 6px; }
+  .kpi.marca b { color: var(--color-accent-brand-deep); }
+  .pie { display: flex; border-top: 1px solid var(--color-border-soft); }
+  .pie a { flex: 1; text-align: center; padding: 14px 16px; font-size: 14px; font-weight: 500; color: var(--color-ink); text-decoration: none; }
+  .pie a + a { border-left: 1px solid var(--color-border-soft); }
+
+  /* ── El código y el botón nuevo ── */
+  .invitacion { display: inline-flex; align-items: stretch; border-radius: 6px; border: 1px solid color-mix(in oklch, var(--color-accent-brand) 20%, transparent); background: color-mix(in oklch, var(--color-accent-brand) 10%, transparent); }
+  .invitacion .codigo { font-family: var(--font-mono); font-size: 12px; font-weight: 600; color: var(--color-accent-brand); padding: 4px 8px; }
+  .invitacion .rotar { all: unset; box-sizing: border-box; display: grid; place-items: center; width: 28px; min-height: 26px; cursor: pointer; color: var(--color-accent-brand); border-left: 1px solid color-mix(in oklch, var(--color-accent-brand) 20%, transparent); border-radius: 0 5px 5px 0; transition: background-color 150ms ease-out; }
+  .invitacion .rotar:hover, .invitacion .rotar.hover { background: color-mix(in oklch, var(--color-accent-brand) 16%, transparent); }
+  .invitacion .rotar:active { transform: scale(.97); }
+  .invitacion .rotar:focus-visible, .invitacion .rotar.foco { box-shadow: var(--focus-ring); }
+  .invitacion .rotar[disabled] { cursor: progress; opacity: .6; }
+  .invitacion svg { width: 14px; height: 14px; }
+  .invitacion.recien { border-color: color-mix(in oklch, var(--color-success) 35%, transparent); background: var(--color-success-soft); }
+  .invitacion.recien .codigo { color: var(--color-success); }
+  .invitacion.recien .rotar { color: var(--color-success); border-left-color: color-mix(in oklch, var(--color-success) 35%, transparent); }
+  .gira { animation: gira 900ms linear infinite; }
+  @keyframes gira { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .gira { animation: none; } .invitacion .rotar { transition: none; } }
+  .aviso { margin: 0 0 16px; font-size: 12.5px; line-height: 1.5; padding: 8px 10px; border-radius: var(--radius-md); }
+  .aviso.ok { background: var(--color-success-soft); color: var(--color-success); border: 1px solid color-mix(in oklch, var(--color-success) 30%, transparent); }
+  .aviso.mal { background: var(--color-danger-soft); color: var(--color-danger); border: 1px solid color-mix(in oklch, var(--color-danger) 30%, transparent); }
+  .tooltip { position: absolute; right: 86px; top: 58px; font-size: 11.5px; background: var(--color-ink); color: #fff; padding: 4px 8px; border-radius: 4px; white-space: nowrap; }
+  /* En pantalla táctil no hay tooltip: el nombre lo lee el lector de pantalla. */
+  @media (max-width: 860px) { .tooltip { display: none; } }
+
+  /* ── Confirmación (Modal de @platform/ui, tamaño sm) ── */
+  .escena { position: relative; border-radius: 16px; overflow: hidden; background: rgba(15,23,42,.45); padding: 48px 20px; display: grid; place-items: center; }
+  .modal { width: 100%; max-width: 420px; background: var(--color-surface); border-radius: var(--radius-xl); box-shadow: var(--shadow-modal); overflow: hidden; }
+  .modal header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 20px; border-bottom: 1px solid var(--color-border-soft); }
+  .modal header h4 { margin: 0; font-size: 16px; font-weight: 600; }
+  .modal header .x { color: var(--color-muted); font-size: 18px; line-height: 1; }
+  .modal .texto { padding: 16px 20px 4px; font-size: 14px; line-height: 1.55; color: var(--color-body); }
+  .modal .texto p { margin: 0 0 10px; }
+  .modal .texto code { font-family: var(--font-mono); font-size: 13px; font-weight: 600; color: var(--color-accent-brand); background: color-mix(in oklch, var(--color-accent-brand) 10%, transparent); padding: 1px 6px; border-radius: 4px; }
+  .modal footer { display: flex; justify-content: flex-end; gap: 8px; padding: 16px 20px 20px; }
+  .btn { font: inherit; font-size: 14px; font-weight: 500; border-radius: var(--radius-lg); padding: 8px 14px; border: 1px solid transparent; cursor: pointer; }
+  .btn-primary { background: var(--color-accent-brand); color: #fff; }
+  .btn-secondary { background: var(--color-surface); color: var(--color-ink); border-color: var(--color-border); }
+  .btn[disabled] { opacity: .55; cursor: progress; }
+  @media (max-width: 420px) { .modal footer { flex-direction: column-reverse; } .btn { width: 100%; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Generar un código de invitación nuevo</h1>
+    <p class="lead">Change <code>rotar-codigo-de-invitacion</code>. Panel docente, Inicio: la tarjeta de cada comisión ya muestra su código de invitación. Se suma un botón pegado al código para reemplazarlo por uno nuevo; el anterior deja de servir. Lo demás de la tarjeta no cambia.</p>
+  </header>
+
+  <section>
+    <h2>1. La tarjeta, con el botón nuevo <span class="nuevo-tag">nuevo</span></h2>
+    <p class="nota">El botón es un ícono dentro de la misma pastilla del código. Nombre accesible y tooltip: «Generar código nuevo». Solo aparece cuando la tarjeta muestra un código, o sea para el staff de esa comisión.</p>
+    <div class="grilla">
+      <div>
+        <p class="estado-lbl">En reposo</p>
+        <article class="tarjeta">
+          <div class="cuerpo">
+            <div class="kicker">
+              <div class="kicker-izq"><span class="cod-comision">C1</span><span class="horario">Lun y mié 18:00</span></div>
+              <span class="invitacion"><span class="codigo">CGM45A</span><button class="rotar" aria-label="Generar código nuevo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 15.5-6.3L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15.5 6.3L3 16"/><path d="M3 21v-5h5"/></svg></button></span>
+              <span class="estado"><i></i>activa</span>
+            </div>
+            <h3 class="titulo">Programación I · Comisión 1</h3>
+            <dl class="kpis">
+              <div class="kpi"><b>42</b><span>alumnos</span></div>
+              <div class="kpi marca"><b>7</b><span>sin corregir</span></div>
+              <div class="kpi"><b>118</b><span>episodios sem.</span></div>
+              <div class="kpi"><b>3</b><span>alertas</span></div>
+            </dl>
+          </div>
+          <footer class="pie"><a href="#">Ver cohorte</a><a href="#">Corregir</a></footer>
+        </article>
+      </div>
+
+      <div>
+        <p class="estado-lbl">Con el foco del teclado y el tooltip</p>
+        <article class="tarjeta">
+          <div class="cuerpo">
+            <div class="kicker">
+              <div class="kicker-izq"><span class="cod-comision">C1</span><span class="horario">Lun y mié 18:00</span></div>
+              <span class="invitacion"><span class="codigo">CGM45A</span><button class="rotar foco hover" aria-label="Generar código nuevo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 15.5-6.3L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15.5 6.3L3 16"/><path d="M3 21v-5h5"/></svg></button></span>
+              <span class="estado"><i></i>activa</span>
+            </div>
+            <span class="tooltip">Generar código nuevo</span>
+            <h3 class="titulo">Programación I · Comisión 1</h3>
+            <dl class="kpis">
+              <div class="kpi"><b>42</b><span>alumnos</span></div>
+              <div class="kpi marca"><b>7</b><span>sin corregir</span></div>
+              <div class="kpi"><b>118</b><span>episodios sem.</span></div>
+              <div class="kpi"><b>3</b><span>alertas</span></div>
+            </dl>
+          </div>
+          <footer class="pie"><a href="#">Ver cohorte</a><a href="#">Corregir</a></footer>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>2. La confirmación <span class="nuevo-tag">nuevo</span></h2>
+    <p class="nota">Al tocar el botón se abre el <code>Modal</code> de siempre, en tamaño chico. Dice qué deja de servir y a quién no afecta. «Cancelar» no hace ningún pedido. Mientras se genera, los dos botones quedan deshabilitados.</p>
+    <div class="grilla">
+      <div>
+        <p class="estado-lbl">Abierta</p>
+        <div class="escena">
+          <div class="modal" role="dialog" aria-modal="true" aria-labelledby="t1">
+            <header><h4 id="t1">¿Generar un código nuevo?</h4><span class="x" aria-hidden="true">×</span></header>
+            <div class="texto">
+              <p>El código <code>CGM45A</code> deja de servir: nadie más va a poder inscribirse con él.</p>
+              <p>Los alumnos que ya están en la comisión no se ven afectados. A quienes todavía no entraron les vas a tener que pasar el código nuevo.</p>
+            </div>
+            <footer><button class="btn btn-secondary">Cancelar</button><button class="btn btn-primary">Generar código nuevo</button></footer>
+          </div>
+        </div>
+      </div>
+      <div>
+        <p class="estado-lbl">Generando</p>
+        <div class="escena">
+          <div class="modal" role="dialog" aria-modal="true" aria-labelledby="t2">
+            <header><h4 id="t2">¿Generar un código nuevo?</h4><span class="x" aria-hidden="true">×</span></header>
+            <div class="texto">
+              <p>El código <code>CGM45A</code> deja de servir: nadie más va a poder inscribirse con él.</p>
+              <p>Los alumnos que ya están en la comisión no se ven afectados. A quienes todavía no entraron les vas a tener que pasar el código nuevo.</p>
+            </div>
+            <footer><button class="btn btn-secondary" disabled>Cancelar</button><button class="btn btn-primary" disabled>Generando…</button></footer>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>3. Después de confirmar <span class="nuevo-tag">nuevo</span></h2>
+    <p class="nota">Si sale bien, el modal se cierra y la tarjeta muestra el código nuevo con un aviso que se va solo. Si falla, el modal se cierra, el código sigue siendo el anterior y la tarjeta lo dice.</p>
+    <div class="grilla">
+      <div>
+        <p class="estado-lbl">Código recién generado</p>
+        <article class="tarjeta">
+          <div class="cuerpo">
+            <div class="kicker">
+              <div class="kicker-izq"><span class="cod-comision">C1</span><span class="horario">Lun y mié 18:00</span></div>
+              <span class="invitacion recien"><span class="codigo">R7KQ2M</span><button class="rotar" aria-label="Generar código nuevo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 15.5-6.3L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15.5 6.3L3 16"/><path d="M3 21v-5h5"/></svg></button></span>
+              <span class="estado"><i></i>activa</span>
+            </div>
+            <p class="aviso ok" role="status">Código nuevo: <b>R7KQ2M</b>. El anterior ya no sirve.</p>
+            <h3 class="titulo">Programación I · Comisión 1</h3>
+            <dl class="kpis">
+              <div class="kpi"><b>42</b><span>alumnos</span></div>
+              <div class="kpi marca"><b>7</b><span>sin corregir</span></div>
+              <div class="kpi"><b>118</b><span>episodios sem.</span></div>
+              <div class="kpi"><b>3</b><span>alertas</span></div>
+            </dl>
+          </div>
+          <footer class="pie"><a href="#">Ver cohorte</a><a href="#">Corregir</a></footer>
+        </article>
+      </div>
+      <div>
+        <p class="estado-lbl">No se pudo generar</p>
+        <article class="tarjeta">
+          <div class="cuerpo">
+            <div class="kicker">
+              <div class="kicker-izq"><span class="cod-comision">C1</span><span class="horario">Lun y mié 18:00</span></div>
+              <span class="invitacion"><span class="codigo">CGM45A</span><button class="rotar" aria-label="Generar código nuevo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 15.5-6.3L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15.5 6.3L3 16"/><path d="M3 21v-5h5"/></svg></button></span>
+              <span class="estado"><i></i>activa</span>
+            </div>
+            <p class="aviso mal" role="alert">No se pudo generar el código nuevo. El código sigue siendo CGM45A. Probá de nuevo.</p>
+            <h3 class="titulo">Programación I · Comisión 1</h3>
+            <dl class="kpis">
+              <div class="kpi"><b>42</b><span>alumnos</span></div>
+              <div class="kpi marca"><b>7</b><span>sin corregir</span></div>
+              <div class="kpi"><b>118</b><span>episodios sem.</span></div>
+              <div class="kpi"><b>3</b><span>alertas</span></div>
+            </dl>
+          </div>
+          <footer class="pie"><a href="#">Ver cohorte</a><a href="#">Corregir</a></footer>
+        </article>
+      </div>
+    </div>
+  </section>
+</div>
+</body>
+</html>
