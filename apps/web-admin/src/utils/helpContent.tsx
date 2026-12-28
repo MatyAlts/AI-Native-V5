@@ -467,6 +467,13 @@ export const helpContent: HelpContentMap = {
           donde la integridad se rompio. Permite localizar el tampering exacto.
         </li>
         <li>
+          <strong>Estado de la cadena:</strong> integra, con_huecos_registrados o invalida. Con
+          huecos registrados (tarjeta ambar) los eventos guardados encadenan bien, pero faltan
+          eventos que la ingesta descarto y dejo anotados con su causa: la traza esta incompleta por
+          una falla de la plataforma, no hay adulteracion. Si falta un evento sin registro, la
+          cadena es invalida.
+        </li>
+        <li>
           <strong>integrity_compromised (flag persistente):</strong> Marcado por el
           integrity-checker en background (ADR-021) — si fue true en algun momento, el flag queda
           aunque la verificacion on-demand pase ahora.

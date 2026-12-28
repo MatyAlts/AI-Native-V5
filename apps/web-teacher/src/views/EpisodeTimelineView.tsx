@@ -6,6 +6,7 @@ import {
   type CTREvent,
   type ChainVerificationResult,
   type EpisodeWithEvents,
+  estadoDeCadena,
   getEpisodeEvents,
   verifyEpisode,
 } from "../lib/api"
@@ -279,17 +280,34 @@ function TimelineTecnico({
                 >
                   {verify.status === "loading" ? "Verificando…" : "Verificar cadena criptográfica"}
                 </Button>
-                {verify.status === "done" && (
-                  <output
-                    data-testid="timeline-verify-result"
-                    data-state={verify.result.valid ? "ok" : "broken"}
-                    className={`text-xs font-medium ${verify.result.valid ? "text-success" : "text-danger"}`}
-                  >
-                    {verify.result.valid
-                      ? `Cadena íntegra · ${verify.result.events_count} eventos`
-                      : `Cadena rota${verify.result.failing_seq !== null ? ` en el evento #${verify.result.failing_seq}` : ""} · ${verify.result.events_count} eventos`}
-                  </output>
-                )}
+                {verify.status === "done" &&
+                  (() => {
+                    const r = verify.result
+                    const estado = estadoDeCadena(r)
+                    if (estado === "con_huecos_registrados") {
+                      return (
+                        <output
+                          data-testid="timeline-verify-result"
+                          data-state="gaps"
+                          className="text-xs font-medium text-warning"
+                        >
+                          Cadena con huecos registrados · {r.events_count} eventos · faltan{" "}
+                          {r.seqs_faltantes ?? 0}
+                        </output>
+                      )
+                    }
+                    return (
+                      <output
+                        data-testid="timeline-verify-result"
+                        data-state={estado === "integra" ? "ok" : "broken"}
+                        className={`text-xs font-medium ${estado === "integra" ? "text-success" : "text-danger"}`}
+                      >
+                        {estado === "integra"
+                          ? `Cadena íntegra · ${r.events_count} eventos`
+                          : `Cadena rota${r.failing_seq !== null ? ` en el evento #${r.failing_seq}` : ""} · ${r.events_count} eventos`}
+                      </output>
+                    )
+                  })()}
                 {verify.status === "error" && (
                   <span
                     role="alert"
@@ -302,6 +320,13 @@ function TimelineTecnico({
                 )}
               </div>
             </div>
+            {verify.status === "done" &&
+              estadoDeCadena(verify.result) === "con_huecos_registrados" && (
+                <p data-testid="timeline-verify-aclaracion" className="mt-2 text-xs text-muted">
+                  Faltan eventos que la plataforma no pudo guardar. No es una adulteración: los que
+                  están no fueron modificados.
+                </p>
+              )}
 
             {abierto && (
               <>

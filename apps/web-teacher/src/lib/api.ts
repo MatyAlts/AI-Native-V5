@@ -1886,6 +1886,19 @@ export async function getEpisodeEvents(
   return r.json()
 }
 
+/** Rango de `seq` que falta y que la ingesta dejo registrado al descartar un evento. */
+export interface HuecoRegistrado {
+  seq_desde: number
+  seq_hasta: number
+  dead_letter_id: number
+  event_uuid: string
+  seq_del_evento: number
+  causa: string
+  descartado_en: string
+}
+
+export type EstadoCadena = "integra" | "con_huecos_registrados" | "invalida"
+
 /**
  * Resultado de POST /api/v1/audit/episodes/{id}/verify (ctr-service
  * `ChainVerificationResult`). `failing_seq` apunta al primer evento donde la
@@ -1898,6 +1911,20 @@ export interface ChainVerificationResult {
   failing_seq: number | null
   integrity_compromised: boolean
   message: string
+  // Opcionales: un ctr-service anterior no los devuelve.
+  estado_cadena?: EstadoCadena
+  seqs_faltantes?: number
+  huecos_registrados?: HuecoRegistrado[]
+  seqs_sin_registro?: number[]
+}
+
+/**
+ * Estado de la cadena que muestran las pantallas. Manda `estado_cadena`; sin
+ * ese campo (servicio anterior) se decide por `valid`, como antes.
+ */
+export function estadoDeCadena(r: ChainVerificationResult): EstadoCadena {
+  if (r.estado_cadena) return r.estado_cadena
+  return r.valid ? "integra" : "invalida"
 }
 
 /** Recomputa la cadena criptografica del episodio. Es POST: no sirve como link. */
