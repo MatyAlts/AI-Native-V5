@@ -12,6 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import IntegrityError
 
+from academic_service.auth.dependencies import avisar_si_el_email_no_se_puede_comprobar
 from academic_service.config import settings
 from academic_service.observability import setup_observability
 from academic_service.routes import (
@@ -36,6 +37,7 @@ from academic_service.routes import (
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     setup_observability(app)
+    avisar_si_el_email_no_se_puede_comprobar()
     # DB y event bus se inicializan lazy al primer request (o explícito en F3)
     yield
 

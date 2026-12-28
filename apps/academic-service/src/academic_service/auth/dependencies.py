@@ -7,6 +7,7 @@ api-gateway toma ese rol.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from uuid import UUID
@@ -89,6 +90,26 @@ class User:
         return (self.email or "").strip() if self.email_confiable else ""
 
 
+def _sin_como_comprobar_el_email() -> bool:
+    """El servicio no tiene secreto y no exige firma: hoy no puede verificar
+    nada y ya confía en todos los headers que le llegan."""
+    return not settings.gateway_shared_secret and not settings.require_gateway_signature
+
+
+def avisar_si_el_email_no_se_puede_comprobar() -> None:
+    """WARNING al arrancar (una vez) si el email se acepta sin comprobar.
+
+    Fuera de desarrollo, sin `GATEWAY_SHARED_SECRET` y sin exigir firma, el
+    servicio no puede saber si `X-User-Email` es el que validó el gateway y lo
+    usa igual para vincular, como antes de ANV5-AUTH-002.
+    """
+    if _sin_como_comprobar_el_email() and not es_desarrollo(settings.environment):
+        logging.getLogger(__name__).warning(
+            "GATEWAY_SHARED_SECRET sin configurar: el email de X-User-Email no se puede "
+            "comprobar y se usa igual para vincular. Cargar el secreto del api-gateway."
+        )
+
+
 def _email_confiable(
     x_user_id: str | None,
     x_tenant_id: str | None,
@@ -106,10 +127,18 @@ def _email_confiable(
     no alcanzan, esté o no prendido `require_gateway_signature`.
 
     En desarrollo y sin exigir firma el email vale como siempre: el stack
-    local, los tests y el smoke autentican por headers X-* sin firma. Fuera de
-    desarrollo ese camino no existe.
+    local, los tests y el smoke autentican por headers X-* sin firma.
+
+    Si el servicio no tiene `GATEWAY_SHARED_SECRET` y no exige firma, tampoco
+    puede comprobar nada: el email vale como antes de ANV5-AUTH-002 y queda un
+    WARNING al arrancar. Con el secreto cargado rige la regla de arriba.
     """
     if es_desarrollo(settings.environment) and not settings.require_gateway_signature:
+        return bool(x_user_email)
+    # Sin secreto y sin exigir firma el servicio no puede verificar nada y ya
+    # confía en todos los headers: el email vale como antes, con un WARNING al
+    # arrancar. Así desplegar sin el secreto cargado no corta las vinculaciones.
+    if _sin_como_comprobar_el_email():
         return bool(x_user_email)
     return email_respaldado_por_firma(
         settings.gateway_shared_secret,

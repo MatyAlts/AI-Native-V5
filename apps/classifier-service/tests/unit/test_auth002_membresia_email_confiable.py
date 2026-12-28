@@ -15,7 +15,11 @@ from unittest.mock import MagicMock
 from uuid import UUID, uuid4
 
 import pytest
-from classifier_service.auth import User, get_current_user
+from classifier_service.auth import (
+    User,
+    avisar_si_el_email_no_se_puede_comprobar,
+    get_current_user,
+)
 from classifier_service.config import settings
 from classifier_service.routes import estudio
 from platform_observability import sign_headers, sign_headers_v2
@@ -180,3 +184,43 @@ async def test_en_desarrollo_sin_exigir_firma_el_email_vale_como_siempre(
     monkeypatch.setattr(settings, "environment", "development")
     monkeypatch.setattr(settings, "require_gateway_signature", False)
     assert (await _usuario()).email_confiable
+
+
+# ── Servicio sin secreto: no puede comprobar nada ─────────────────────────
+
+
+async def test_sin_secreto_y_sin_exigir_firma_el_email_vale_como_antes(
+    produccion: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Desplegar sin `GATEWAY_SHARED_SECRET` no corta las vinculaciones."""
+    monkeypatch.setattr(settings, "gateway_shared_secret", "")
+    assert (await _usuario()).email_confiable
+
+
+async def test_con_secreto_el_email_sin_firma_v2_no_es_confiable(produccion: None) -> None:
+    assert not (await _usuario()).email_confiable
+    assert (await _usuario(**_v2(int(time.time())))).email_confiable
+
+
+async def test_sin_secreto_pero_exigiendo_firma_no_hay_email_confiable(
+    produccion: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "gateway_shared_secret", "")
+    monkeypatch.setattr(settings, "require_gateway_signature", True)
+    assert not (await _usuario()).email_confiable
+
+
+def test_aviso_al_arrancar_solo_sin_secreto_y_fuera_de_desarrollo(
+    produccion: None, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def avisos() -> int:
+        caplog.clear()
+        with caplog.at_level(logging.WARNING):
+            avisar_si_el_email_no_se_puede_comprobar()
+        return sum("GATEWAY_SHARED_SECRET" in r.getMessage() for r in caplog.records)
+
+    assert avisos() == 0, "con secreto no avisa"
+    monkeypatch.setattr(settings, "gateway_shared_secret", "")
+    assert avisos() == 1
+    monkeypatch.setattr(settings, "environment", "development")
+    assert avisos() == 0, "en desarrollo es lo normal"

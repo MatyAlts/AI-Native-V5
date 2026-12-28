@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from classifier_service.auth import avisar_si_el_email_no_se_puede_comprobar
 from classifier_service.config import settings
 from classifier_service.observability import setup_observability
 from classifier_service.routes import (
@@ -24,6 +25,7 @@ from classifier_service.services import barrido, pendientes
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     setup_observability(app)
+    avisar_si_el_email_no_se_puede_comprobar()
     # HU-051: barrido de pendientes de clasificar. Recibe la lista viva de
     # tenants de `services/pendientes.py` (los del env + los que hacen POST).
     tarea: asyncio.Task[None] | None = None
