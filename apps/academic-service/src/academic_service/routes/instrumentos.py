@@ -44,13 +44,20 @@ from academic_service.schemas.instrumentos import (
     TestTransferenciaCreate,
     TestTransferenciaOut,
 )
-from academic_service.services.comision_service import assert_comision_access
+from academic_service.services.comision_service import (
+    assert_comision_access,
+    assert_comision_member,
+)
 from academic_service.services.instrumentos_content import (
     CUESTIONARIO_IA_ITEMS,
+    CUESTIONARIO_IA_VERSION,
     PRETEST_AUTOEFICACIA_ITEMS,
+    PRETEST_AUTOEFICACIA_VERSION,
     TEST_TRANSFERENCIA_PROBLEMS,
+    TEST_TRANSFERENCIA_VERSION,
     compute_pretest_autoeficacia_scores,
     evaluate_test_transferencia_answer,
+    exigir_version_vigente,
     get_test_by_id,
     validate_cuestionario_ia_responses,
     validate_pretest_autoeficacia_responses,
@@ -76,7 +83,7 @@ async def get_cuestionario_ia_catalogo(
     """
     _ = user
     return {
-        "instrument_version": "cuestionario-ia-v0.1.0-draft",
+        "instrument_version": CUESTIONARIO_IA_VERSION,
         "items": CUESTIONARIO_IA_ITEMS,
         "draft_notice": (
             "Este instrumento esta en estado DRAFT pendiente de validacion "
@@ -107,6 +114,7 @@ async def create_cuestionario_ia(
     a una comisión ajena y contaminar su cohorte. Comisión ajena → 403.
     """
     await assert_comision_access(db, user, data.comision_id)
+    exigir_version_vigente(data.instrument_version, CUESTIONARIO_IA_VERSION)
     # Validar contenido de respuestas contra catalogo
     errors = validate_cuestionario_ia_responses(data.responses)
     if errors:
@@ -141,7 +149,7 @@ async def create_cuestionario_ia(
 @cuestionario_ia_router.get("/me", response_model=CuestionarioIAOut | None)
 async def get_my_cuestionario_ia(
     comision_id: UUID,
-    instrument_version: str = "cuestionario-ia-v0.1.0-draft",
+    instrument_version: str = CUESTIONARIO_IA_VERSION,
     user: User = Depends(require_permission("instrumento_cuestionario_ia", "read")),
     db: AsyncSession = Depends(get_db),
 ) -> CuestionarioIAOut | None:
@@ -177,7 +185,7 @@ async def get_pretest_catalogo(
     """Devuelve catalogo de items del pretest para renderizar form Likert 1-7."""
     _ = user
     return {
-        "instrument_version": "lishinski-2016-es-utn-v0.1.0-draft",
+        "instrument_version": PRETEST_AUTOEFICACIA_VERSION,
         "items": PRETEST_AUTOEFICACIA_ITEMS,
         "scale": {"min": 1, "max": 7, "type": "likert"},
         "draft_notice": (
@@ -206,6 +214,7 @@ async def create_pretest_autoeficacia(
     escribir (alumno inscripto o staff). Comisión ajena → 403.
     """
     await assert_comision_access(db, user, data.comision_id)
+    exigir_version_vigente(data.instrument_version, PRETEST_AUTOEFICACIA_VERSION)
     errors = validate_pretest_autoeficacia_responses(data.responses)
     if errors:
         raise HTTPException(
@@ -243,7 +252,7 @@ async def create_pretest_autoeficacia(
 @pretest_router.get("/me", response_model=PretestAutoeficaciaOut | None)
 async def get_my_pretest_autoeficacia(
     comision_id: UUID,
-    instrument_version: str = "lishinski-2016-es-utn-v0.1.0-draft",
+    instrument_version: str = PRETEST_AUTOEFICACIA_VERSION,
     user: User = Depends(require_permission("instrumento_pretest_autoeficacia", "read")),
     db: AsyncSession = Depends(get_db),
 ) -> PretestAutoeficaciaOut | None:
@@ -283,7 +292,7 @@ async def get_transferencia_catalogo(
         for problem in TEST_TRANSFERENCIA_PROBLEMS
     ]
     return {
-        "instrument_version": "transfer-test-v0.1.0-draft",
+        "instrument_version": TEST_TRANSFERENCIA_VERSION,
         "problems": sanitized,
         "draft_notice": (
             "Test de transferencia v0.1.0-draft. Contenido pendiente de validacion "
@@ -316,6 +325,7 @@ async def create_test_transferencia(
     escribir (alumno inscripto o staff). Comisión ajena → 403.
     """
     await assert_comision_access(db, user, data.comision_id)
+    exigir_version_vigente(data.instrument_version, TEST_TRANSFERENCIA_VERSION)
     # Validar que el test_id existe en el catalogo
     test_def = get_test_by_id(data.test_id)
     if not test_def:
@@ -357,7 +367,7 @@ async def create_test_transferencia(
 @transferencia_router.get("/me", response_model=list[TestTransferenciaOut])
 async def list_my_transferencia(
     comision_id: UUID,
-    instrument_version: str = "transfer-test-v0.1.0-draft",
+    instrument_version: str = TEST_TRANSFERENCIA_VERSION,
     user: User = Depends(require_permission("instrumento_test_transferencia", "read")),
     db: AsyncSession = Depends(get_db),
 ) -> list[TestTransferenciaOut]:
@@ -391,7 +401,7 @@ MIN_STUDENTS_FOR_COHORT_SUMMARY = 5
 @cuestionario_ia_router.get("/{comision_id}/summary")
 async def get_cuestionario_ia_cohort_summary(
     comision_id: UUID,
-    instrument_version: str = "cuestionario-ia-v0.1.0-draft",
+    instrument_version: str = CUESTIONARIO_IA_VERSION,
     user: User = Depends(require_permission("instrumento_cuestionario_ia", "read")),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
@@ -404,7 +414,11 @@ async def get_cuestionario_ia_cohort_summary(
     + porcentaje de cobertura sobre la cohorte. Analisis por item con
     distribuciones llega en una version posterior cuando el catalogo de
     items este validado coautoralmente.
+
+    Solo para el staff de ESA comisión y la supervisión
+    (`assert_comision_member`): el permiso de rol lo trae toda cuenta.
     """
+    await assert_comision_member(db, user, comision_id)
     # Contar estudiantes con respuesta vigente
     stmt = select(func.count(RespuestaCuestionarioIA.id)).where(
         RespuestaCuestionarioIA.tenant_id == user.tenant_id,
@@ -437,7 +451,7 @@ async def get_cuestionario_ia_cohort_summary(
 @pretest_router.get("/{comision_id}/summary")
 async def get_pretest_cohort_summary(
     comision_id: UUID,
-    instrument_version: str = "lishinski-2016-es-utn-v0.1.0-draft",
+    instrument_version: str = PRETEST_AUTOEFICACIA_VERSION,
     user: User = Depends(require_permission("instrumento_pretest_autoeficacia", "read")),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
@@ -446,7 +460,11 @@ async def get_pretest_cohort_summary(
     K-anonymity gate identico al cuestionario IA. Cuando hay >=5 respuestas,
     expone score promedio + score promedio por sub-escala. No expone scores
     individuales bajo ninguna circunstancia.
+
+    Solo para el staff de ESA comisión y la supervisión
+    (`assert_comision_member`): el permiso de rol lo trae toda cuenta.
     """
+    await assert_comision_member(db, user, comision_id)
     stmt = select(
         func.count(RespuestaPretestAutoeficacia.id),
         func.avg(RespuestaPretestAutoeficacia.total_score),
@@ -483,7 +501,7 @@ async def get_pretest_cohort_summary(
 @transferencia_router.get("/{comision_id}/summary")
 async def get_transferencia_cohort_summary(
     comision_id: UUID,
-    instrument_version: str = "transfer-test-v0.1.0-draft",
+    instrument_version: str = TEST_TRANSFERENCIA_VERSION,
     user: User = Depends(require_permission("instrumento_test_transferencia", "read")),
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, Any]:
@@ -493,7 +511,11 @@ async def get_transferencia_cohort_summary(
     para que se expongan sus metricas. Si experimental tiene 8 y comparison
     tiene 3, solo experimental expone metricas; comparison reporta
     insufficient_data y queda fuera de la comparacion en este reporte.
+
+    Solo para el staff de ESA comisión y la supervisión
+    (`assert_comision_member`): el permiso de rol lo trae toda cuenta.
     """
+    await assert_comision_member(db, user, comision_id)
     # Conteo de estudiantes UNICOS por grupo (no respuestas — un estudiante
     # puede tener varios test_id, pero cuenta como 1 estudiante).
     stmt = (

@@ -66,7 +66,7 @@ Todas las rutas (salvo health) leen la identidad de los headers del [api-gateway
 | `GET/PATCH/DELETE` | `/api/v1/tareas-practicas/{id}` | `tarea_practica:*`; `PATCH` y `DELETE` + membresía de la comisión | Un TP `published` no se edita. |
 | `POST` | `/{id}/publish`, `/{id}/archive` | `tarea_practica:update` + membresía de la comisión | Transiciones de estado. |
 | `POST` | `/{id}/new-version` | `tarea_practica:create` + membresía de la comisión | Clona y enlaza por `parent_tarea_id`. |
-| `GET` | `/{id}/versions` | `tarea_practica:read` | Cadena de versiones con `is_current`. |
+| `GET` | `/{id}/versions` | `tarea_practica:read` + acceso a la comisión | Cadena de versiones con `is_current`. Exige acceso a la comisión de la TP (staff o alumno inscripto), como el detalle; un alumno ve solo las versiones publicadas, y pedir un borrador da 404. |
 | `GET` | `/{id}/test-cases?include_hidden=` | `tarea_practica:read` | Casos de prueba. Exige acceso a la comisión del TP (`assert_comision_access`): el alumno inscripto ve los públicos de un TP publicado; los ocultos (`include_hidden=true`) son para el staff de esa comisión o supervisión ([ADR-034](../adr/034-test-cases-jsonb-en-tp.md)). |
 | `GET`, `POST`, `PATCH`, `DELETE` | `/{id}/ejercicios[/{ejercicio_id}]` | `tarea_practica:read/update`; las escrituras + membresía de la comisión | Ejercicios del TP (tabla `tp_ejercicios`), saneados para el alumno. |
 | `POST` | `/api/v1/tareas-practicas/generate` | `tarea_practica:create` | Borrador de TP con IA ([ADR-036](../adr/036-tp-gen-caller-academic-service.md)): prompt de governance + contexto RAG + ai-gateway. Exige además ser staff de alguna comisión de la materia del pedido, o supervisión; un `comision_id` en el pedido pide ser staff de esa comisión, y la consigna de una plantilla se usa solo si es de esa materia. |
@@ -98,7 +98,7 @@ Los dos `/generate` pasan por la admisión de [`services/generacion_ia.py`](../.
 | Método | Ruta | Qué hace |
 |---|---|---|
 | `POST` | `/api/v1/bulk/{entity}?dry_run=` | CSV multipart. `entity` ∈ `facultades`, `carreras`, `planes`, `materias`, `periodos`, `comisiones`, `tareas_practicas`, `inscripciones`. Exige `<recurso>:create`. Con `dry_run=true` solo valida ([ADR-029](../adr/029-bulk-import-inscripciones.md)). |
-| `GET /catalogo`, `POST`, `GET /me`, `GET /{comision_id}/summary` | `/api/v1/instrumentos/cuestionario-ia`, `/pretest-autoeficacia`, `/transferencia` | Instrumentos de investigación: catálogo de preguntas, respuesta del alumno, respuesta propia y resumen por comisión. Permisos `instrumento_*`. |
+| `GET /catalogo`, `POST`, `GET /me`, `GET /{comision_id}/summary` | `/api/v1/instrumentos/cuestionario-ia`, `/pretest-autoeficacia`, `/transferencia` | Instrumentos de investigación: catálogo de preguntas, respuesta del alumno, respuesta propia y resumen por comisión. Permisos `instrumento_*`. El `POST` exige la versión vigente del instrumento (`services/instrumentos_content.py`: `CUESTIONARIO_IA_VERSION`, `PRETEST_AUTOEFICACIA_VERSION`, `TEST_TRANSFERENCIA_VERSION`); otra da 422 `version_no_vigente`. El `summary` es solo para el staff de esa comisión y la supervisión. El grupo del test de transferencia (`group_assignment`) sigue viniendo del pedido: no hay dato en la base contra el que validarlo. |
 
 ### Health
 
