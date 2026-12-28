@@ -54,8 +54,9 @@ El caller no puede elegir imagen, banderas, límites ni montajes: todo está fij
 
 Cada corrida es un `docker run --rm` con:
 
-- `--network=none`, `--read-only` con `--tmpfs=/work` (64 MB), `--cap-drop=ALL`, `--security-opt=no-new-privileges`, `--user` no root, `--log-driver=none`;
-- `--memory`, `--cpus` y `--pids-limit` desde la configuración;
+- `--network=none`, `--read-only` con `--tmpfs=/work` (64 MB, `noexec,nosuid,nodev`: guarda el fuente y los `.class`, no ejecutables), `--cap-drop=ALL`, `--security-opt=no-new-privileges`, `--user` no root, `--log-driver=none`, `--pull=never` (una corrida no descarga imágenes);
+- `--memory`, `--memory-swap` (igual a `--memory`: sin swap), `--cpus` y `--pids-limit` desde la configuración; `--ulimit nofile=512` y `--ulimit fsize` de 64 MB;
+- `-e SRC` sin valor: el fuente va en el entorno del proceso `docker`, no en su línea de comandos;
 - `--name=exec-<uuid>`: al vencer el wall time se hace `docker kill` del **contenedor** por nombre, no solo del CLI (con `--rm`, matar el CLI dejaba el contenedor vivo).
 
 Con `episode_id`, los lenguajes de `executor.LENGUAJES_DE_NAVEGADOR` (`python`, `pseint`) **no se ejecutan**: todos los casos salen `skipped` (`executor.sin_ejecutar`) y no se emite evento. La salida se compara con `normalize_output`/`outputs_match` de `docker_runner.py`, que tiene que dar el mismo veredicto que [`packages/contracts/src/comparacionSalida.ts`](../../packages/contracts/src/comparacionSalida.ts); los ata [`tests/fixtures/paridad-salida.json`](../../tests/fixtures/paridad-salida.json). La excepción por caso es `ignorar_tildes`.

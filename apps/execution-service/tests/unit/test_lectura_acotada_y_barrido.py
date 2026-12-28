@@ -91,7 +91,8 @@ async def test_salida_sin_fin_se_corta_y_se_mata_el_contenedor(
     muertos = _parchar(monkeypatch, proc)
 
     r = await asyncio.wait_for(
-        docker_runner._correr(["docker", "run", "img"], "", compila=True), timeout=5
+        docker_runner._correr(["docker", "run", "img"], "", source_code="x", compila=True),
+        timeout=5,
     )
 
     assert r.salida_excedida is True
@@ -110,7 +111,7 @@ async def test_salida_corta_pasa_intacta_y_sin_kill(monkeypatch: pytest.MonkeyPa
     proc = _Proceso(out_infinita=False, err_infinita=False, out=b"Hola\n42\n")
     muertos = _parchar(monkeypatch, proc)
 
-    r = await docker_runner._correr(["docker", "run", "img"], "", compila=True)
+    r = await docker_runner._correr(["docker", "run", "img"], "", source_code="x", compila=True)
 
     assert r.stdout == "Hola\n42\n"
     assert r.salida_excedida is False
@@ -122,7 +123,7 @@ async def test_salida_justo_en_el_tope_no_se_corta(monkeypatch: pytest.MonkeyPat
     proc = _Proceso(out_infinita=False, err_infinita=False, out=b"a" * LIMITE)
     muertos = _parchar(monkeypatch, proc)
 
-    r = await docker_runner._correr(["docker", "run", "img"], "", compila=True)
+    r = await docker_runner._correr(["docker", "run", "img"], "", source_code="x", compila=True)
 
     assert r.salida_excedida is False
     assert len(r.stdout) == LIMITE
@@ -130,9 +131,9 @@ async def test_salida_justo_en_el_tope_no_se_corta(monkeypatch: pytest.MonkeyPat
 
 
 def test_el_contenedor_lleva_etiqueta_y_limite_interno() -> None:
-    java = docker_runner._docker_args("class Main {}")
-    py = docker_runner._docker_args_python("print(1)")
-    pse = docker_runner._docker_args_pseint("x")
+    java = docker_runner._docker_args()
+    py = docker_runner._docker_args_python()
+    pse = docker_runner._docker_args_pseint()
     for args in (java, py, pse):
         assert "--label=sandbox=exec" in args
         assert "timeout -s KILL" in args[-1]

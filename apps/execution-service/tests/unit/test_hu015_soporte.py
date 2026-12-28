@@ -20,20 +20,22 @@ COMANDO_JAVA = (
 
 
 def test_el_comando_de_java_no_cambio() -> None:
-    args = docker_runner._docker_args("class Main {}")
+    args = docker_runner._docker_args()
     assert args[-3:] == ["sh", "-c", COMANDO_JAVA]
     assert args[-4] == settings.java_image
     assert not any(a.startswith("PRELUDIO=") for a in args)
 
 
 def test_python_usa_su_imagen_y_el_preludio() -> None:
-    args = docker_runner._docker_args_python("print(1)")
+    args = docker_runner._docker_args_python()
     assert args[args.index(settings.python_image) + 1 : args.index(settings.python_image) + 3] == [
         "sh",
         "-c",
     ]
     assert f"PRELUDIO={docker_runner._PRELUDIO_PYTHON}" in args
-    assert "SRC=print(1)" in args
+    # El fuente viaja por el entorno del CLI: en los argumentos va solo el nombre.
+    assert args[args.index("SRC") - 1] == "-e"
+    assert not any(a.startswith("SRC=") for a in args)
 
 
 def test_el_preludio_no_imprime_el_prompt(capsys, monkeypatch, tmp_path) -> None:

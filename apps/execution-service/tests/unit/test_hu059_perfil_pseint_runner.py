@@ -35,7 +35,7 @@ def test_c05_el_comando_del_runner_es_el_punto_de_entrada_sin_opciones(monkeypat
     monkeypatch.setattr(
         settings, "pseint_image", "ghcr.io/ejemplo/pseint-sandbox@sha256:" + "0" * 64
     )
-    args = docker_runner._docker_args_pseint('Algoritmo a\n\tEscribir "hola"\nFinAlgoritmo\n')
+    args = docker_runner._docker_args_pseint()
     comando = " ".join(args[args.index(settings.pseint_image) + 1 :])
     assert comando.endswith("node /opt/pseint/run.js"), comando
     assert "perfil" not in comando.lower() and "--" not in comando.split("run.js")[-1]

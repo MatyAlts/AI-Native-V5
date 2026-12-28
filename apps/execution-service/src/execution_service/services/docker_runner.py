@@ -35,6 +35,10 @@ Todos desde el arranque, no agregados despues:
   --security-opt no-new-privileges   no puede escalar via setuid
   --user                      no corre como root dentro del contenedor
   --memory / --cpus / --pids-limit   limites por corrida, explicitos
+  --memory-swap / --ulimit    sin swap; tope de archivos abiertos y de tamaño
+  --pull=never                una corrida no descarga imagenes
+  tmpfs noexec                /work guarda fuente y .class, no ejecutables
+  -e SRC (sin valor)          el fuente no queda en la linea de comandos
   timeout externo             `docker run` tambien se puede colgar
   --name + docker kill        al vencer el wall-time se mata el CONTENEDOR,
                               no solo el CLI (HU-015, C08)
@@ -45,6 +49,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import os
 import re
 import unicodedata
 from collections.abc import Awaitable, Callable
@@ -184,10 +189,9 @@ def _limite_interno() -> str:
     return f"timeout -s KILL {int(settings.execution_wall_time_limit_seconds) + 2}"
 
 
-def _docker_args(source_code: str) -> list[str]:
+def _docker_args() -> list[str]:
     """`docker run` de Java. El comando no cambio con HU-015."""
     return _docker_args_base(
-        source_code,
         imagen=settings.java_image,
         # Se compila y ejecuta en /work (tmpfs). El exit code 101 se reserva
         # para "no compilo", que es distinto de "el programa fallo".
@@ -234,21 +238,20 @@ _PRELUDIO_PYTHON = (
 )
 
 
-def _docker_args_python(source_code: str) -> list[str]:
+def _docker_args_python() -> list[str]:
     """`docker run` de Python: mismas banderas que Java, otra imagen y comando.
 
     No hay paso de compilacion: un `SyntaxError` es un error de ejecucion
     (`exit_code` != 0), y el 101 no significa nada especial (ver `run_python`).
     """
     return _docker_args_base(
-        source_code,
         imagen=settings.python_image,
         comando=f'printf %s "$SRC" > main.py && {_limite_interno()} python3 -c "$PRELUDIO"',
         env_extra={"PRELUDIO": _PRELUDIO_PYTHON},
     )
 
 
-def _docker_args_pseint(source_code: str) -> list[str]:
+def _docker_args_pseint() -> list[str]:
     """`docker run` de PSeInt (HU-030): mismas banderas, otra imagen y comando.
 
     La imagen trae el mismo interprete que corre en el navegador
@@ -258,14 +261,17 @@ def _docker_args_pseint(source_code: str) -> list[str]:
     paso del limite de pasos, y 0 si termino bien.
     """
     return _docker_args_base(
-        source_code,
         imagen=settings.pseint_image,
         comando=f"{_limite_interno()} node /opt/pseint/run.js",
     )
 
 
+# Limites por contenedor que no dependen de la configuracion.
+_MAX_ARCHIVOS_ABIERTOS = 512
+_MAX_BYTES_POR_ARCHIVO = 64 * 1024 * 1024
+
+
 def _docker_args_base(
-    source_code: str,
     *,
     imagen: str,
     comando: str,
@@ -309,18 +315,32 @@ def _docker_args_base(
         # Aca no perdemos nada: la salida del alumno viaja por el pipe, que es
         # de donde la leemos. El log del daemon es una copia que nadie consulta.
         "--log-driver=none",
+        # La imagen ya esta en el host (el runner la baja al arrancar, fijada
+        # por digest). Una corrida nunca dispara una descarga: si falta, falla.
+        "--pull=never",
         f"--memory={settings.execution_memory_limit_kb}k",
+        # Igual a `--memory`: sin swap. Sin esto el contenedor puede usar otro
+        # tanto de swap del host y el limite de memoria vale el doble.
+        f"--memory-swap={settings.execution_memory_limit_kb}k",
         # CPUs por contenedor, explicito. NO derivado del limite de tiempo: eso
         # acoplaba dos cosas independientes y hacia que subir el timeout
         # multiplicara el consumo de CPU en silencio, tirando abajo el techo de
         # concurrencia. Ver el comentario en `config.execution_cpu_shares`.
         f"--cpus={settings.execution_cpu_shares:.2f}",
         f"--pids-limit={settings.execution_max_processes}",
+        # Descriptores abiertos y tamaño maximo de un archivo escrito. El tmpfs
+        # ya acota el total; esto acota cada archivo y la cantidad de abiertos.
+        f"--ulimit=nofile={_MAX_ARCHIVOS_ABIERTOS}:{_MAX_ARCHIVOS_ABIERTOS}",
+        f"--ulimit=fsize={_MAX_BYTES_POR_ARCHIVO}:{_MAX_BYTES_POR_ARCHIVO}",
         "--read-only",
         # Escribible pero acotado: javac necesita escribir los .class. `mode=1777`
         # es lo que hace falta para que el usuario sin privilegios pueda escribir
         # — el tmpfs se monta como root y sin esto `cp` da "Permission denied".
-        "--tmpfs=/work:rw,size=64m,exec,mode=1777",
+        #
+        # `noexec`: ahi se escriben el fuente y los `.class`, que el interprete
+        # LEE; ninguno de los tres lenguajes ejecuta un binario desde /work.
+        # `nosuid` y `nodev` por la misma razon: no hacen falta.
+        "--tmpfs=/work:rw,size=64m,noexec,nosuid,nodev,mode=1777",
         "--cap-drop=ALL",
         "--security-opt=no-new-privileges",
         f"--user={CONTAINER_USER}",
@@ -340,8 +360,13 @@ def _docker_args_base(
         #
         # Por ENV anda igual containerizado o no, que es lo que cierra la
         # asimetria dev/prod de raiz.
+        #
+        # `-e SRC` SIN valor: el CLI de Docker toma el valor de su propio
+        # entorno, que le pone `_correr`. Con `-e SRC=<codigo>` el codigo del
+        # alumno quedaba en la linea de comandos del `docker run`, visible en la
+        # lista de procesos del runner mientras durara la corrida.
         "-e",
-        f"SRC={source_code}",
+        "SRC",
         *env,
         "-w",
         "/work",
@@ -385,7 +410,7 @@ async def run_python(source_code: str, stdin: str = "") -> DockerRunResult:
             settings.execution_max_concurrent_runs,
         )
     async with semaforo:
-        return await _correr(_docker_args_python(source_code), stdin, compila=False)
+        return await _correr(_docker_args_python(), stdin, source_code=source_code, compila=False)
 
 
 async def run_pseint(source_code: str, stdin: str = "") -> DockerRunResult:
@@ -405,12 +430,12 @@ async def run_pseint(source_code: str, stdin: str = "") -> DockerRunResult:
             settings.execution_max_concurrent_runs,
         )
     async with semaforo:
-        return await _correr(_docker_args_pseint(source_code), stdin, compila=True)
+        return await _correr(_docker_args_pseint(), stdin, source_code=source_code, compila=True)
 
 
 async def _run_java_sin_techo(source_code: str, stdin: str = "") -> DockerRunResult:
     """El cuerpo real. Separado para que el wall-time NO cuente la espera."""
-    return await _correr(_docker_args(source_code), stdin, compila=True)
+    return await _correr(_docker_args(), stdin, source_code=source_code, compila=True)
 
 
 # Techo del `docker kill` de limpieza. Corto a proposito: si el daemon no
@@ -494,8 +519,13 @@ async def _escribir_stdin(proc: asyncio.subprocess.Process, datos: bytes) -> Non
             proc.stdin.close()
 
 
-async def _correr(args: list[str], stdin: str, *, compila: bool) -> DockerRunResult:
+async def _correr(
+    args: list[str], stdin: str, *, source_code: str, compila: bool
+) -> DockerRunResult:
     """Lanza el `docker run` y aplica el wall-time.
+
+    El fuente viaja en el entorno del CLI (`SRC`), no en sus argumentos: el
+    `-e SRC` de `_docker_args_base` lo reenvia al contenedor.
 
     `compila=True` (Java y PSeInt): el 101 es "no compila".
     `compila=False` (Python): el 101 no se lee como fallo de compilacion. Un
@@ -512,6 +542,7 @@ async def _correr(args: list[str], stdin: str, *, compila: bool) -> DockerRunRes
         stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.PIPE,
+        env={**os.environ, "SRC": source_code},
     )
 
     async def _cortar() -> None:
