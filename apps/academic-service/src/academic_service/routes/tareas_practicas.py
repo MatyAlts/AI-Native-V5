@@ -790,8 +790,20 @@ async def list_tarea_practica_versions(
     user: User = Depends(require_permission("tarea_practica", "read")),
     db: AsyncSession = Depends(get_db),
 ) -> list[TareaPracticaVersionRef]:
+    """Cadena de versiones de una TP.
+
+    Además del permiso de rol, exige acceso a la comisión de la TP (staff o
+    alumno inscripto), como el detalle. Un alumno ve solo las versiones
+    publicadas; si la TP pedida no lo está, 404.
+    """
     svc = TareaPracticaService(db)
+    ancla = await svc.get(tarea_id)
+    is_staff = await assert_comision_access(db, user, ancla.comision_id)
+    if not is_staff and ancla.estado != "published":
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No encontrada")
     chain = await svc.list_versions(tarea_id)
+    if not is_staff:
+        chain = [t for t in chain if t.estado == "published"]
 
     latest_published_version: int | None = None
     for t in chain:

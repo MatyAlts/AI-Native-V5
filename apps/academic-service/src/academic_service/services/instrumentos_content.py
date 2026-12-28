@@ -28,6 +28,30 @@ from __future__ import annotations
 
 from typing import Any
 
+# Versión VIGENTE de cada instrumento. Es la única que el servidor acepta en una
+# respuesta: la unicidad de la respuesta incluye la versión, así que aceptar una
+# cualquiera dejaba responder de nuevo inventando otra. Al publicar una versión
+# nueva se cambia acá (y el default de la columna en `models/instrumentos.py`).
+CUESTIONARIO_IA_VERSION = "cuestionario-ia-v0.1.0-draft"
+PRETEST_AUTOEFICACIA_VERSION = "lishinski-2016-es-utn-v0.1.0-draft"
+TEST_TRANSFERENCIA_VERSION = "transfer-test-v0.1.0-draft"
+
+
+def exigir_version_vigente(recibida: str, vigente: str) -> None:
+    """422 si la versión del pedido no es la vigente del instrumento."""
+    from fastapi import HTTPException, status
+
+    if recibida != vigente:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={
+                "code": "version_no_vigente",
+                "message": f"La versión vigente de este instrumento es {vigente}.",
+                "instrument_version": vigente,
+            },
+        )
+
+
 # ============================================================================
 # CUESTIONARIO IA PREVIA (P2-2)
 # Version: cuestionario-ia-v0.1.0-draft

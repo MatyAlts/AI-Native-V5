@@ -21,6 +21,9 @@ _INVITE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
 # alumno no lo usa: deja el estado que tenía.
 ESTADO_BAJA_POR_STAFF = "baja"
 
+# Estados de una inscripción que el canje del código no pisa al reactivarla.
+ESTADOS_QUE_SE_CONSERVAN = frozenset({"aprobado", "desaprobado"})
+
 try:
     _ZONA_ARGENTINA: timezone | ZoneInfo = ZoneInfo("America/Argentina/Buenos_Aires")
 except ZoneInfoNotFoundError:  # pragma: no cover - depende de la imagen
@@ -766,7 +769,10 @@ class ComisionService:
 
         if previa is not None:
             previa.deleted_at = None
-            previa.estado = "activa"
+            # Salir y volver no borra un resultado de cursada: quien estaba
+            # aprobado o desaprobado lo sigue estando. El resto vuelve a activa.
+            if previa.estado not in ESTADOS_QUE_SE_CONSERVAN:
+                previa.estado = "activa"
             self.session.add(
                 AuditLog(
                     tenant_id=comision.tenant_id,
