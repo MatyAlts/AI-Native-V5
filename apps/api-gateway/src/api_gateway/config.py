@@ -99,6 +99,10 @@ class Settings(BaseSettings):
     rate_limit_default: str = "100/minute"
     rate_limit_enabled: bool = True
 
+    # Procesos de uvicorn (la misma variable que lee uvicorn). Con mas de uno,
+    # el cupo por usuario se cuenta en Redis para que sea uno solo.
+    web_concurrency: int = 1
+
     # Limite por IP, ANTES de validar el token (ANV5-GW-002). Cuenta todo
     # pedido, tambien el que termina en 401, con el mismo contador en Redis y
     # la misma politica que el limite por path (si Redis falla, deja pasar).

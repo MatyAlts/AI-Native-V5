@@ -160,6 +160,14 @@ trabajo). Las variables que un servicio no declara se ignoran sin aviso.
 | `OTEL_ENDPOINT` | Las métricas y trazas salen por OTLP push. Sin collector desplegado no hay métricas en prod: se trabaja con logs y Sentry. |
 | `CORS_ORIGINS` | En el api-gateway es una cadena CSV. En los demás servicios es una lista y se carga como JSON (`["https://..."]`); como el navegador solo habla con el gateway, en los servicios internos puede quedar vacía. |
 
+**Procesos por servicio.** `academic-service` y `api-gateway` corren con 2
+procesos de uvicorn (`WEB_CONCURRENCY`, definida en su Dockerfile; se puede
+cambiar en el panel). Cada proceso de `academic-service` puede abrir hasta 8
+conexiones a Postgres: revisar `max_connections` antes de subirla. Con 2 o más,
+el `api-gateway` cuenta el cupo por usuario en Redis y, con
+`DOCENTE_POR_MEMBRESIA` prendida, un docente recién vinculado puede tardar
+hasta `DOCENTE_MEMBRESIA_CACHE_TTL` segundos en ver su rol.
+
 **Validación de arranque.** Con `ENVIRONMENT` distinto de `development`, `dev`,
 `test` o `testing` (también vacía o sin cargar), estos servicios no arrancan si
 falta algo, y el log nombra las variables sin mostrar valores:
