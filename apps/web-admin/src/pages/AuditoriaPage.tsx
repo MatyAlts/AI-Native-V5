@@ -15,7 +15,7 @@
  */
 import { Button, PageContainer } from "@platform/ui"
 import { type ReactNode, useState } from "react"
-import { type ChainVerificationResult, HttpError, auditApi } from "../lib/api"
+import { type ChainVerificationResult, HttpError, auditApi, estadoDeCadena } from "../lib/api"
 import { helpContent } from "../utils/helpContent"
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -255,7 +255,114 @@ export function AuditoriaPage(): ReactNode {
   )
 }
 
+function fechaCorta(iso: string): string {
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return iso
+  return d.toLocaleString("es-AR", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  })
+}
+
+/**
+ * Cadena con huecos registrados (ANV5-CTR-006): los eventos guardados encadenan
+ * bien pero faltan `seq` que la ingesta descarto y dejo anotados. No es una
+ * cadena rota y no se muestra como tal.
+ */
+function HuecosRegistradosCard({ result }: { result: ChainVerificationResult }): ReactNode {
+  const huecos = result.huecos_registrados ?? []
+  const faltan = result.seqs_faltantes ?? 0
+  return (
+    <div
+      data-testid="audit-result"
+      data-valid="false"
+      data-estado-cadena="con_huecos_registrados"
+      data-events-count={String(result.events_count)}
+      className="rounded-lg border p-5 bg-warning-soft border-warning/35 text-warning"
+    >
+      <div className="flex flex-wrap items-baseline gap-3">
+        <span className="text-2xl">HUECOS</span>
+        <span className="font-medium">Cadena con huecos registrados</span>
+      </div>
+      <p className="text-sm mt-2">
+        Los eventos guardados encadenan bien, pero{" "}
+        {faltan === 1 ? "falta 1 evento" : `faltan ${faltan} eventos`} que la ingesta descarto. Cada
+        faltante tiene su registro.
+      </p>
+
+      <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-2 text-sm">
+        <div>
+          <dt className="text-xs uppercase opacity-60">Episode ID</dt>
+          <dd className="font-mono break-all">{result.episode_id}</dd>
+        </div>
+        <div>
+          <dt className="text-xs uppercase opacity-60">Eventos guardados</dt>
+          <dd className="font-mono">{result.events_count}</dd>
+        </div>
+        <div>
+          <dt className="text-xs uppercase opacity-60">Estado de la cadena</dt>
+          <dd className="font-mono">con_huecos_registrados</dd>
+        </div>
+        <div>
+          <dt className="text-xs uppercase opacity-60">Eventos que faltan</dt>
+          <dd className="font-mono">{faltan}</dd>
+        </div>
+        <div className="col-span-2">
+          <dt className="text-xs uppercase opacity-60">integrity_compromised (flag persistente)</dt>
+          <dd className="font-mono">{result.integrity_compromised ? "true" : "false"}</dd>
+        </div>
+      </dl>
+
+      {huecos.length > 0 && (
+        <div className="mt-4 overflow-x-auto rounded-md border border-border-soft bg-surface text-body">
+          <table className="w-full min-w-[420px] text-xs" data-testid="audit-huecos">
+            <caption className="px-3 pt-2 text-left text-[11px] font-semibold uppercase tracking-wide text-muted">
+              Huecos registrados
+            </caption>
+            <thead>
+              <tr className="text-left text-[11px] text-muted">
+                <th className="px-3 py-1.5 font-semibold">Seq</th>
+                <th className="px-3 py-1.5 font-semibold">Causa</th>
+                <th className="px-3 py-1.5 font-semibold">Descartado</th>
+                <th className="px-3 py-1.5 font-semibold">Registro</th>
+              </tr>
+            </thead>
+            <tbody>
+              {huecos.map((h) => (
+                <tr
+                  key={h.dead_letter_id}
+                  className="border-t border-border-soft whitespace-nowrap"
+                >
+                  <td className="px-3 py-1.5 font-mono">
+                    {h.seq_desde === h.seq_hasta ? h.seq_desde : `${h.seq_desde}–${h.seq_hasta}`}
+                  </td>
+                  <td className="px-3 py-1.5 font-mono">{h.causa}</td>
+                  <td className="px-3 py-1.5">{fechaCorta(h.descartado_en)}</td>
+                  <td className="px-3 py-1.5 font-mono">dead_letters #{h.dead_letter_id}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <p className="mt-4 rounded border border-border-soft bg-surface px-3 py-2 text-xs text-body">
+        <strong>Que significa.</strong> Que la traza esta incompleta, no que alguien la haya
+        adulterado. Un evento no entro en la cadena por una falla de la plataforma y quedo anotado
+        con su causa. Los eventos que si estan no fueron modificados. Un episodio asi se cierra sin
+        constancia externa.
+      </p>
+    </div>
+  )
+}
+
 function VerificationResultCard({ result }: { result: ChainVerificationResult }): ReactNode {
+  const estado = estadoDeCadena(result)
+  if (estado === "con_huecos_registrados") return <HuecosRegistradosCard result={result} />
   const ok = result.valid && !result.integrity_compromised
   const compromisedNotFailingNow = !result.valid ? false : result.integrity_compromised
 
@@ -263,6 +370,7 @@ function VerificationResultCard({ result }: { result: ChainVerificationResult })
     <div
       data-testid="audit-result"
       data-valid={result.valid ? "true" : "false"}
+      data-estado-cadena={estado}
       data-events-count={String(result.events_count)}
       className={`rounded-lg border p-5 ${
         ok
@@ -288,8 +396,12 @@ function VerificationResultCard({ result }: { result: ChainVerificationResult })
           <dd className="font-mono break-all">{result.episode_id}</dd>
         </div>
         <div>
-          <dt className="text-xs uppercase opacity-60">Eventos</dt>
+          <dt className="text-xs uppercase opacity-60">Eventos guardados</dt>
           <dd className="font-mono">{result.events_count}</dd>
+        </div>
+        <div className="col-span-2">
+          <dt className="text-xs uppercase opacity-60">Estado de la cadena</dt>
+          <dd className="font-mono">{estado}</dd>
         </div>
         <div>
           <dt className="text-xs uppercase opacity-60">Cadena valida</dt>

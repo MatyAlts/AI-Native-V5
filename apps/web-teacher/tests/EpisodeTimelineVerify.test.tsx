@@ -115,6 +115,32 @@ describe("EpisodeTimelineView — verificar cadena", () => {
     expect(res).toHaveTextContent("7")
   })
 
+  test("huecos registrados: no dice 'rota' y aclara que no es adulteracion", async () => {
+    stubFetch({
+      status: 200,
+      body: {
+        episode_id: EP,
+        valid: false,
+        events_count: 41,
+        failing_seq: null,
+        integrity_compromised: true,
+        message: "Faltan 2 eventos registrados",
+        estado_cadena: "con_huecos_registrados",
+        seqs_faltantes: 2,
+        huecos_registrados: [],
+      },
+    })
+    render(<EpisodeTimelineView getToken={getToken} initialEpisodeId={EP} />)
+    await userEvent.click(await screen.findByTestId("timeline-verify"))
+    const res = await screen.findByTestId("timeline-verify-result")
+    expect(res).toHaveAttribute("data-state", "gaps")
+    expect(res).toHaveTextContent("Cadena con huecos registrados · 41 eventos · faltan 2")
+    expect(res).not.toHaveTextContent(/rota/i)
+    expect(screen.getByTestId("timeline-verify-aclaracion")).toHaveTextContent(
+      /no es una adulteración/i,
+    )
+  })
+
   test("error de API (403): muestra el error, no un falso 'integra'", async () => {
     stubFetch({ status: 403, body: { detail: "no sos miembro de la comision" } })
     render(<EpisodeTimelineView getToken={getToken} initialEpisodeId={EP} />)
