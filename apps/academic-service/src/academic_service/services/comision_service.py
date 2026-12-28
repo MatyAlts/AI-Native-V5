@@ -101,6 +101,25 @@ async def comisiones_del_usuario(session: AsyncSession, user_id: UUID) -> set[UU
     return {r[0] for r in rows.all()}
 
 
+async def tiene_asignacion_vigente(session: AsyncSession, user_id: UUID) -> bool:
+    """True si `user_id` es staff vigente de al menos una comisión.
+
+    Mismo criterio que `comisiones_del_usuario` (cualquier rol de staff:
+    titular, adjunto, jtp, ayudante, corrector), sin traer la lista. Lo usa la
+    ruta interna con la que el api-gateway decide si emite el rol `docente`
+    (ANV5-AUTH-001).
+    """
+    fila = await session.execute(
+        select(UsuarioComision.id)
+        .where(
+            UsuarioComision.user_id == user_id,
+            asignacion_vigente(),
+        )
+        .limit(1)
+    )
+    return fila.first() is not None
+
+
 async def assert_comision_member(session: AsyncSession, user: User, comision_id: UUID) -> None:
     """Lanza 403 si `user` no es staff de `comision_id`.
 

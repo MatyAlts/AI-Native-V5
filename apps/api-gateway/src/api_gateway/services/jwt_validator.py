@@ -30,6 +30,8 @@ from typing import Any
 import httpx
 import jwt
 
+from api_gateway.services.membresia_docente import MembresiaDocente
+
 logger = logging.getLogger(__name__)
 
 
@@ -352,7 +354,9 @@ class ClerkJWTValidator(JWTValidator):
         del backend coincide con el student_pseudonym que genera el front.
       - `tenant_id` es fijo (el piloto es un solo tenant) — no viene del token.
       - `roles` base configurable. La distincion real docente/alumno la da
-        `usuarios_comision`/`inscripciones` por identidad (no el token).
+        `usuarios_comision`/`inscripciones` por identidad (no el token). Con
+        `membresia_docente` (flag `DOCENTE_POR_MEMBRESIA`) el rol `docente` no
+        es base: lo recibe solo quien tiene una asignacion vigente.
       - Requiere el claim `email` (configurado en Clerk → Customize session
         token). Es la clave del matching docente y debe venir del token
         validado (no del body, que seria falsificable).
@@ -370,6 +374,7 @@ class ClerkJWTValidator(JWTValidator):
         base_roles: frozenset[str],
         jwks_cache: JWKSCache | None = None,
         admin_emails: frozenset[str] = frozenset(),
+        membresia_docente: MembresiaDocente | None = None,
     ) -> None:
         super().__init__(config, jwks_cache)
         self.fixed_tenant_id = fixed_tenant_id
@@ -378,6 +383,11 @@ class ClerkJWTValidator(JWTValidator):
         # Clerk solo provee `email`; este allowlist permite tener superadmins sin
         # depender de la metadata por-usuario de Clerk (que el validator ignora).
         self.admin_emails = admin_emails
+        # ANV5-AUTH-001 (`DOCENTE_POR_MEMBRESIA`). None = apagado: los roles
+        # base salen tal cual de `base_roles`. Con un resolvedor, `docente`
+        # deja de ser rol base y lo recibe solo quien tiene una asignación
+        # vigente en `usuarios_comision`.
+        self.membresia_docente = membresia_docente
 
     async def validate(self, token: str) -> ValidatedPrincipal:
         try:
@@ -437,6 +447,15 @@ class ClerkJWTValidator(JWTValidator):
         # el allowlist autoriza por email, y un email sin verificar lo puede
         # haber escrito cualquiera.
         roles = self.base_roles
+        if self.membresia_docente is not None:
+            # `docente` por membresía, no por rol base. Vale para toda cuenta,
+            # también las del allowlist de admins: `superadmin` y
+            # `docente_admin` ya cubren todo lo que habilita `docente`, así que
+            # un admin sin asignación no lo necesita. Si el academic-service no
+            # responde, `es_staff` devuelve False y el pedido sigue sin el rol.
+            roles = roles - {"docente"}
+            if await self.membresia_docente.es_staff(derived_user_id, self.fixed_tenant_id):
+                roles = roles | {"docente"}
         if email.lower() in self.admin_emails:
             if email_verified:
                 roles = roles | {"superadmin", "docente_admin"}

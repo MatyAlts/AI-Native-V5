@@ -28,10 +28,14 @@ from starlette.responses import JSONResponse
 from api_gateway.services.jwt_validator import (
     JWTValidationError,
     JWTValidator,
+    ValidatedPrincipal,
     extract_bearer_token,
 )
 
 logger = logging.getLogger(__name__)
+
+# Ruta del academic-service que ata por email las asignaciones docentes.
+RUTA_PERFIL_PROPIO = "/api/v1/users/me/profile"
 
 
 class JWTMiddleware(BaseHTTPMiddleware):
@@ -220,7 +224,30 @@ class JWTMiddleware(BaseHTTPMiddleware):
                 headers.append((b"x-gateway-signature", signature.encode()))
         request.scope["headers"] = headers
 
-        return await _add_request_id(request, call_next)
+        response = await _add_request_id(request, call_next)
+        self._olvidar_membresia_si_se_vinculo(request, principal, response)
+        return response
+
+    def _olvidar_membresia_si_se_vinculo(
+        self, request: Request, principal: ValidatedPrincipal, response: Response
+    ) -> None:
+        """Tras guardar el perfil, la membresía docente se vuelve a preguntar.
+
+        `POST /api/v1/users/me/profile` es donde el academic-service ata por
+        email las asignaciones de un docente recién invitado. Con
+        `DOCENTE_POR_MEMBRESIA` su primer pedido guardó «sin asignación»; sin
+        descartarlo seguiría sin rol `docente` hasta que venza la caché. Con el
+        flag apagado no hay nada que descartar.
+        """
+        membresia = getattr(self.validator, "membresia_docente", None)
+        if membresia is None:
+            return
+        if (
+            request.method == "POST"
+            and request.url.path.rstrip("/") == RUTA_PERFIL_PROPIO
+            and response.status_code < 400
+        ):
+            membresia.olvidar(principal.user_id, principal.tenant_id)
 
 
 async def _add_request_id(request: Request, call_next: Callable) -> Response:

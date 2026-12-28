@@ -173,3 +173,52 @@ async def test_enforce_on_user_id_invalido_400(monkeypatch) -> None:
             tenant_id=uuid4(),
         )
     assert exc.value.status_code == 400
+
+
+# ── ANV5-AUTH-001: la rama del alumno también mira la inscripción ──────
+#
+# `/student/{id}/alerts` devuelve las estadísticas de la cohorte de
+# `comision_id`. Mientras toda cuenta traía `docente`, un alumno caía en la
+# rama de staff y esta no se alcanzaba en producción. Con
+# `DOCENTE_POR_MEMBRESIA` es la rama de todo alumno: pedir el propio pseudónimo
+# con la comisión de otro curso no puede alcanzar.
+
+
+def _con_base_academica(monkeypatch, *, inscripto: bool) -> list[tuple]:
+    monkeypatch.setattr(config.settings, "enforce_comision_access", True)
+    monkeypatch.setattr(config.settings, "academic_db_url", "postgresql://x")
+    vistos: list[tuple] = []
+
+    async def _esta_inscripto(user_id, comision_id, tenant_id) -> bool:
+        vistos.append((user_id, comision_id, tenant_id))
+        return inscripto
+
+    monkeypatch.setattr(routes, "_esta_inscripto", _esta_inscripto)
+    return vistos
+
+
+async def test_estudiante_pide_lo_suyo_en_una_comision_ajena_403(monkeypatch) -> None:
+    _con_base_academica(monkeypatch, inscripto=False)
+    me = uuid4()
+    with pytest.raises(HTTPException) as exc:
+        await routes.require_student_progress_access(
+            student_pseudonym=me,
+            comision_id=uuid4(),
+            x_user_id=str(me),
+            x_user_roles="estudiante",
+            tenant_id=uuid4(),
+        )
+    assert exc.value.status_code == 403
+
+
+async def test_estudiante_inscripto_pide_lo_suyo_ok(monkeypatch) -> None:
+    vistos = _con_base_academica(monkeypatch, inscripto=True)
+    me, comision, tenant = uuid4(), uuid4(), uuid4()
+    await routes.require_student_progress_access(
+        student_pseudonym=me,
+        comision_id=comision,
+        x_user_id=str(me),
+        x_user_roles="estudiante",
+        tenant_id=tenant,
+    )
+    assert vistos == [(me, comision, tenant)]
