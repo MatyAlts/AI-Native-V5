@@ -109,7 +109,8 @@ uv run python -m integrity_attestation_service.workers.attestation_consumer
 # Verificar un directorio de JSONL contra una clave pública
 uv run python scripts/verify-attestations.py \
   --jsonl-dir apps/integrity-attestation-service/attestations/ \
-  --pubkey-pem apps/integrity-attestation-service/dev-keys/dev-public.pem
+  --pubkey-pem apps/integrity-attestation-service/dev-keys/dev-public.pem \
+  --modo-desarrollo
 ```
 
 Tests:
@@ -134,4 +135,5 @@ La suite smoke chequea este servicio como precondición; en local, donde no est�
 - `apps/integrity-attestation-service/dev-keys/` — claves de desarrollo y `regenerate.py` ([README](../../apps/integrity-attestation-service/dev-keys/README.md)).
 - `apps/ctr-service/src/ctr_service/services/attestation_producer.py` — productor.
 - `scripts/verify-attestations.py`, `scripts/verify-attestation-deployment.py`, `scripts/smoke-test-attestation.sh`.
+- El verificador externo (`scripts/verify-attestations.py`) falla ante duplicados en conflicto, rechaza la clave de ejemplo sin `--modo-desarrollo`, admite fijar la huella de la clave (`--huella-sha256`) y cruza el journal con los cierres de la base del CTR o con su exportación `cierres_ctr_v1` (`--exportar-cierres`, `--cruce-export`). Procedimiento en `docs/pilot/auditabilidad-externa.md`.
 - [ADR-021](../adr/021-external-integrity-attestation.md).

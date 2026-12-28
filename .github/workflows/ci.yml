@@ -384,6 +384,10 @@ jobs:
         # no probo nada"`). De 114 tests sin datos, esos dos fueron los UNICOS
         # que avisaron. Los otros 112 se apagaron en silencio y el job seguia
         # verde. Ese patron es el correcto — copialo.
+        #
+        # `tests/scripts/test_verify_attestations.py` va listado a mano: las
+        # pruebas del verificador externo de attestations no necesitan base y
+        # ningun otro job levanta `tests/scripts/` entero.
         run: >-
           uv run pytest
           apps/*/tests/*.py
@@ -392,6 +396,7 @@ jobs:
           apps/academic-service/tests/integration/test_casbin_matrix.py
           apps/academic-service/tests/integration/test_commit_sobre_http_real.py
           packages/*/tests/
+          tests/scripts/test_verify_attestations.py
           -m "not integration" --cov --cov-report=xml --cov-fail-under=60
 
       - name: Upload coverage
