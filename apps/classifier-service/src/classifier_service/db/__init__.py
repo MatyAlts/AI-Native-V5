@@ -16,6 +16,7 @@ from classifier_service.config import settings
 
 _engine: AsyncEngine | None = None
 _session_factory: async_sessionmaker[AsyncSession] | None = None
+_lock_engine: AsyncEngine | None = None
 
 
 def get_engine() -> AsyncEngine:
@@ -35,6 +36,33 @@ def get_engine() -> AsyncEngine:
             # función ANTES de agregar `isolation_level=` acá.
         )
     return _engine
+
+
+def get_lock_engine() -> AsyncEngine:
+    """Engine aparte para los locks por episodio (`services/lock_episodio.py`).
+
+    Quien clasifica un episodio retiene UNA conexión de este engine mientras
+    dura la llamada al juez (segundos, hasta minutos con reintentos). Sale de
+    un pool propio y no del de `get_engine()` para que una ráfaga de cierres
+    no deje sin conexiones al resto del servicio (lecturas, cola de revisión,
+    estudio): el pool de trabajo tiene 8 en total.
+
+    `max_overflow=0`: el tope de conexiones retenidas es exactamente
+    `clasificacion_lock_conexiones`. `pool_timeout` corto: quien no consigue
+    conexión no espera acá, reintenta desde `lock_de_episodio` hasta su plazo.
+    No se usan transacciones sobre tablas: no hace falta `set_config` de RLS.
+    """
+    global _lock_engine
+    if _lock_engine is None:
+        _lock_engine = create_async_engine(
+            settings.classifier_db_url,
+            pool_size=settings.clasificacion_lock_conexiones,
+            max_overflow=0,
+            pool_timeout=1.0,
+            pool_pre_ping=True,
+            echo=settings.db_echo,
+        )
+    return _lock_engine
 
 
 def get_session_factory() -> async_sessionmaker[AsyncSession]:
@@ -60,4 +88,4 @@ async def tenant_session(tenant_id: UUID) -> AsyncIterator[AsyncSession]:
             raise
 
 
-__all__ = ["get_engine", "get_session_factory", "tenant_session"]
+__all__ = ["get_engine", "get_lock_engine", "get_session_factory", "tenant_session"]

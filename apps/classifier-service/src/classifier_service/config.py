@@ -136,6 +136,18 @@ class Settings(BaseSettings):
     # del pipeline) y emitir ADR-052 con el modelo de reglas vigente.
     guardrail_modifier_enabled: bool = False
 
+    # ── Lock por episodio (ANV5-AI-007, `services/lock_episodio.py`) ─────────
+    # Dos clasificaciones del mismo episodio no corren a la vez: la segunda
+    # espera a la primera y sale por el camino idempotente, sin llamar otra vez
+    # al juez. Cuánto espera como mucho; pasado ese plazo responde 202 y el
+    # episodio queda anotado para el barrido (nunca clasifica en paralelo).
+    clasificacion_lock_espera_segundos: float = Field(default=20.0, ge=0)
+    # Conexiones a `classifier_db` reservadas para los locks, aparte del pool
+    # de trabajo: una por episodio que se está clasificando en este proceso.
+    # Es también el tope de clasificaciones simultáneas por proceso; las que
+    # no entran esperan su turno y, pasado el plazo de arriba, van al barrido.
+    clasificacion_lock_conexiones: int = Field(default=6, gt=0)
+
     # ── Barrido de pendientes (HU-051, `services/barrido.py`) ────────────────
     # Reintenta los episodios a los que el POST respondió 202 (el CTR no había
     # guardado el cierre) y recalcula las clasificaciones de las últimas 48 h

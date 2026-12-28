@@ -50,6 +50,14 @@ logger = logging.getLogger(__name__)
 # features['regimen_llm']['prompt_version'] — D1 del design.md).
 PROMPT_VERSION = "eje_fino_v1.2.0"
 
+# Versión del verificador de citas del juez v1 (ANV5-AI-007). El verificador
+# decide si un veredicto REFLEXIVA gobierna o va a revisión, sin que cambie el
+# prompt: por eso se versiona aparte de `PROMPT_VERSION` y se persiste en
+# `features['regimen_llm']['verificador_citas_version']`. Ausente (None) en un
+# veredicto persistido = emitido antes de que existiera el verificador (a una
+# REFLEXIVA le alcanzaba con una evidencia no vacía).
+VERIFICADOR_CITAS_VERSION = "eje_fino_citas_v1"
+
 # Zona gris histórica de colaboradores (se conserva por referencia / compat).
 ZONA_GRIS_SUBGRUPOS = frozenset({"colaborador_reflexivo", "colaborador_funcional"})
 
@@ -238,10 +246,11 @@ RESPONSE_JSON_SCHEMA: dict[str, Any] = {
 #     sería documentación disfrazada de contrato.
 #   - caso 4  (indeterminado)                 → "abstencion_traza_insuficiente" (ESTE COMMIT)
 #   - caso 5  (no evaluable por formato)       → "salida_invalida"
-#     PARCIALMENTE cubierto hoy por "error_parseo" (JSON inválido). El caso
-#     puntual que la tesis exige — cita atribuida a un turno del tutor, o
-#     campo fuera de dominio — NO está implementado (depende de B4). Mismo
-#     tratamiento que el caso 2: constante declarada, sin validador.
+#     Cubierto por "error_parseo" (JSON inválido o campo fuera de dominio) y,
+#     desde ANV5-AI-007, por "salida_invalida": un veredicto REFLEXIVA que
+#     cita como evidencia de V, E o J un texto que el alumno no escribió (una
+#     frase inventada, una paráfrasis o un turno del tutor). Ver
+#     `_cita_no_textual`. Mismo nombre de estado que usan los jueces v2 y v3.
 #   - caso 6  (conflicto de reglas)           → "inconsistente" (ya existía;
 #     es exactamente "el régimen del modelo no coincide con el que la regla
 #     determinista deriva de sus propias dimensiones")
@@ -251,15 +260,17 @@ Estado = Literal[
     "baja_confianza",
     "error_parseo",
     "abstencion_traza_insuficiente",
+    "salida_invalida",
 ]
 
-# Casos 2 y 5 de la Tabla 3.11: brecha declarada, no implementada (ver el
-# comentario de `Estado` arriba). Dependen del pendiente B4 (verificación
-# literal de citas), que no existe en este repo. Se nombran acá para que el
-# día que B4 se construya el estado ya tenga nombre fijado por la tesis, y no
-# se improvise uno nuevo — pero NO se agregan a `Estado` ni a ningún `Literal`
-# vivo, porque hoy ningún camino de código las produce.
+# Caso 2 de la Tabla 3.11: brecha declarada, no implementada (ver el
+# comentario de `Estado` arriba). Se nombra acá para que el día que se
+# construya el estado ya tenga nombre fijado por la tesis, y no se improvise
+# uno nuevo — pero NO se agrega a `Estado` ni a ningún `Literal` vivo, porque
+# hoy ningún camino de código del juez v1 lo produce.
 CASO_2_ESTADO_FUTURO_NO_IMPLEMENTADO = "derivado_evidencia_insuficiente"
+# Caso 5: desde ANV5-AI-007 el juez v1 SÍ lo produce para una cita no textual
+# (está en `Estado`). El nombre de la constante se conserva por compatibilidad.
 CASO_5_ESTADO_FUTURO_NO_IMPLEMENTADO = "salida_invalida"
 
 
@@ -275,6 +286,10 @@ class RegimenLLMResult(BaseModel):
     # Pinneo para reproducibilidad (§4.3 del diseño).
     model_used: str
     prompt_version: str
+    # ANV5-AI-007. Default None a propósito: al releer un veredicto viejo de la
+    # base tiene que quedar «sin dato» (emitido sin verificador de citas), no
+    # la versión actual.
+    verificador_citas_version: str | None = None
 
 
 def normalizar_regimen_llm_persistido(data: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -390,6 +405,66 @@ def _hay_evidencia_citable(raw: RegimenLLMRaw) -> bool:
         d.evidencia.strip()
         for d in (raw.verbalizacion, raw.verificacion, raw.justificacion, raw.autonomia)
     )
+
+
+def _textos_del_alumno_v1(events: list[dict]) -> list[str]:
+    """Lo que el alumno escribió y que `armar_contexto` le muestra al juez v1.
+
+    Mensajes al tutor, anotaciones y el último snapshot de código: lo mismo que
+    entra al mensaje, sin las respuestas del tutor. Una cita solo puede ser
+    textual de algo que el juez leyó, así que se verifica contra esto y no
+    contra toda la traza.
+    """
+    ordenados = sorted(events, key=lambda e: e.get("seq", 0))
+    textos = [
+        (e.get("payload") or {}).get("content") or ""
+        for e in ordenados
+        if e.get("event_type") in ("prompt_enviado", "anotacion_creada")
+    ]
+    ediciones = [e for e in ordenados if e.get("event_type") == "edicion_codigo"]
+    if ediciones:
+        textos.append((ediciones[-1].get("payload") or {}).get("snapshot") or "")
+    return [t for t in textos if t.strip()]
+
+
+def _cita_no_textual(raw: RegimenLLMRaw, events: list[dict]) -> str | None:
+    """Motivo si una evidencia que sostiene REFLEXIVA no es texto del alumno.
+
+    Mira las dimensiones V, E y J marcadas `presente` con evidencia no vacía:
+    el prompt pide ahí «la frase textual del alumno». Cada una tiene que
+    aparecer textual (salvo mayúsculas, espacios, comillas y recortes con
+    «...») en algo que el alumno escribió; se usa el mismo verificador que los
+    jueces v2 y v3 (`juez_v2._cita_textual`). Una frase inventada, una
+    paráfrasis o un turno del tutor no valen.
+
+    Límites declarados del juez v1 (no es el de producción):
+      - Autonomía queda afuera. En los tres ejemplos del prompt v1 su
+        evidencia es una descripción de la conducta («razona los modos sin que
+        se lo pidan») y no una cita; exigirla textual descartaría casi todo
+        veredicto, y cambiar los ejemplos es cambiar el prompt.
+      - Solo se verifica cuando el veredicto es REFLEXIVA, que es la etiqueta
+        que hay que poder auditar. Descartar una SUPERFICIAL por su evidencia
+        la devolvería al proxy conductual, que puede decir «reflexiva» (ver el
+        comentario de la evidencia citable en `clasificar_regimen_llm`).
+    """
+    # Import local: `juez_v2` importa de este módulo.
+    from classifier_service.services.juez_v2 import _cita_textual, _norm
+
+    textos = [_norm(t) for t in _textos_del_alumno_v1(events)]
+    dims = (
+        ("verbalización", raw.verbalizacion),
+        ("verificación", raw.verificacion),
+        ("justificación", raw.justificacion),
+    )
+    for nombre, dim in dims:
+        if dim.presente != "presente" or not dim.evidencia.strip():
+            continue
+        if not _cita_textual(dim.evidencia, textos):
+            return (
+                f"{nombre}: la evidencia {dim.evidencia!r} no aparece textual en lo que "
+                "escribió el alumno (una cita del tutor o una paráfrasis no vale)."
+            )
+    return None
 
 
 def _limpiar_json(texto: str) -> str:
@@ -625,7 +700,7 @@ class CompleteFn(Protocol):
     ) -> Any: ...
 
 
-async def clasificar_regimen_llm(
+async def clasificar_regimen_llm(  # noqa: PLR0911 — un return por estado terminal
     *,
     events: list[dict],
     enunciado: str,
@@ -666,6 +741,7 @@ async def clasificar_regimen_llm(
             razon=razon,
             model_used=model,
             prompt_version=PROMPT_VERSION,
+            verificador_citas_version=VERIFICADOR_CITAS_VERSION,
         )
 
     raw: RegimenLLMRaw | None = None
@@ -800,6 +876,19 @@ async def clasificar_regimen_llm(
             "El régimen del modelo (REFLEXIVA) afirma que hubo razonamiento pero no cita "
             "evidencia en ninguna dimensión. Va a revisión humana.",
         )
+
+    # ANV5-AI-007: la evidencia que sostiene una REFLEXIVA tiene que ser texto
+    # del alumno. Hasta acá alcanzaba con una cadena no vacía: el modelo podía
+    # afirmar REFLEXIVA citando una frase que nadie escribió y el veredicto
+    # gobernaba la etiqueta oficial. Con una cita no textual el veredicto no se
+    # acepta: el llamador conserva el proxy conductual y marca `needs_review`,
+    # igual que con una `salida_invalida` de los jueces v2 y v3.
+    if raw.regimen == "REFLEXIVA":
+        motivo = _cita_no_textual(raw, events)
+        if motivo is not None:
+            return _result(
+                "salida_invalida", None, raw.confianza, raw, f"{motivo} Va a revisión humana."
+            )
 
     if raw.confianza < confianza_min:
         return _result(

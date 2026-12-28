@@ -80,7 +80,7 @@ async def db_session():
 
 @pytest.fixture
 async def app_db(test_db_url, monkeypatch):
-    """Hace que la app real (`tenant_session`) use la base de pruebas.
+    """Hace que la app real (`tenant_session` y el lock por episodio) use la base de pruebas.
 
     Resetea el engine cacheado del módulo `db` antes y después: un engine
     asyncpg creado en el loop de otro test no se puede reusar."""
@@ -90,9 +90,14 @@ async def app_db(test_db_url, monkeypatch):
     monkeypatch.setattr(settings, "classifier_db_url", test_db_url)
     monkeypatch.setattr(db_module, "_engine", None)
     monkeypatch.setattr(db_module, "_session_factory", None)
+    # El engine de los locks por episodio también: con `app_db` el lock es el
+    # de Postgres de verdad (ver `tests/conftest.py`).
+    monkeypatch.setattr(db_module, "_lock_engine", None)
     yield test_db_url
     if db_module._engine is not None:
         await db_module._engine.dispose()
+    if db_module._lock_engine is not None:
+        await db_module._lock_engine.dispose()
 
 
 # ── Estudio de codificación: CTR falso y ayudante HTTP ───────────────────────
