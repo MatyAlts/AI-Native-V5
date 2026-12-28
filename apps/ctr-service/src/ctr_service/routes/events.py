@@ -6,6 +6,9 @@
 - GET  /api/v1/audit/episodes/{id}          alias publico via api-gateway (ADR-031, D.4)
 - POST /api/v1/audit/episodes/{id}/verify   alias publico via api-gateway (ADR-031, D.4)
 
+`verify` distingue tres estados (ANV5-CTR-006): cadena integra, traza
+incompleta con huecos registrados en `dead_letters`, y cadena invalida.
+
 Los endpoints `/api/v1/audit/*` son alias del legacy expuestos al frontend
 web-admin. El prefix `/api/v1/audit` se rutea al ctr-service en el ROUTE_MAP
 del api-gateway, evitando el conflicto con `/api/v1/episodes/*` que apunta
@@ -32,7 +35,7 @@ from ctr_service.auth import (
     require_role,
 )
 from ctr_service.config import settings
-from ctr_service.models import Episode, Event
+from ctr_service.models import DeadLetter, Episode, Event, proximo_seq
 from ctr_service.schemas import (
     ChainVerificationResult,
     ClosedEpisodeMatch,
@@ -40,13 +43,14 @@ from ctr_service.schemas import (
     EventOut,
     EventPublishRequest,
     EventPublishResponse,
+    HuecoRegistrado,
     OpenEpisodeMatch,
 )
 from ctr_service.services import (
     EventProducer,
     shard_of,
 )
-from ctr_service.services.hashing import verify_chain_against_episode
+from ctr_service.services.hashing import MAX_SEQS_LISTADOS, verify_chain_against_episode
 
 logger = logging.getLogger(__name__)
 
@@ -268,6 +272,8 @@ async def get_episode(
         prompt_system_hash=ep.prompt_system_hash,
         classifier_config_hash=ep.classifier_config_hash,
         curso_config_hash=ep.curso_config_hash,
+        seq_perdidos=proximo_seq(ep) - ep.events_count,
+        proximo_seq=proximo_seq(ep),
         events=[EventOut.model_validate(e) for e in events],
     )
 
@@ -335,7 +341,25 @@ async def verify_episode_chain(
         # eslabón declare como anterior el chain_hash real del evento previo.
         tuples.append((event_dict, e.self_hash, e.chain_hash, e.prev_chain_hash))
 
-    check = verify_chain_against_episode(tuples, ep.events_count, ep.last_chain_hash)
+    seq_perdidos = proximo_seq(ep) - ep.events_count
+    check = verify_chain_against_episode(
+        tuples, ep.events_count, ep.last_chain_hash, seq_perdidos=seq_perdidos
+    )
+
+    # ANV5-CTR-006: si faltan `seq`, se buscan los descartes registrados que
+    # los explican. Va despues del bloqueo del episodio (el worker registra el
+    # hueco con el episodio bloqueado) y solo cuando hace falta: una cadena sin
+    # faltantes no consulta `dead_letters`.
+    huecos: list[HuecoRegistrado] = []
+    if check.seqs_faltantes:
+        huecos = await _huecos_registrados(db, episode_id, set(check.seqs_faltantes))
+        check = verify_chain_against_episode(
+            tuples,
+            ep.events_count,
+            ep.last_chain_hash,
+            seq_perdidos=seq_perdidos,
+            huecos_registrados=[(h.seq_desde, h.seq_hasta) for h in huecos],
+        )
 
     return ChainVerificationResult(
         episode_id=episode_id,
@@ -348,7 +372,58 @@ async def verify_episode_chain(
         seq_contiguo=check.seq_contiguo,
         conteo_coincide=check.conteo_coincide,
         ancla_coincide=check.ancla_coincide,
+        estado_cadena=check.estado,
+        seqs_faltantes=len(check.seqs_faltantes),
+        huecos_registrados=huecos,
+        seqs_sin_registro=list(check.seqs_sin_registro[:MAX_SEQS_LISTADOS]),
     )
+
+
+def _causa_registrada(error_reason: str) -> str:
+    """Rotulo `[causa]` con el que el worker encabeza `error_reason`.
+
+    Solo se devuelve el rotulo: el resto del texto es el error interno y no se
+    expone por la API.
+    """
+    if error_reason.startswith("[") and "]" in error_reason:
+        return error_reason[1 : error_reason.index("]")]
+    return "sin_rotulo"
+
+
+async def _huecos_registrados(
+    db: AsyncSession, episode_id: UUID, faltantes: set[int]
+) -> list[HuecoRegistrado]:
+    """Descartes de `dead_letters` del episodio que registran un hueco.
+
+    Devuelve solo los que cubren al menos un `seq` que realmente falta: una
+    fila cuyo rango esta ocupado por eventos persistidos no explica nada.
+    """
+    result = await db.execute(
+        select(DeadLetter)
+        .where(DeadLetter.episode_id == episode_id)
+        .where(DeadLetter.hueco_desde.is_not(None))
+        .where(DeadLetter.hueco_hasta.is_not(None))
+        .order_by(DeadLetter.hueco_desde, DeadLetter.id)
+    )
+    huecos: list[HuecoRegistrado] = []
+    for dl in result.scalars().all():
+        desde, hasta = dl.hueco_desde, dl.hueco_hasta
+        if desde is None or hasta is None or desde > hasta:
+            continue
+        if not any(desde <= s <= hasta for s in faltantes):
+            continue
+        huecos.append(
+            HuecoRegistrado(
+                seq_desde=desde,
+                seq_hasta=hasta,
+                dead_letter_id=dl.id,
+                event_uuid=dl.event_uuid,
+                seq_del_evento=dl.seq,
+                causa=_causa_registrada(dl.error_reason),
+                descartado_en=dl.moved_to_dlq_at,
+            )
+        )
+    return huecos
 
 
 # ADR-031 (D.4): aliases publicos de los endpoints de read/verify del CTR

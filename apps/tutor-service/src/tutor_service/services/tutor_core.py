@@ -262,6 +262,18 @@ _RETRIEVAL_APAGADO = RetrievalResult(
 )
 
 
+def _proximo_seq(ep: dict) -> int:
+    """`seq` que el CTR espera para el próximo evento del episodio.
+
+    ANV5-CTR-006: el ctr-service lo informa en `proximo_seq`
+    (`events_count` más los `seq` que quedaron sin ocupar por eventos
+    descartados; esos números no se reusan). Un CTR que todavía no manda el
+    campo no tiene huecos y vale `events_count`, como antes.
+    """
+    valor = ep.get("proximo_seq")
+    return int(valor) if valor is not None else int(ep["events_count"])
+
+
 def _epoch_de_ts(ts: Any) -> float | None:
     """`ts` ISO-8601 de un evento del CTR (sufijo `Z`) a epoch en segundos."""
     if not isinstance(ts, str):
@@ -1497,8 +1509,8 @@ class TutorCore:
             tenant_id=tenant_id,
             comision_id=comision_id,
             student_pseudonym=UUID(str(ep["student_pseudonym"])),
-            # El worker exige seq == events_count del episodio persistido.
-            seq=int(ep["events_count"]),
+            # El worker exige el próximo seq del episodio persistido.
+            seq=_proximo_seq(ep),
             messages=messages,
             prompt_system_hash=ep["prompt_system_hash"],
             prompt_system_version=prompt_version,
@@ -1516,11 +1528,11 @@ class TutorCore:
             notas=notas,
         )
         await self.sessions.set(state)
-        # FIX A: reponer el contador atómico de seq desde el max seq ya
-        # persistido (events_count). El worker exige `expected_seq ==
-        # events_count`, así que el próximo INCR debe reservar exactamente
-        # events_count — NUNCA resetear a 0 sobre un episodio con historia.
-        await self.sessions.init_seq_counter(episode_id, int(ep["events_count"]))
+        # FIX A: reponer el contador atómico de seq desde el próximo seq que
+        # la cadena espera (`_proximo_seq`: `events_count` más los seq perdidos,
+        # ANV5-CTR-006). El próximo INCR debe reservar exactamente ese número —
+        # NUNCA resetear a 0 sobre un episodio con historia.
+        await self.sessions.init_seq_counter(episode_id, _proximo_seq(ep))
 
         # Métrica: la sesión reaparece como activa.
         tutor_active_sessions_count.add(1)
@@ -2158,7 +2170,7 @@ class TutorCore:
             )
 
         events: list[dict] = ep.get("events") or []
-        seq = int(ep["events_count"])
+        seq = _proximo_seq(ep)
 
         # prompt_system_version no esta en el Episode — se toma del primer evento
         # (`episodio_abierto`, seq=0). Si falta por alguna razon, fallback al default.
