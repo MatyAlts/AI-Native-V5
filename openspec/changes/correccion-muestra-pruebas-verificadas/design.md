@@ -17,5 +17,6 @@
   - la pastilla en sus seis estados (verificado con todas, verificado con fallas, no compila, sin verificar, verificando, sin conteo);
   - el recuadro «Pruebas» con el ejercicio abierto, con y sin verificación;
   - la tabla de textos por motivo.
-- Approval: pending
+- Approval: approved (2026-12-28, by user: aprobación dada de antemano en la instrucción de trabajo autónomo de la noche del 27/12; el usuario todavía no vio este mockup)
 - Preview: rendered (2026-12-28, mockups/previews/desktop-1440.png y movil-390.png)
+- Visual verify: passed (2026-12-28) — en navegador real, con el panel servido por Vite y la API simulada (sin backend). A 1440×900, sin diferencias con el mockup: la pastilla en sus seis estados y el recuadro «Pruebas» con y sin verificación. A 390×844 no se pudo comparar: el panel docente tiene la barra lateral de ancho fijo y a ese ancho la columna de contenido mide unos 86 px; es anterior a este cambio y no se tocó. Sin errores de consola. Capturas en `mockups/verify/` (los `.png` no se versionan). Sin verificar contra el backend real.
