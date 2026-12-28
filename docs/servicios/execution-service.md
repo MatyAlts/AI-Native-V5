@@ -96,6 +96,7 @@ Variables de [`config.py`](../../apps/execution-service/src/execution_service/co
 
 ## 6. Invariantes y gotchas
 
+- **`exec:run:<id>` no lleva tenant en la clave, a propósito** (ADR-067): la entrada guarda `owner_id` y `tenant_id` y el `GET` compara los dos. No quitar esa comparación; la fija `tests/unit/test_aislamiento_entre_tenants.py` con dos tenants. Las cuotas y los turnos sí llevan el tenant en la clave.
 - **El navegador nunca habla con el sandbox**: solo con este servicio, que inyecta los casos ocultos y nunca los devuelve (`tests/unit/test_hidden_cases_no_leak.py`).
 - **El socket de Docker vive solo en el runner.** Un socket-proxy no sirve: permitir `POST /containers/create` es permitir un contenedor privilegiado con `/` montado. Que el runner no sea alcanzable desde afuera no lo garantiza el código: se verifica sobre el despliegue con [`scripts/verificar-despliegue-ejecucion.sh`](../../scripts/verificar-despliegue-ejecucion.sh). Despliegue: [`docs/EASYPANEL-DEPLOY.md`](../EASYPANEL-DEPLOY.md).
 - **Las cuotas fallan cerradas**: sin contador no se ejecuta (503), al revés que el resto de los límites del sistema.

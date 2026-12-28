@@ -73,6 +73,7 @@ Variables de `src/integrity_attestation_service/config.py`:
 
 ## 6. Invariantes y gotchas
 
+- **Una clave y un journal por institución** (ADR-069): hoy hay una sola. El servicio firma el `tenant_id` que venga en el pedido y el `GET` de un día devuelve las líneas de todos los tenants; antes de un segundo tenant, cada institución necesita su instancia, y esa instancia tiene que rechazar pedidos de otro tenant. Qué garantiza y qué no la attestation está en ese ADR.
 - **Buffer canónico bit-exact** (ADR-021, RN-128): cambiar separador, orden, mayúsculas o el formato del `ts` (`Z`, no `+00:00`) rompe la verificación de todo lo firmado. Un cambio de formato exige nuevo `SCHEMA_VERSION`.
 - **Eventualmente consistente**: SLO de 24 h. Su ausencia no bloquea el cierre del episodio; el productor es fail-soft.
 - **Un solo consumer**: el journal agrega con `open("a")` sin lock de archivo. Con dos réplicas puede haber líneas duplicadas. Un duplicado no es un problema de seguridad (las dos firmas validan) y el verificador deduplica por `episode_id`.

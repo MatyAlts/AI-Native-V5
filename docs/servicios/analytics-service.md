@@ -183,6 +183,7 @@ Variables de [`config.py`](../../apps/analytics-service/src/analytics_service/co
 
 ## 7. Invariantes y gotchas
 
+- **Lo que queda en memoria lleva el tenant** (ADR-067): los jobs de export se comparan contra el tenant y el usuario de quien pide, y la clave de los caches de `progression` y `alerts-summary` empieza por el tenant. Lo fija `tests/unit/test_aislamiento_entre_tenants.py` con dos tenants. Un cache o un job nuevo sigue la misma regla.
 - **Identidad por headers del gateway**: todos los endpoints de investigación leen `X-Tenant-Id`/`X-User-Id` vía `Depends`; sin ellos 401.
 - **Con Clerk toda cuenta trae `docente`**: por eso el aislamiento por comisión es por membresía (`usuarios_comision`), no por rol.
 - **Las 3 coherencias se mantienen separadas** en 5 métricas; ningún endpoint las colapsa en un score.

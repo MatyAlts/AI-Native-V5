@@ -91,8 +91,10 @@ async def publish_event(
     es 202 porque la persistencia es asíncrona — el caller recibe el
     message_id para trazabilidad.
     """
-    # Seguridad: tenant_id en el payload debe coincidir con el del user
-    if req.tenant_id != user.tenant_id and "superadmin" not in user.roles:
+    # El tenant del evento es el de la identidad del pedido, sin excepción por
+    # rol: `superadmin` administra su tenant, no los demás (ADR-067). Antes ese
+    # rol podía publicar para cualquier `tenant_id` (ANV5-MT-001).
+    if req.tenant_id != user.tenant_id:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="tenant_id del evento no coincide con el usuario",

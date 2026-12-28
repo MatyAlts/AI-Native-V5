@@ -24,7 +24,7 @@ Todos reciben la identidad por los headers `X-Tenant-Id`, `X-User-Id`, `X-User-R
 
 | Método | Ruta | Quién lo llama | Qué hace |
 |---|---|---|---|
-| POST | `/api/v1/events` | tutor-service | Publica el evento en `ctr.p{shard}` y responde **202** con `message_id` y `partition`. 403 si el `tenant_id` del evento no es el del caller (salvo `superadmin`). La persistencia es asíncrona. |
+| POST | `/api/v1/events` | tutor-service | Publica el evento en `ctr.p{shard}` y responde **202** con `message_id` y `partition`. 403 si el `tenant_id` del evento no es el de la identidad del pedido, sin excepción por rol: `superadmin` es de su tenant (ADR-067). La persistencia es asíncrona. |
 | GET | `/api/v1/episodes/open-match` | tutor-service | Busca un episodio `open`/`paused` del mismo `(alumno, problema, ejercicio)` para reanudarlo en vez de abrir otro. Query: `student_pseudonym`, `problema_id`, `ejercicio_id` opcional. Devuelve `null` si no hay. Solo cuentas de servicio, supervisión o el propio alumno (403 al resto). |
 | GET | `/api/v1/episodes/closed-match` | tutor-service | Igual pero sobre el episodio `closed` más reciente (por `closed_at`, nulos al final). Solo lectura; se usa para heredar el último código al reabrir. Mismo control de acceso. |
 | GET | `/api/v1/episodes/{id}` | servicios internos | Episodio con todos sus eventos ordenados por `seq`. |
@@ -103,6 +103,7 @@ El entrypoint espera a Postgres (TCP) y a Redis (`PING`), corre `alembic upgrade
 
 ## 6. Invariantes y gotchas
 
+- **El tenant sale de la identidad del pedido** (ADR-067, ADR-068): `POST /api/v1/events` rechaza un evento cuyo `tenant_id` no sea el de quien llama, también si es `superadmin`, y toda lectura abre la sesión con ese tenant. El worker, en cambio, toma el tenant del mensaje del stream. Lo fija `tests/unit/test_aislamiento_entre_tenants.py` con dos tenants.
 - **Append-only** (ADR-010): nunca `UPDATE`/`DELETE` de `events`. Lo único mutable es la metadata del `Episode` (estado, contadores, `integrity_compromised`).
 - **Fórmulas de hash** (no tocar; rompen la reproducibilidad):
   - `self_hash` = SHA-256 del JSON canónico del evento sin `self_hash`/`chain_hash`/`prev_chain_hash`, con `sort_keys=True`, `ensure_ascii=False`, `separators=(",", ":")` (`services/hashing.py`, espejo de `packages/contracts/src/platform_contracts/ctr/hashing.py`).
