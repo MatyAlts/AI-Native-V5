@@ -229,6 +229,42 @@ def _passthrough_response_headers(upstream_headers: httpx.Headers) -> dict[str, 
     }
 
 
+async def leer_cuerpo_con_tope(request: Request, tope: int) -> bytes:
+    """Lee el cuerpo del pedido y corta con 413 si pasa de `tope` bytes.
+
+    Con `Content-Length` se decide sin leer nada. Sin él (cuerpo chunked) o si
+    el declarado miente, se lee de a bloques y se corta apenas lo acumulado
+    pasa del tope: el gateway nunca tiene en memoria más que el tope y un
+    bloque (ANV5-GW-002).
+    """
+    demasiado_grande = HTTPException(
+        # Literal: el nombre de la constante cambió entre versiones de Starlette.
+        status_code=413,
+        detail="El cuerpo del pedido supera el tamaño permitido",
+    )
+    declarado = request.headers.get("content-length")
+    if declarado is not None:
+        try:
+            largo = int(declarado)
+        except ValueError:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST, detail="Bad Request"
+            ) from None
+        if largo > tope:
+            logger.warning("cuerpo_rechazado", path=request.url.path, content_length=largo)
+            raise demasiado_grande
+
+    bloques: list[bytes] = []
+    leido = 0
+    async for bloque in request.stream():
+        leido += len(bloque)
+        if leido > tope:
+            logger.warning("cuerpo_rechazado", path=request.url.path, leido=leido)
+            raise demasiado_grande
+        bloques.append(bloque)
+    return b"".join(bloques)
+
+
 @router.api_route(
     "/api/{full_path:path}",
     methods=["GET", "POST", "PATCH", "PUT", "DELETE"],
@@ -265,7 +301,7 @@ async def proxy(full_path: str, request: Request) -> StreamingResponse:
     # directas; uno que llegue desde afuera no se reenvía.
     headers.pop(SERVICE_TOKEN_HEADER.lower(), None)
 
-    body = await request.body()
+    body = await leer_cuerpo_con_tope(request, settings.proxy_max_body_bytes)
 
     # Client httpx COMPARTIDO de larga vida (P-3): creado una vez en el lifespan
     # (`main.py`) y reusado en cada request para no abrir una connection pool

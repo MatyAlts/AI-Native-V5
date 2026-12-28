@@ -2,7 +2,7 @@
 
 ## 1. Qué hace
 
-Es la única puerta de entrada externa de la plataforma. Valida el token del usuario (Clerk o Keycloak, RS256 contra un JWKS), reescribe de forma autoritativa los headers de identidad `X-User-Id`, `X-Tenant-Id`, `X-User-Email`, `X-User-Roles` y `X-User-Realm`, los firma con HMAC si hay secreto compartido, aplica dos capas de rate limit y reenvía cada request al servicio que corresponde según el prefijo del path.
+Es la única puerta de entrada externa de la plataforma. Valida el token del usuario (Clerk o Keycloak, RS256 contra un JWKS), reescribe de forma autoritativa los headers de identidad `X-User-Id`, `X-Tenant-Id`, `X-User-Email`, `X-User-Roles` y `X-User-Realm`, los firma con HMAC si hay secreto compartido, aplica tres capas de rate limit, un tope de tamaño de cuerpo y reenvía cada request al servicio que corresponde según el prefijo del path.
 
 Plano: **transversal**. Los servicios internos confían en los headers que pone el gateway y no vuelven a verificar el token. El viejo `identity-service` quedó deprecado por [ADR-041](../adr/041-deprecacion-identity-service.md): la autenticación vive acá y la autorización fina (Casbin, membresías) en cada servicio.
 
@@ -63,6 +63,10 @@ Notas:
 - Respuestas `text/event-stream` (el chat SSE del tutor) se reenvían chunk a chunk; el resto se bufferea completo. Los headers hop-by-hop (`content-length`, `transfer-encoding`, `connection`) no se propagan.
 - Los query params repetidos se preservan (`multi_items()`).
 
+### Tope de cuerpo
+
+El proxy no reenvía un cuerpo de más de `PROXY_MAX_BODY_BYTES` (64 MiB): responde 413. El default queda por encima del mayor cuerpo legítimo, que es la subida de un material (50 MiB en el content-service más el envoltorio multipart; el nginx de `frontends` ya corta en 50 MiB). Con `Content-Length` se decide sin leer nada; sin él (cuerpo chunked) `leer_cuerpo_con_tope` lee de a bloques y corta apenas lo acumulado pasa del tope, así que el gateway nunca tiene en memoria más que el tope y un bloque. Si un servicio sube su límite por encima de 64 MiB hay que subir también esta variable.
+
 ## 4. Autenticación y headers
 
 Flujo de [`middleware/jwt_auth.py`](../../apps/api-gateway/src/api_gateway/middleware/jwt_auth.py) por request:
@@ -83,18 +87,37 @@ Validadores ([`services/jwt_validator.py`](../../apps/api-gateway/src/api_gatewa
 
 El validador solo se construye si `JWT_ISSUER` no está vacío. JWKS en memoria con TTL `JWT_JWKS_CACHE_TTL`.
 
+**Refresco del JWKS** (`JWKSCache`, ANV5-GW-002). Un `kid` que no está en memoria puede ser una llave nueva (el proveedor rotó) o un valor inventado, así que el refresco está acotado:
+
+- El JWKS se pide al proveedor como mucho una vez cada `JWT_JWKS_MIN_REFRESH_INTERVAL` segundos (30), haya salido bien o mal el pedido anterior. Dentro del intervalo, un `kid` ausente se rechaza con 401 sin pedir nada.
+- Un `kid` que un JWKS recién pedido confirmó ausente queda anotado `JWT_JWKS_UNKNOWN_KID_TTL` segundos (60) y mientras tanto no dispara refrescos. La lista guarda hasta `JWT_JWKS_UNKNOWN_KID_MAX` entradas (1024) y descarta la más vieja. Un rechazo por intervalo no se anota.
+- Los pedidos al proveedor van de a uno (lock): muchos tokens simultáneos con `kid` desconocido producen un solo fetch.
+- Rotación: el primer token con la llave nueva dispara el refresco si ya pasó el intervalo y valida. Si llega antes, da 401 hasta que pase el intervalo (30 s como mucho).
+- Si el proveedor no responde, se sigue validando con el JWKS anterior aunque haya vencido el TTL. Un `kid` que tampoco está ahí da 503 `Servicio de autenticación no disponible` (antes 500).
+
 **Firma HMAC de headers** (defensa en profundidad): si `GATEWAY_SHARED_SECRET` está seteado, el gateway agrega `X-Gateway-Signature` = HMAC-SHA256 de `"{user_id}\n{tenant_id}\n{roles}\n{ts}"` y `X-Gateway-Ts`. Los servicios la exigen solo con su propio `REQUIRE_GATEWAY_SIGNATURE=true` (ventana anti-replay de 300 s). Implementación compartida en [`platform_observability/gateway_trust.py`](../../packages/observability/src/platform_observability/gateway_trust.py). Orden seguro de activación: primero el secreto en el gateway, después el flag en los servicios. En el camino `DEV_TRUST_HEADERS` **no se firma**. El proxy descarta un `X-Internal-Service-Token` que mande el cliente: ese header solo lo ponen los servicios en sus llamadas directas.
 
 ## 5. Rate limit
 
-Dos capas independientes:
+Tres capas independientes. De afuera hacia adentro: por IP, validación del token, por usuario, por principal + path. Las dos últimas cuentan por el usuario del token y no ven los pedidos que terminan en 401.
 
 | Capa | Archivo | Storage | Regla |
 |---|---|---|---|
+| Por IP, antes del token | [`middleware/ip_rate_limit.py`](../../apps/api-gateway/src/api_gateway/middleware/ip_rate_limit.py) | Redis, mismo `RateLimiter`, key `ratelimit-ip:ip:{ip}:{ventana}` | `RATE_LIMIT_IP_PER_MINUTE` (3000/min) por IP, para todo pedido salvo `/`, `/health*`, `/metrics` y docs. Cuenta también los que terminan en 401. **Fail-open** si Redis falla. `0` la apaga. |
 | Por principal + path | [`services/rate_limit.py`](../../apps/api-gateway/src/api_gateway/services/rate_limit.py), [`middleware/rate_limit.py`](../../apps/api-gateway/src/api_gateway/middleware/rate_limit.py) | Redis, ventana fija de 60 s, key `ratelimit:{principal}:{ventana}` | `/api/v1/episodes`, `/api/v1/retrieve`, `/api/v1/classify_episode`: 1000/min. Resto: 300/min. Anónimo (principal `ip:`): 30/min. **Fail-open** si Redis falla. |
 | Por usuario | [`middleware/user_rate_limit.py`](../../apps/api-gateway/src/api_gateway/middleware/user_rate_limit.py) | slowapi en memoria del proceso | `RATE_LIMIT_DEFAULT` (100/minute) por `X-User-Id` o IP, solo `/api/v1/*`. Apagable con `RATE_LIMIT_ENABLED=false`. |
 
 El principal es `u:{user_id}` > `t:{tenant_id}` > `ip:{host}`. Respuesta 429 con `Retry-After`.
+
+**IP del cliente en el límite por IP.** El tope es alto a propósito: un aula entera sale por la misma IP de la facultad. La IP se saca de `X-Forwarded-For` según `TRUSTED_PROXY_COUNT`, la cantidad de proxies propios que hay delante del gateway: se toma la entrada N contando desde la derecha, que es la que anotó el proxy más externo. Lo que quede más a la izquierda lo escribe el cliente y no se usa.
+
+| Despliegue | `TRUSTED_PROXY_COUNT` |
+|---|---|
+| Proxy de borde + nginx de `frontends` + gateway (`VITE_API_URL` vacía) | `2` (default) |
+| Proxy de borde + gateway (gateway con dominio propio) | `1` |
+| Sin proxy (dev local) | `0`; con el default también anda, porque sin `X-Forwarded-For` se usa la IP de la conexión |
+
+Si el valor es **menor** que la cantidad real de proxies, todos los usuarios caen en el contador de un proxy y comparten los 3000 por minuto. Si es **mayor**, se toma la entrada más a la izquierda del header, que puede escribir el cliente, y el gateway lo avisa una vez en el log (`X-Forwarded-For trae ... entradas`). Cada corte se registra como `ip_rate_limit_excedido ip=...`: sirve para comprobar que la IP que se cuenta es la del cliente y no la de un proxy.
 
 ## 6. Configuración
 
@@ -114,9 +137,14 @@ Variables de [`config.py`](../../apps/api-gateway/src/api_gateway/config.py) (`p
 | `PROXY_MAX_KEEPALIVE_CONNECTIONS`, `PROXY_MAX_CONNECTIONS` | `100`, `200` | Pool del client compartido. |
 | `RATE_LIMIT_REDIS_URL` | `redis://127.0.0.1:6379/4` | Rate limit por path. |
 | `RATE_LIMIT_DEFAULT`, `RATE_LIMIT_ENABLED` | `100/minute`, `true` | Rate limit por usuario (slowapi). |
+| `RATE_LIMIT_IP_PER_MINUTE` | `3000` | Pedidos por minuto por IP, antes de validar el token. `0` lo apaga. |
+| `TRUSTED_PROXY_COUNT` | `2` | Proxies propios delante del gateway, para leer la IP del cliente de `X-Forwarded-For` (ver §5). |
+| `PROXY_MAX_BODY_BYTES` | `67108864` | Tope del cuerpo de un pedido al proxy (413). |
 | `JWT_ISSUER` | vacío | Sin issuer no hay validador: solo funciona el modo `DEV_TRUST_HEADERS`. |
 | `JWT_AUDIENCE` | `platform-backend` | Audience (solo Keycloak). |
 | `JWT_JWKS_URI`, `JWT_JWKS_CACHE_TTL` | vacío, `300` | JWKS y su cache en segundos. |
+| `JWT_JWKS_MIN_REFRESH_INTERVAL` | `30` | Segundos mínimos entre dos pedidos del JWKS al proveedor. |
+| `JWT_JWKS_UNKNOWN_KID_TTL`, `JWT_JWKS_UNKNOWN_KID_MAX` | `60`, `1024` | Cuánto se recuerda un `kid` confirmado ausente y cuántos se guardan. |
 | `AUTH_PROVIDER` | vacío | `clerk` activa `ClerkJWTValidator`; vacío o `keycloak`, el validador Keycloak. |
 | `CLERK_BASE_ROLES` | `estudiante,docente` | Roles que recibe toda cuenta Clerk. |
 | `CLERK_ADMIN_EMAILS` | vacío | CSV de emails que suman `superadmin,docente_admin`. |
@@ -144,7 +172,7 @@ curl http://127.0.0.1:8000/health/live
 uv run pytest apps/api-gateway/tests -v
 ```
 
-Tests en [`tests/unit/`](../../apps/api-gateway/tests/unit/): validadores JWT (`test_jwt_validator.py`, `test_clerk_roles_de_produccion.py`), firma HMAC (`test_jwt_middleware_signature.py`), rate limit, streaming SSE del proxy (`test_proxy_streaming.py`), readiness y presencia de prefijos en el `ROUTE_MAP`.
+Tests en [`tests/unit/`](../../apps/api-gateway/tests/unit/): validadores JWT (`test_jwt_validator.py`, `test_clerk_roles_de_produccion.py`), refresco acotado del JWKS, límite por IP y tope de cuerpo (`test_anv5_gw_002.py`), firma HMAC (`test_jwt_middleware_signature.py`), rate limit, streaming SSE del proxy (`test_proxy_streaming.py`), readiness y presencia de prefijos en el `ROUTE_MAP`.
 
 ## 9. Archivos clave
 

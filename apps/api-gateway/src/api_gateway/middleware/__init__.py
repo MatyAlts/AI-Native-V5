@@ -1,5 +1,6 @@
 """Middlewares del api-gateway."""
 
+from api_gateway.middleware.ip_rate_limit import IPRateLimitMiddleware
 from api_gateway.middleware.jwt_auth import JWTMiddleware
 from api_gateway.middleware.rate_limit import RateLimitMiddleware
 from api_gateway.middleware.user_rate_limit import (
@@ -13,6 +14,7 @@ from api_gateway.middleware.user_rate_limit import (
 )
 
 __all__ = [
+    "IPRateLimitMiddleware",
     "JWTMiddleware",
     "RateLimitMiddleware",
     "UserRateLimitMiddleware",
