@@ -29,6 +29,8 @@ Un rol de servicio no puede crear ni alterar tablas. Las migraciones usan otra c
 | `CLASSIFIER_MIGRATION_DB_URL` | classifier-service |
 | `CONTENT_MIGRATION_DB_URL` | content-service |
 
+En `infrastructure/docker-compose.prod.yml` las cuatro apuntan al usuario `postgres` (`POSTGRES_PASSWORD`), y las URLs de cada servicio a su rol con `SVC_*_DB_PASSWORD`. Qué variable lleva cada servicio: [EASYPANEL-DEPLOY.md, §5.9](../EASYPANEL-DEPLOY.md#59-base-de-datos-un-rol-por-servicio).
+
 Si la variable no está, la migración usa la URL del servicio (`ACADEMIC_DB_URL`, `CTR_DB_URL`, etc.), como antes. Los cinco servicios migran al arrancar: **un servicio que ya entra con su rol `svc_*` necesita la variable de migración**, o la próxima migración falla por falta de permisos. Con la base ya al día, `alembic upgrade head` solo lee y pasa igual.
 
 ## Despliegue
@@ -84,17 +86,124 @@ WHERE datname IS NOT NULL GROUP BY 1, 2 ORDER BY 1, 2;
 
 ### 4. Cerrar la entrada por defecto
 
-Recién cuando todos los servicios entran con su rol, y sabiendo qué otros roles se conectan (backups, lectores):
+Recién cuando todos los servicios entran con su rol, y sabiendo qué otros roles se conectan (backups, lectores). Las consultas están en [Pendiente de cierre en producción](#pendiente-de-cierre-en-producción), paso 1.
+
+## Pendiente de cierre en producción
+
+Al 2026-12-28 los siete servicios de producción entran con su rol `svc_*` y migran con otra credencial. Quedan cuatro pasos. Los hace la persona, en este orden, como el rol administrador de la base. Ninguno necesita desplegar.
+
+### 1. Cerrar `CONNECT` de `PUBLIC` en las cuatro bases
+
+Hoy cualquier rol con login entra a cualquiera de las cuatro bases, porque Postgres le da `CONNECT` a `PUBLIC` por defecto. Adentro no puede leer nada sin permisos, pero un rol de servicio no tiene por qué llegar a una base que no usa.
+
+a. Quién tiene `CONNECT` hoy, base por base (`PUBLIC` incluido):
+
+```sql
+SELECT d.datname AS base,
+       CASE WHEN a.grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(a.grantee) END AS rol
+FROM pg_database d
+CROSS JOIN LATERAL aclexplode(coalesce(d.datacl, acldefault('d', d.datdba))) a
+WHERE d.datname IN ('academic_main', 'ctr_store', 'classifier_db', 'content_db')
+  AND a.privilege_type = 'CONNECT'
+ORDER BY 1, 2;
+```
+
+b. Qué roles con login entran **solo** por `PUBLIC`, o sea, los que pierden la entrada con el `REVOKE` (los superusuarios no figuran: entran siempre):
+
+```sql
+SELECT d.datname AS base, r.rolname AS rol
+FROM pg_database d
+CROSS JOIN pg_roles r
+WHERE d.datname IN ('academic_main', 'ctr_store', 'classifier_db', 'content_db')
+  AND r.rolcanlogin
+  AND NOT r.rolsuper
+  AND NOT EXISTS (
+      SELECT 1
+      FROM aclexplode(coalesce(d.datacl, acldefault('d', d.datdba))) a
+      WHERE a.privilege_type = 'CONNECT'
+        AND a.grantee <> 0
+        AND pg_has_role(r.oid, a.grantee, 'USAGE')
+  )
+ORDER BY 1, 2;
+```
+
+   Es esperable que aparezcan roles `svc_*` en bases que no les tocan (por ejemplo `svc_aigateway` en `content_db`) y los usuarios por base en las bases ajenas: esos tienen que perder la entrada. Para cualquier otro (el rol de backups, un lector de investigación), decidir fila por fila.
+
+c. Quién está conectado ahora, para no dejar afuera a alguien que no se esperaba:
+
+```sql
+SELECT datname, usename, count(*) FROM pg_stat_activity
+WHERE datname IS NOT NULL GROUP BY 1, 2 ORDER BY 1, 2;
+```
+
+d. Dar `CONNECT` explícito a cada rol de la consulta b que lo necesite, una línea por base y rol:
+
+```sql
+GRANT CONNECT ON DATABASE <base> TO <rol>;
+```
+
+e. Cerrar:
 
 ```sql
 REVOKE CONNECT ON DATABASE academic_main, ctr_store, classifier_db, content_db FROM PUBLIC;
 ```
 
-Antes, dar `CONNECT` explícito a cada rol que no sea de servicio y lo necesite.
+   No corta las sesiones abiertas: vale para las conexiones nuevas.
+
+f. Verificar. La consulta a ya no muestra `PUBLIC`, y esta devuelve exactamente once filas, las de la tabla de arriba (`academic_main` seis, `ctr_store` dos, `classifier_db` dos, `content_db` una):
+
+```sql
+SELECT d.datname AS base, r.rolname AS rol
+FROM pg_database d
+CROSS JOIN pg_roles r
+WHERE d.datname IN ('academic_main', 'ctr_store', 'classifier_db', 'content_db')
+  AND r.rolname LIKE 'svc\_%'
+  AND has_database_privilege(r.rolname, d.datname, 'CONNECT')
+ORDER BY 1, 2;
+```
+
+   Después, mirar que los servicios sigan `ready` (`GET /health/ready`) y que no aparezca `permission denied for database` en sus logs.
+
+**Volver atrás:**
+
+```sql
+GRANT CONNECT ON DATABASE academic_main, ctr_store, classifier_db, content_db TO PUBLIC;
+```
+
+### 2. Quitar las líneas de respaldo de los Environment
+
+En el Environment de cada uno de los siete servicios quedaron, comentadas, las URLs anteriores (`#ROLLBACK_<VARIABLE>=...`) y en el classifier la variable retirada (`#RETIRADA_CTR_STORE_URL=...`). No entran al contenedor, pero conservan en el panel la credencial del administrador. Cuando haya pasado un tiempo sin problemas con los roles nuevos, borrarlas y guardar. Guardar no despliega.
+
+Desde ese momento volver atrás deja de ser copiar una línea: es cargar de nuevo la URL anterior a mano.
+
+### 3. Borrar la copia temporal del contenedor de Postgres
+
+Antes del cambio se dejó en `/tmp/pre-db001/`, dentro del contenedor de Postgres, una copia de esquemas y datos y el archivo con las siete contraseñas de los roles. No es un backup: se pierde si el contenedor se recrea, y mientras exista es una copia sin cifrar de las bases.
+
+Borrarla recién cuando se cumplan las dos cosas:
+
+- las siete contraseñas están en el gestor de secretos;
+- hay un backup real, cifrado y con restauración ensayada ([backups-y-restauracion.md](backups-y-restauracion.md)).
+
+```bash
+rm -rf /tmp/pre-db001
+```
+
+### 4. Correr el chequeo de roles contra producción
+
+Hasta ahora los permisos de producción se verificaron con consultas equivalentes a mano. Falta correr el chequeo del repo, que es de solo lectura. Desde un lugar con red a la base, con la contraseña del administrador en el entorno y no en la línea de comandos:
+
+```bash
+read -rs PGPASSWORD && export PGPASSWORD
+uv run python scripts/check-roles-de-servicio.py --dsn postgresql://postgres@<host>:5432
+unset PGPASSWORD
+```
+
+Tiene que terminar en `[OK] 7 roles de servicio, <n> pares rol-tabla revisados`, con código de salida 0. Si lista diferencias, no corregir a mano: volver a correr `roles-de-servicio.sql` (paso 1 de Despliegue) y repetir el chequeo. El chequeo mira el `CONNECT` dado a cada rol, no el de `PUBLIC`: pasa igual antes y después del paso 1.
 
 ## Después de una restauración
 
-`scripts/restore.sh` vuelve a aplicar `roles-de-servicio.sql` y corre este chequeo. El `REVOKE CONNECT ... FROM PUBLIC` del paso 4 y los permisos de roles que no son de servicio hay que repetirlos a mano: ver [backups-y-restauracion.md](backups-y-restauracion.md).
+`scripts/restore.sh` vuelve a aplicar `roles-de-servicio.sql` y corre este chequeo. El `REVOKE CONNECT ... FROM PUBLIC` (paso 1 de la sección anterior) y los permisos de roles que no son de servicio hay que repetirlos a mano: ver [backups-y-restauracion.md](backups-y-restauracion.md).
 
 ## Tablas nuevas
 

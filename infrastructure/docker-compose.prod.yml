@@ -47,8 +47,16 @@
 #   - dev_trust_headers=false por contrato (api-gateway exige JWT real)
 #   - integrity-attestation-service NO está acá (vive en VPS UTN aparte, ADR-021)
 #
+# BASE DE DATOS (ANV5-DB-001): cada servicio entra con su rol `svc_*`
+# (SVC_*_DB_PASSWORD), que no es superusuario ni dueno de nada. Los crea
+# infrastructure/postgres/roles-de-servicio.sql, a mano, DESPUES de la primera
+# migracion. Los servicios que migran al arrancar lo hacen con otra credencial
+# (`*_MIGRATION_DB_URL`, usuario `postgres`). Los usuarios por base
+# (academic_user, ctr_user, ...) quedan como duenos y ningun servicio los usa.
+# Pasos y orden: docs/runbooks/roles-de-base-por-servicio.md.
+#
 # Uso:
-#   cp infrastructure/.env.prod.example infrastructure/.env.prod
+#   cp infrastructure/env.prod.example infrastructure/.env.prod
 #   # editar .env.prod con secrets reales
 #   docker compose -f infrastructure/docker-compose.prod.yml --env-file infrastructure/.env.prod up -d
 #
@@ -106,7 +114,9 @@ x-ctr-worker-defaults: &ctr-worker-defaults
     OTEL_EXPORTER_OTLP_ENDPOINT: ""
     OTEL_SERVICE_NAME_PREFIX: platform
     # El ctr-service lee CTR_DB_URL (config.py y alembic/env.py), no CTR_STORE_URL.
-    CTR_DB_URL: postgresql+asyncpg://ctr_user:${CTR_DB_PASSWORD}@postgres:5432/ctr_store
+    CTR_DB_URL: postgresql+asyncpg://svc_ctr:${SVC_CTR_DB_PASSWORD:?SVC_CTR_DB_PASSWORD requerido}@postgres:5432/ctr_store
+    # El entrypoint corre alembic tambien en modo worker: migra con esta credencial.
+    CTR_MIGRATION_DB_URL: postgresql+asyncpg://postgres:${POSTGRES_PASSWORD}@postgres:5432/ctr_store
     REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
     # El docker-entrypoint del ctr-service lee estas env vars para decidir
     # si arranca server o worker. Cada ctr-worker-N override CTR_WORKER_PARTITION.
@@ -139,7 +149,8 @@ services:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD requerido}
       POSTGRES_DB: postgres
-      # Las lee init-dbs.sql (\getenv) en el primer arranque del volumen.
+      # Las lee init-dbs.sql (\getenv) en el primer arranque del volumen. Son de
+      # los usuarios duenos de cada base; los servicios entran con su rol `svc_*`.
       ACADEMIC_DB_PASSWORD: ${ACADEMIC_DB_PASSWORD:?ACADEMIC_DB_PASSWORD requerido}
       CTR_DB_PASSWORD: ${CTR_DB_PASSWORD:?CTR_DB_PASSWORD requerido}
       CLASSIFIER_DB_PASSWORD: ${CLASSIFIER_DB_PASSWORD:?CLASSIFIER_DB_PASSWORD requerido}
@@ -284,7 +295,10 @@ services:
       LOG_FORMAT: json
       OTEL_EXPORTER_OTLP_ENDPOINT: ""
       OTEL_SERVICE_NAME_PREFIX: platform
-      ACADEMIC_DB_URL: postgresql+asyncpg://academic_user:${ACADEMIC_DB_PASSWORD:?ACADEMIC_DB_PASSWORD requerido}@postgres:5432/academic_main
+      ACADEMIC_DB_URL: postgresql+asyncpg://svc_academic:${SVC_ACADEMIC_DB_PASSWORD:?SVC_ACADEMIC_DB_PASSWORD requerido}@postgres:5432/academic_main
+      # Credencial de quien migra (alembic al arrancar); el rol del servicio no
+      # puede crear ni alterar tablas.
+      ACADEMIC_MIGRATION_DB_URL: postgresql+asyncpg://postgres:${POSTGRES_PASSWORD}@postgres:5432/academic_main
     depends_on:
       postgres:
         condition: service_healthy
@@ -300,7 +314,9 @@ services:
       LOG_FORMAT: json
       OTEL_EXPORTER_OTLP_ENDPOINT: ""
       OTEL_SERVICE_NAME_PREFIX: platform
-      ACADEMIC_DB_URL: postgresql+asyncpg://academic_user:${ACADEMIC_DB_PASSWORD}@postgres:5432/academic_main
+      ACADEMIC_DB_URL: postgresql+asyncpg://svc_evaluation:${SVC_EVALUATION_DB_PASSWORD:?SVC_EVALUATION_DB_PASSWORD requerido}@postgres:5432/academic_main
+      # Su alembic (tabla alembic_version_evaluation) lee la misma variable que academic.
+      ACADEMIC_MIGRATION_DB_URL: postgresql+asyncpg://postgres:${POSTGRES_PASSWORD}@postgres:5432/academic_main
       # PDF de las correcciones (services/correccion_pdf.py), bucket propio.
       STORAGE: s3
       S3_ENDPOINT: http://minio:9000
@@ -325,9 +341,10 @@ services:
       LOG_FORMAT: json
       OTEL_EXPORTER_OTLP_ENDPOINT: ""
       OTEL_SERVICE_NAME_PREFIX: platform
-      ACADEMIC_DB_URL: postgresql+asyncpg://academic_user:${ACADEMIC_DB_PASSWORD}@postgres:5432/academic_main
-      CTR_STORE_URL: postgresql+asyncpg://ctr_user:${CTR_DB_PASSWORD:?CTR_DB_PASSWORD requerido}@postgres:5432/ctr_store
-      CLASSIFIER_DB_URL: postgresql+asyncpg://classifier_user:${CLASSIFIER_DB_PASSWORD:?CLASSIFIER_DB_PASSWORD requerido}@postgres:5432/classifier_db
+      # Solo lee las tres bases y no migra ninguna.
+      ACADEMIC_DB_URL: postgresql+asyncpg://svc_analytics:${SVC_ANALYTICS_DB_PASSWORD:?SVC_ANALYTICS_DB_PASSWORD requerido}@postgres:5432/academic_main
+      CTR_STORE_URL: postgresql+asyncpg://svc_analytics:${SVC_ANALYTICS_DB_PASSWORD:?SVC_ANALYTICS_DB_PASSWORD requerido}@postgres:5432/ctr_store
+      CLASSIFIER_DB_URL: postgresql+asyncpg://svc_analytics:${SVC_ANALYTICS_DB_PASSWORD:?SVC_ANALYTICS_DB_PASSWORD requerido}@postgres:5432/classifier_db
       # Sin una salt propia el servicio no arranca.
       EXPORT_WORKER_SALT: ${EXPORT_WORKER_SALT:?EXPORT_WORKER_SALT requerido}
     depends_on:
@@ -371,11 +388,13 @@ services:
       OTEL_EXPORTER_OTLP_ENDPOINT: ""
       OTEL_SERVICE_NAME_PREFIX: platform
       # El ctr-service lee CTR_DB_URL (config.py y alembic/env.py), no CTR_STORE_URL.
-      CTR_DB_URL: postgresql+asyncpg://ctr_user:${CTR_DB_PASSWORD}@postgres:5432/ctr_store
+      CTR_DB_URL: postgresql+asyncpg://svc_ctr:${SVC_CTR_DB_PASSWORD:?SVC_CTR_DB_PASSWORD requerido}@postgres:5432/ctr_store
+      CTR_MIGRATION_DB_URL: postgresql+asyncpg://postgres:${POSTGRES_PASSWORD}@postgres:5432/ctr_store
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
       # HU-017: membresía docente<->comisión para el gate de lectura. Sin ella el
       # ctr-service responde 503 a todo el que no sea oversight ni dueño.
-      ACADEMIC_DB_URL: postgresql+asyncpg://academic_user:${ACADEMIC_DB_PASSWORD}@postgres:5432/academic_main
+      # En academic_main el rol svc_ctr solo lee usuarios_comision.
+      ACADEMIC_DB_URL: postgresql+asyncpg://svc_ctr:${SVC_CTR_DB_PASSWORD:?SVC_CTR_DB_PASSWORD requerido}@postgres:5432/academic_main
       # CTR_MODE=http => HTTP-only, SIN workers in-process. Los 8 partition_worker
       # corren en containers dedicados ctr-worker-0..7 (uno por particion). Esto
       # preserva el INVARIANTE single-writer por particion (ADR-010): exactamente
@@ -407,10 +426,12 @@ services:
       LOG_FORMAT: json
       OTEL_EXPORTER_OTLP_ENDPOINT: ""
       OTEL_SERVICE_NAME_PREFIX: platform
-      CLASSIFIER_DB_URL: postgresql+asyncpg://classifier_user:${CLASSIFIER_DB_PASSWORD}@postgres:5432/classifier_db
+      CLASSIFIER_DB_URL: postgresql+asyncpg://svc_classifier:${SVC_CLASSIFIER_DB_PASSWORD:?SVC_CLASSIFIER_DB_PASSWORD requerido}@postgres:5432/classifier_db
+      CLASSIFIER_MIGRATION_DB_URL: postgresql+asyncpg://postgres:${POSTGRES_PASSWORD}@postgres:5432/classifier_db
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
       # HU-017: membresía para revisar/ver clasificaciones (falla cerrado sin ella).
-      ACADEMIC_DB_URL: postgresql+asyncpg://academic_user:${ACADEMIC_DB_PASSWORD}@postgres:5432/academic_main
+      # En academic_main el rol svc_classifier solo lee usuarios_comision.
+      ACADEMIC_DB_URL: postgresql+asyncpg://svc_classifier:${SVC_CLASSIFIER_DB_PASSWORD:?SVC_CLASSIFIER_DB_PASSWORD requerido}@postgres:5432/academic_main
     depends_on:
       postgres:
         condition: service_healthy
@@ -426,7 +447,8 @@ services:
       LOG_FORMAT: json
       OTEL_EXPORTER_OTLP_ENDPOINT: ""
       OTEL_SERVICE_NAME_PREFIX: platform
-      CONTENT_DB_URL: postgresql+asyncpg://content_user:${CONTENT_DB_PASSWORD:?CONTENT_DB_PASSWORD requerido}@postgres:5432/content_db
+      CONTENT_DB_URL: postgresql+asyncpg://svc_content:${SVC_CONTENT_DB_PASSWORD:?SVC_CONTENT_DB_PASSWORD requerido}@postgres:5432/content_db
+      CONTENT_MIGRATION_DB_URL: postgresql+asyncpg://postgres:${POSTGRES_PASSWORD}@postgres:5432/content_db
       # platform_ops.storage.build_storage lee STORAGE y S3_*, no MINIO_*.
       STORAGE: s3
       S3_ENDPOINT: http://minio:9000
@@ -470,7 +492,8 @@ services:
       # BYOK master key — encripta BYOKKey.encrypted_value (AES-256-GCM).
       # Generar con: openssl rand -base64 32. NUNCA loggear, NUNCA versionar.
       BYOK_MASTER_KEY: ${BYOK_MASTER_KEY:?BYOK_MASTER_KEY requerido (32 bytes base64)}
-      ACADEMIC_DB_URL: postgresql+asyncpg://academic_user:${ACADEMIC_DB_PASSWORD}@postgres:5432/academic_main
+      # En academic_main el rol svc_aigateway solo usa byok_keys y byok_keys_usage.
+      ACADEMIC_DB_URL: postgresql+asyncpg://svc_aigateway:${SVC_AIGATEWAY_DB_PASSWORD:?SVC_AIGATEWAY_DB_PASSWORD requerido}@postgres:5432/academic_main
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
     depends_on:
       postgres:
