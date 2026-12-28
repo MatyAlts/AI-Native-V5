@@ -219,7 +219,7 @@ Cosas que parecen gaps si no leés bien — están cerradas y verificadas:
 
 ## Dónde buscar contexto
 
-- `docs/adr/` — 65 ADRs (decisiones permanentes). El indice de `docs/adr/README.md` esta congelado en el ADR-028 y le faltan los 36 posteriores: deuda conocida, no la agrandes agregando solo el tuyo.
+- `docs/adr/` — 66 ADRs (decisiones permanentes). El indice de `docs/adr/README.md` esta congelado en el ADR-028 y le faltan los 37 posteriores: deuda conocida, no la agrandes agregando solo el tuyo.
 - `docs/SESSION-LOG.md` — bitácora narrativa
 - `docs/servicios/` — 1 .md por servicio
 - `DESIGN.md` — tokens Tailwind / paleta
