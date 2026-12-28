@@ -8,4 +8,4 @@
 - El resto de la tarjeta se copia de la implementación actual para dar contexto; no cambia.
 - El ícono es el `RefreshCw` de `lucide-react`, dibujado a mano en el mockup.
 - Preview: abrir `index.html`. Capturas en `previews/` (1440×900 y 390×844).
-- Approval: pending
+- Approval: approved (2026-12-28, by user)
