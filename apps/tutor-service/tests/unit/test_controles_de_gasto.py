@@ -6,23 +6,69 @@
 
 from __future__ import annotations
 
-from uuid import uuid4
+from collections.abc import AsyncIterator
+from typing import Any
+from uuid import UUID, uuid4
 
+import fakeredis.aioredis
 import pytest
 from fastapi import HTTPException
 from tutor_service.config import settings
 from tutor_service.routes import episodes
+from tutor_service.services.clients import PromptConfig, RetrievalResult
 from tutor_service.services.session import SessionManager
 from tutor_service.services.tutor_core import TutorCore
 from tutor_service.services.ventana_historial import ventana_de_historial
 
-from .test_tutor_core import (  # noqa: F401  (fixtures)
-    fake_ai,
-    fake_content,
-    fake_ctr,
-    redis_client,
-    tutor,
-)
+
+class _Governance:
+    async def get_prompt(self, name: str, version: str) -> PromptConfig:
+        return PromptConfig(name=name, version=version, content="prompt", hash="a" * 64)
+
+
+class _Content:
+    async def retrieve(self, **_kwargs: Any) -> RetrievalResult:
+        return RetrievalResult(chunks=[], chunks_used_hash="0" * 64, latency_ms=1.0)
+
+
+class _AI:
+    def __init__(self) -> None:
+        self.last_messages: list[dict] = []
+
+    async def stream(self, messages: list[dict], **_kwargs: Any) -> AsyncIterator[dict]:
+        self.last_messages = messages
+        yield {"type": "chunk", "content": "respuesta"}
+
+
+class _CTR:
+    async def publish_event(self, event: dict, tenant_id: UUID, caller_id: UUID) -> str:
+        return "id"
+
+    async def find_open_episode(self, **_kwargs: Any) -> dict | None:
+        return None
+
+
+@pytest.fixture
+async def redis_client():
+    client = fakeredis.aioredis.FakeRedis(decode_responses=True)
+    yield client
+    await client.aclose()
+
+
+@pytest.fixture
+def fake_ai() -> _AI:
+    return _AI()
+
+
+@pytest.fixture
+def tutor(redis_client, fake_ai) -> TutorCore:
+    return TutorCore(
+        governance=_Governance(),
+        content=_Content(),
+        ai_gateway=fake_ai,
+        ctr=_CTR(),
+        sessions=SessionManager(redis_client),
+    )
 
 
 def _historial(turnos: int, largo: int = 10) -> list[dict[str, str]]:
@@ -77,9 +123,9 @@ def test_no_modifica_la_lista_original() -> None:
 
 
 async def test_episodio_largo_manda_ventana_y_la_sesion_guarda_todo(
-    tutor: TutorCore,  # noqa: F811
-    fake_ai,  # noqa: F811
-    redis_client,  # noqa: F811
+    tutor: TutorCore,
+    fake_ai,
+    redis_client,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(settings, "history_max_messages", 4)
@@ -125,7 +171,7 @@ async def test_limite_de_mensajes_falla_cerrado_si_redis_no_responde(
 
 
 async def test_limite_de_mensajes_corta_al_superar_el_tope(
-    redis_client,  # noqa: F811
+    redis_client,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(episodes, "_get_redis", lambda: redis_client)
