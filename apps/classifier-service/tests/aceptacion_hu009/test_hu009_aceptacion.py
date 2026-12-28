@@ -95,7 +95,10 @@ def _sesion(primero: Any, persist_raises: Exception | None = None, tercero: Any 
         if txt.startswith("SELECT"):
             n["i"] += 1
             r = MagicMock()
-            valor = primero if n["i"] == 1 else (None if n["i"] == 2 else tercero)
+            # 1: pre-check del handler. 2: relectura con el lock del episodio
+            # tomado (ANV5-AI-007). 3: el de `persist_classification`. 4 en
+            # adelante: la recuperación tras el IntegrityError.
+            valor = primero if n["i"] == 1 else (None if n["i"] in (2, 3) else tercero)
             r.scalar_one_or_none = MagicMock(return_value=valor)
             return r
         return MagicMock()

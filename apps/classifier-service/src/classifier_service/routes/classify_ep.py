@@ -40,6 +40,7 @@ from classifier_service.services import (
     DEFAULT_REFERENCE_PROFILE,
     classify_episode_from_events,
     compute_classifier_config_hash,
+    lock_episodio,
     persist_classification,
 )
 from classifier_service.services.aggregation import aggregate_by_comision
@@ -239,6 +240,9 @@ async def _find_current_classification(
 
 # HU-050: respuesta del POST cuando el CTR todavía no guardó el cierre.
 TRAZA_INCOMPLETA = "traza incompleta: el cierre del episodio todavia no esta guardado en el CTR"
+# ANV5-AI-007: respuesta del POST (también 202) cuando otra clasificación del
+# mismo episodio sigue en curso y no terminó dentro del plazo de espera.
+CLASIFICACION_EN_CURSO = "clasificacion en curso: otra clasificacion de este episodio no termino"
 
 
 def _eventos_vistos(c: Classification) -> int | None:
@@ -558,8 +562,8 @@ def _salida(c: Classification) -> ClassificationOut:
     status_code=status.HTTP_201_CREATED,
     responses={
         status.HTTP_202_ACCEPTED: {
-            "description": "Traza incompleta: el CTR todavia no guardo el cierre. "
-            "No se persiste nada; reintentar."
+            "description": "Traza incompleta (el CTR todavia no guardo el cierre) o "
+            "clasificacion del mismo episodio en curso. No se persiste nada; reintentar."
         }
     },
 )
@@ -607,7 +611,14 @@ async def classify_episode(
 
     La lógica vive en `clasificar_episodio`, que comparte con el barrido.
 
-    Race condition guard: si dos POSTs concurrentes pasan el pre-SELECT y
+    Concurrencia (ANV5-AI-007): dos clasificaciones del mismo episodio no
+    corren a la vez (`services/lock_episodio.py`). La segunda espera a la
+    primera, encuentra su fila y responde 200 sin llamar al juez. Si la
+    primera no termina dentro de `clasificacion_lock_espera_segundos`, la
+    segunda responde 202 «clasificacion en curso», sin clasificar, y el
+    episodio queda anotado para el barrido igual que con la traza incompleta.
+
+    Race condition guard (segunda red, por si el lock se pierde): si dos POSTs
     colisionan en el índice único (episode_id, classifier_config_hash,
     eventos_vistos) a nivel DB, el perdedor atrapa el IntegrityError, hace
     rollback y re-SELECT devuelve la fila ganadora con 200 OK.
@@ -622,7 +633,9 @@ async def classify_episode(
         raise _error_de_acceso_del_ctr(e) from None
     if res.clasificacion is None:
         # HU-051 C01: el clasificador se anota el episodio para reintentarlo
-        # solo. Si la anotación falla (p. ej. la migración 20261126_0009
+        # solo (también cuando otra clasificación está en curso: si esa falla,
+        # el barrido lo retoma; si termina, lo encuentra clasificado). Si la
+        # anotación falla (p. ej. la migración 20261126_0009
         # todavía no corrió) el 202 sale igual: la web del alumno reintenta
         # como en la HU-050, y la falla queda en el log.
         comision = (res.episode or {}).get("comision_id")
@@ -637,7 +650,8 @@ async def classify_episode(
                 extra={"episode_id": str(episode_id)},
             )
         return JSONResponse(
-            status_code=status.HTTP_202_ACCEPTED, content={"detail": TRAZA_INCOMPLETA}
+            status_code=status.HTTP_202_ACCEPTED,
+            content={"detail": CLASIFICACION_EN_CURSO if res.en_curso else TRAZA_INCOMPLETA},
         )
     if not res.nueva:
         response.status_code = status.HTTP_200_OK
@@ -648,8 +662,10 @@ async def classify_episode(
 class ResultadoClasificacion:
     """Lo que devuelve `clasificar_episodio`.
 
-    - `clasificacion is None`: traza incompleta (el CTR no guardó el cierre).
-      Nada se persistió. El POST responde 202.
+    - `clasificacion is None`: traza incompleta (el CTR no guardó el cierre)
+      o, con `en_curso=True`, otra clasificación del mismo episodio tiene el
+      lock y no terminó dentro del plazo. Nada se persistió ni se llamó al
+      juez. El POST responde 202.
     - `nueva=True`: se insertó una fila (201).
     - `nueva=False`: ya existía (200, no-op idempotente).
     `episode` es lo que devolvió el CTR, o None si no hizo falta pedirlo.
@@ -658,6 +674,7 @@ class ResultadoClasificacion:
     clasificacion: Classification | None
     nueva: bool
     episode: dict | None
+    en_curso: bool = False
 
 
 async def clasificar_episodio(
@@ -670,6 +687,15 @@ async def clasificar_episodio(
     los dos resueltos en tiempo de llamada (las pruebas los doblan en este
     módulo). Los errores HTTP del CTR se propagan como `httpx.HTTPError`: el
     POST los traduce y el barrido los registra.
+
+    Lock por episodio (ANV5-AI-007): calcular, llamar al juez y guardar van
+    dentro de `lock_episodio.lock_de_episodio`, y lo primero que se hace con
+    el lock tomado es releer la base. Quien esperó a otro encuentra su fila
+    (misma traza) y sale sin llamar al juez. El lock se toma recién cuando hay
+    algo que clasificar: los re-POST idempotentes y el 202 por traza incompleta
+    no lo usan. Se suelta después del commit de la fila, para que el siguiente
+    la vea (READ COMMITTED). Sin lock dentro del plazo no se clasifica:
+    `en_curso=True`. El por qué del mecanismo está en el docstring del módulo.
 
     `verificar_acceso`: el corte temprano de una fila previa a la HU-050 no
     trae la traza, así que el POST pide igual la lectura al CTR (HU-017). El
@@ -722,7 +748,38 @@ async def clasificar_episodio(
         )
         return ResultadoClasificacion(None, nueva=False, episode=episode)
 
-    result = classify_episode_from_events(events, reference_profile=profile)
+    async with lock_episodio.lock_de_episodio(user.tenant_id, episode_id) as tomado:
+        if not tomado:
+            # Otra clasificación de este episodio sigue en curso (o no hubo
+            # conexión para el lock). No se clasifica en paralelo: 202, y el
+            # cliente o el barrido vuelven por el camino de siempre.
+            logger.info("classify_episode_en_curso", extra={"episode_id": str(episode_id)})
+            return ResultadoClasificacion(None, nueva=False, episode=episode, en_curso=True)
+
+        # Con el lock tomado, releer: quien lo tuvo antes pudo dejar la fila
+        # de esta misma traza mientras esperábamos (o entre nuestro pre-check
+        # y el lock). Si está, es un no-op idempotente y el juez no se llama.
+        async with tenant_session(user.tenant_id) as session:
+            actual = await _find_current_classification(session, episode_id, config_hash)
+        if actual is not None:
+            vistos_ahora = _eventos_vistos(actual)
+            if vistos_ahora is None or cuenta <= vistos_ahora:
+                # HU-017: el usuario ya leyó el episodio del CTR con su identidad.
+                return ResultadoClasificacion(actual, nueva=False, episode=episode)
+
+        return await _clasificar_y_guardar(episode_id, user, episode, events, cuenta, config_hash)
+
+
+async def _clasificar_y_guardar(
+    episode_id: UUID,
+    user: User,
+    episode: dict,
+    events: list[dict],
+    cuenta: int,
+    config_hash: str,
+) -> ResultadoClasificacion:
+    """Calcula, llama al juez y guarda. Solo se llama con el lock del episodio."""
+    result = classify_episode_from_events(events, reference_profile=DEFAULT_REFERENCE_PROFILE)
     # HU-050 C03: cuántos eventos vio esta clasificación. Un POST posterior que
     # encuentre más la recalcula. HU-066: sólo hasta el cierre, por `seq`.
     result.features = {**(result.features or {}), "eventos_vistos": cuenta}
@@ -743,7 +800,9 @@ async def clasificar_episodio(
             )
         except IntegrityError:
             # Race condition: otro POST concurrente ganó el INSERT entre
-            # nuestro pre-SELECT y este flush. Recuperamos la fila ganadora
+            # nuestro pre-SELECT y este flush. Con el lock por episodio no
+            # debería pasar; queda como segunda red (lock perdido por una
+            # conexión caída). Recuperamos la fila ganadora
             # y devolvemos 200 (no-op idempotente). No re-raise: el cliente
             # tiene la classification — la respuesta es semánticamente
             # equivalente al caso "ya existía al entrar".

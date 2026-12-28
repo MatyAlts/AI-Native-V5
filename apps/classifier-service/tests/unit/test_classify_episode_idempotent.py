@@ -130,10 +130,11 @@ def _make_session(
       el recovery path del race-condition guard.
 
     El mock usa un contador interno para distinguir el primer SELECT (pre-CTR
-    en el handler) del segundo SELECT (post-rollback). El SELECT que hace
-    `persist_classification` internamente cuenta como el "segundo" en orden,
-    pero en los tests de race-condition simulamos que ese SELECT no encuentra
-    nada (por eso intenta INSERT).
+    en el handler) de los que siguen. El segundo es la relectura que hace el
+    handler ya con el lock del episodio tomado (ANV5-AI-007) y el tercero el
+    de `persist_classification`: en los tests de race-condition simulamos que
+    ninguno de los dos encuentra nada (por eso intenta INSERT). Del cuarto en
+    adelante es el recovery post-rollback.
     """
     session = MagicMock()
     session.added_rows = []
@@ -164,15 +165,16 @@ def _make_session(
             if select_call_count["n"] == 1:
                 # Primer SELECT: pre-check idempotencia del handler
                 res.scalar_one_or_none = MagicMock(return_value=existing_first_select)
-            elif select_call_count["n"] == 2:
-                # Segundo SELECT: el que hace persist_classification
+            elif select_call_count["n"] in (2, 3):
+                # Segundo SELECT: la relectura del handler con el lock del
+                # episodio tomado. Tercero: el que hace persist_classification
                 # internamente (idempotency check del service layer).
-                # En todos los tests del archivo este SELECT no encuentra
-                # nada para forzar el INSERT/race path (si encontrara, ya
+                # En todos los tests del archivo estos SELECT no encuentran
+                # nada para forzar el INSERT/race path (si encontraran, ya
                 # habria cortado en el pre-check del handler).
                 res.scalar_one_or_none = MagicMock(return_value=None)
             else:
-                # Tercer SELECT en adelante: recovery post-rollback
+                # Cuarto SELECT en adelante: recovery post-rollback
                 res.scalar_one_or_none = MagicMock(return_value=existing_second_select)
             return res
         # UPDATE u otros: devolver Result vacio

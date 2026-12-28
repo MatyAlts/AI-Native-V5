@@ -236,7 +236,10 @@ def _mock_complete(salida: dict | str, output_tokens: int = 50):
     return _fn
 
 
-_EVENTS = [{"seq": 1, "event_type": "prompt_enviado", "payload": {"content": "test"}}]
+# El alumno escribió «x»: es la evidencia que citan `_raw` y `_raw_tri`. Desde
+# ANV5-AI-007 una REFLEXIVA solo se acepta si su evidencia es texto del alumno
+# (antes el mensaje decía "test" y la cita «x» pasaba sin estar en la traza).
+_EVENTS = [{"seq": 1, "event_type": "prompt_enviado", "payload": {"content": "x"}}]
 
 
 @pytest.mark.asyncio
