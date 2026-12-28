@@ -107,9 +107,10 @@ Variables de [`config.py`](../../apps/evaluation-service/src/evaluation_service/
 | `ENVIRONMENT` | `development` | Con `production`, el servicio no arranca si `ACTIVEIA_MOCK_ESCRITURA=true`. |
 | `CORS_ORIGINS`, `OTEL_ENDPOINT`, `SENTRY_DSN` | vacío, `http://127.0.0.1:4317`, vacío | Varios. |
 | `KEYCLOAK_URL`, `KEYCLOAK_REALM` | `http://127.0.0.1:8180`, `demo_uni` | Declaradas; la identidad llega por headers. |
-| `REQUIRE_GATEWAY_SIGNATURE`, `GATEWAY_SHARED_SECRET` | `false`, vacío | Con `true`, exige la firma HMAC del api-gateway o un `X-Internal-Service-Token` válido (llamadas directas de otros servicios); si no, 401. |
+| `REQUIRE_GATEWAY_SIGNATURE`, `GATEWAY_SHARED_SECRET` | automático, vacío | Con `true`, exige la firma HMAC del api-gateway o un `X-Internal-Service-Token` válido (llamadas directas de otros servicios); si no, 401. |
 | `GATEWAY_SIGNATURE_ACCEPT_LEGACY` | `true` | Transición de la firma del gateway (ANV5-AUTH-002). Si el pedido trae la firma versión 2 (`X-Gateway-Signature-V2`), manda ella. Si no la trae, con `true` se acepta la firma vieja, que no cubre el email, y con `false` se rechaza. Se apaga cuando gateway y servicios ya están desplegados (cierre en [api-gateway.md](api-gateway.md)). |
 | `INTERNAL_SERVICE_TOKEN` | vacío | Se envía como `X-Internal-Service-Token` al ai-gateway, al governance-service y al execution-service, y es el que este servicio acepta de las llamadas directas (el tutor). |
+| `INTERNAL_SERVICE_TOKEN_EVALUATION`, `INTERNAL_SERVICE_TOKEN_TUTOR`, `INTERNAL_TOKEN_SOLO_POR_SERVICIO`, `GATEWAY_SIGNATURE_STRICT_STARTUP` | vacío, vacío, `false`, `false` | ANV5-AUTH-003. `INTERNAL_SERVICE_TOKEN_EVALUATION` es el token propio: si está cargado, el servicio lo manda en sus llamadas directas junto con `X-Internal-Service-Name: evaluation`, en lugar del compartido. Acepta pedidos directos de tutor (`INTERNAL_SERVICE_TOKEN_TUTOR`): con el token de ese emisor cargado acá, el pedido se compara contra ese token y solo puede declarar los roles de la tabla `EMISORES_ACEPTADOS` (403 si declara otro). `INTERNAL_TOKEN_SOLO_POR_SERVICIO=true` deja de aceptar el token compartido. `GATEWAY_SIGNATURE_STRICT_STARTUP=true` hace que no arranque fuera de desarrollo sin `GATEWAY_SHARED_SECRET` (por defecto arranca con un WARNING). Plan de activación en [`api-gateway.md`](api-gateway.md#identidad-entre-servicios-anv5-auth-003). |
 | `ACADEMIC_DB_URL` | `postgresql+asyncpg://academic_user:...@127.0.0.1:5432/academic_main` | Base. |
 | `CTR_SERVICE_URL` | `http://127.0.0.1:8007` | Declarada; hoy no se usa en el código. |
 | `CORRECCION_MOTOR` | `activeia` | `nativa` enciende el motor propio (ai-gateway); `activeia`, la integración externa. |
@@ -124,6 +125,8 @@ Variables de [`config.py`](../../apps/evaluation-service/src/evaluation_service/
 | `ACTIVEIA_SYNC_RUBRICAS_ENABLED` | `false` | Sincronización de rúbricas. |
 | `ACTIVEIA_MOCK_ESCRITURA` | `false` | Simulador de escritura (solo dev). |
 | `ACTIVEIA_RECONCILIADOR_INTERVALO_S` | `300.0` | Intervalo del reconciliador de correcciones `running`. |
+
+`REQUIRE_GATEWAY_SIGNATURE` sin declarar es automático (ANV5-AUTH-003): se exige la firma si el servicio tiene `GATEWAY_SHARED_SECRET` y `ENVIRONMENT` no es de desarrollo. Declarada (`true` o `false`), manda ella; `false` es la vía de escape.
 
 Fuera de `Settings` (se leen con `os.environ` en `platform_ops.storage`: tener la variable en `.env` no alcanza, hay que exportarla): `STORAGE`, `S3_ENDPOINT`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_BUCKET_CORRECCIONES` (default `correcciones`).
 

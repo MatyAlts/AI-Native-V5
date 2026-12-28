@@ -40,6 +40,7 @@ from dataclasses import dataclass
 from uuid import UUID
 
 import httpx
+from platform_observability import headers_de_servicio
 
 from execution_service.config import settings
 from execution_service.services import metrics
@@ -97,8 +98,7 @@ class TutorClient:
             # evento a la cadena. La corrida ya se pago en computo y cuota.
             "Idempotency-Key": idempotency_key(execution_id),
         }
-        if settings.internal_service_token:
-            headers["X-Internal-Service-Token"] = settings.internal_service_token
+        headers.update(headers_de_servicio(settings, "execution"))
         return headers
 
     async def get_episodio(
@@ -122,8 +122,7 @@ class TutorClient:
             "X-User-Email": "estudiante@platform.internal",
             "X-User-Roles": "estudiante",
         }
-        if settings.internal_service_token:
-            headers["X-Internal-Service-Token"] = settings.internal_service_token
+        headers.update(headers_de_servicio(settings, "execution"))
         try:
             async with httpx.AsyncClient(timeout=10.0) as client:
                 resp = await client.get(

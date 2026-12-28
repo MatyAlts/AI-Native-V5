@@ -29,6 +29,7 @@ import httpx
 from platform_observability import (
     EMAIL_VERIFIED_HEADER,
     SIGNATURE_V2_HEADER,
+    headers_de_servicio,
     sign_headers,
     sign_headers_v2,
 )
@@ -171,6 +172,10 @@ class CTRLector:
                 headers["X-User-Email"],
                 False,
             )
+        # ANV5-AUTH-003: además el token interno. Un ctr-service que exige
+        # procedencia (por defecto, con secreto y fuera de desarrollo) acepta
+        # este pedido aunque acá no esté cargado el secreto del gateway.
+        headers.update(headers_de_servicio(settings, "classifier"))
         return headers
 
     async def episodio(self, tenant_id: UUID, episode_id: UUID) -> dict[str, Any]:

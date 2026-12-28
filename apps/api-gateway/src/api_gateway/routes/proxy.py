@@ -24,7 +24,7 @@ import httpx
 import structlog
 from fastapi import APIRouter, HTTPException, Request, status
 from fastapi.responses import StreamingResponse
-from platform_observability import SERVICE_TOKEN_HEADER
+from platform_observability import SERVICE_NAME_HEADER, SERVICE_TOKEN_HEADER
 
 from api_gateway.config import settings
 
@@ -300,6 +300,7 @@ async def proxy(full_path: str, request: Request) -> StreamingResponse:
     # El token de service-account solo lo ponen los servicios en sus llamadas
     # directas; uno que llegue desde afuera no se reenvía.
     headers.pop(SERVICE_TOKEN_HEADER.lower(), None)
+    headers.pop(SERVICE_NAME_HEADER.lower(), None)
 
     body = await leer_cuerpo_con_tope(request, settings.proxy_max_body_bytes)
 

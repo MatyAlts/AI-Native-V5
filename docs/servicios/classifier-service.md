@@ -28,7 +28,7 @@ El api-gateway expone los prefijos `/api/v1/classify_episode`, `/api/v1/classifi
 
 ## 3. Endpoints
 
-Todos los routers de datos dependen de `require_gateway_auth` (no-op salvo con `REQUIRE_GATEWAY_SIGNATURE=true`) y leen la identidad de los headers `X-Tenant-Id`, `X-User-Id`, `X-User-Email`, `X-User-Roles` que inyecta el api-gateway. Roles: `CLASSIFY_ROLES = (docente, docente_admin, superadmin, classifier_worker)`, `READ_ROLES = (docente, docente_admin, superadmin, estudiante)`. Con Clerk toda cuenta trae `docente`, así que el rol no alcanza: el acceso real se decide por membresía de comisión o propiedad del episodio (`auth/acceso.py`).
+Todos los routers de datos dependen de `require_gateway_auth` (no-op salvo cuando la firma se exige: `REQUIRE_GATEWAY_SIGNATURE=true`, o sin declararla con `GATEWAY_SHARED_SECRET` cargado y fuera de desarrollo) y leen la identidad de los headers `X-Tenant-Id`, `X-User-Id`, `X-User-Email`, `X-User-Roles` que inyecta el api-gateway. Roles: `CLASSIFY_ROLES = (docente, docente_admin, superadmin, classifier_worker)`, `READ_ROLES = (docente, docente_admin, superadmin, estudiante)`. Con Clerk toda cuenta trae `docente`, así que el rol no alcanza: el acceso real se decide por membresía de comisión o propiedad del episodio (`auth/acceso.py`).
 
 ### Clasificación (`routes/classify_ep.py`, prefijo `/api/v1`)
 
@@ -203,10 +203,13 @@ Después, en el handler, el juez LLM puede reemplazar la etiqueta (sección 6) y
 | `BARRIDO_LOTE_MAXIMO` | `50` | Trazas por tenant, pasada y tarea |
 | `BARRIDO_REVISAR_CADA_SEGUNDOS` | `1800` | Re-chequeo de una fila ya revisada |
 | `BARRIDO_TENANT_IDS` | `[]` | JSON con los tenants a barrer desde el arranque |
-| `REQUIRE_GATEWAY_SIGNATURE` | `false` | Exige firma HMAC del gateway o token interno en los routers de datos |
+| `REQUIRE_GATEWAY_SIGNATURE` | automático | Exige firma HMAC del gateway o token interno en los routers de datos |
 | `GATEWAY_SHARED_SECRET` | vacío | Secreto de la firma HMAC |
 | `GATEWAY_SIGNATURE_ACCEPT_LEGACY` | `true` | Transición de la firma del gateway (ANV5-AUTH-002). Si el pedido trae la firma versión 2 (`X-Gateway-Signature-V2`), manda ella. Si no la trae, con `true` se acepta la firma vieja, que no cubre el email, y con `false` se rechaza. Se apaga cuando gateway y servicios ya están desplegados (cierre en [api-gateway.md](api-gateway.md)). |
 | `INTERNAL_SERVICE_TOKEN` | vacío | Token de service-account (`X-Internal-Service-Token`) |
+| `INTERNAL_SERVICE_TOKEN_CLASSIFIER`, `INTERNAL_SERVICE_TOKEN_ACADEMIC`, `INTERNAL_TOKEN_SOLO_POR_SERVICIO`, `GATEWAY_SIGNATURE_STRICT_STARTUP` | vacío, vacío, `false`, `false` | ANV5-AUTH-003. `INTERNAL_SERVICE_TOKEN_CLASSIFIER` es el token propio: si está cargado, el servicio lo manda en sus llamadas directas junto con `X-Internal-Service-Name: classifier`, en lugar del compartido. Acepta pedidos directos de academic (`INTERNAL_SERVICE_TOKEN_ACADEMIC`): con el token de ese emisor cargado acá, el pedido se compara contra ese token y solo puede declarar los roles de la tabla `EMISORES_ACEPTADOS` (403 si declara otro). `INTERNAL_TOKEN_SOLO_POR_SERVICIO=true` deja de aceptar el token compartido. `GATEWAY_SIGNATURE_STRICT_STARTUP=true` hace que no arranque fuera de desarrollo sin `GATEWAY_SHARED_SECRET` (por defecto arranca con un WARNING). Plan de activación en [`api-gateway.md`](api-gateway.md#identidad-entre-servicios-anv5-auth-003). |
+
+`REQUIRE_GATEWAY_SIGNATURE` sin declarar es automático (ANV5-AUTH-003): se exige la firma si el servicio tiene `GATEWAY_SHARED_SECRET` y `ENVIRONMENT` no es de desarrollo. Declarada (`true` o `false`), manda ella; `false` es la vía de escape.
 
 Con `REQUIRE_GATEWAY_SIGNATURE=true`, primero hay que configurar a los callers directos (academic-service y `reclassify_all`) con el token, y recién después prender el flag.
 

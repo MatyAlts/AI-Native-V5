@@ -16,8 +16,8 @@ El consumidor legítimo principal — ``tutor-service`` — llama a governance
 DIRECTO (``GET /api/v1/prompts/tutor/vX``) al abrir cada episodio, sin pasar
 por el gateway y por lo tanto sin firma. Por eso:
 
-  1. El enforcement va TOTALMENTE detrás del flag ``require_gateway_signature``
-     (default OFF). Con el flag apagado es un no-op — el runtime es idéntico al
+  1. El enforcement va TOTALMENTE detrás de ``firma_exigida`` (``require_gateway_signature``)
+     (automático, ANV5-AUTH-003). Sin exigir la firma es un no-op — el runtime es idéntico al
      actual y el tutor sigue funcionando. (evaluation exige headers X-User-*
      siempre; acá no, porque el tutor no los manda y romperíamos episodios.)
 
@@ -30,28 +30,14 @@ por el gateway y por lo tanto sin firma. Por eso:
 
 from __future__ import annotations
 
-import hmac
-
-from fastapi import Header, HTTPException, status
-from platform_observability import verify_gateway_signature
+from fastapi import Header, HTTPException
+from platform_observability import comprobar_procedencia
 
 from governance_service.config import settings
 
 # Nombre del header del token de service-account. El caller interno
 # (tutor-service) debe mandarlo para autenticarse cuando el flag está ON.
 INTERNAL_SERVICE_TOKEN_HEADER = "X-Internal-Service-Token"
-
-
-def _valid_service_token(token: str | None) -> bool:
-    """True si ``token`` coincide con el service-account configurado.
-
-    Comparación constant-time (evita timing oracle). Si no hay token
-    configurado, este camino queda deshabilitado (siempre False) para no abrir
-    un bypass con string vacío.
-    """
-    if not settings.internal_service_token or not token:
-        return False
-    return hmac.compare_digest(settings.internal_service_token, token)
 
 
 async def require_gateway_auth(
@@ -64,39 +50,33 @@ async def require_gateway_auth(
     x_gateway_signature_v2: str | None = Header(default=None),
     x_user_email: str | None = Header(default=None),
     x_user_email_verified: str | None = Header(default=None),
+    x_internal_service_name: str | None = Header(default=None),
 ) -> None:
     """Dependency de auth para los endpoints de prompts/configs.
 
-    Con ``require_gateway_signature=False`` (default) es un no-op total:
+    Cuando la firma no se exige (``firma_exigida``: en desarrollo, o sin
+    ``GATEWAY_SHARED_SECRET``, o con el flag en ``false``) es un no-op total:
     preserva el comportamiento actual y NO rompe el llamado directo del
     tutor-service.
 
     Con el flag ON, exige procedencia probada por firma del gateway O por token
     de service-account. Sin ninguna de las dos => 401.
     """
-    if not settings.require_gateway_signature:
-        return
-
-    # Camino (b): service-account directo (tutor-service y otros callers
-    # internos que no pasan por el gateway).
-    if _valid_service_token(x_internal_service_token):
-        return
-
-    # Camino (a): firma HMAC del gateway sobre los headers de identidad.
-    ok = verify_gateway_signature(
-        settings.gateway_shared_secret,
-        x_user_id or "",
-        x_tenant_id or "",
-        x_user_roles or "",
-        x_gateway_ts,  # type: ignore[arg-type]
-        x_gateway_signature or "",
+    # La comprobación es la misma en todos los servicios (ANV5-AUTH-003): no se
+    # exige nada si la firma no está exigida; si lo está, entra un token interno
+    # válido (dentro de lo que su emisor puede declarar) o la firma del gateway.
+    rechazo = comprobar_procedencia(
+        settings,
+        user_id=x_user_id,
+        tenant_id=x_tenant_id,
+        roles=x_user_roles,
+        ts=x_gateway_ts,
+        signature=x_gateway_signature,
         signature_v2=x_gateway_signature_v2,
-        email=x_user_email or "",
+        email=x_user_email,
         email_verified=x_user_email_verified,
-        accept_legacy=settings.gateway_signature_accept_legacy,
+        token=x_internal_service_token,
+        emisor=x_internal_service_name,
     )
-    if not ok:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Firma del gateway ausente o invalida y token de servicio ausente o invalido",
-        )
+    if rechazo is not None:
+        raise HTTPException(status_code=rechazo.status, detail=rechazo.detalle)

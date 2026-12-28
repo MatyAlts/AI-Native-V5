@@ -19,7 +19,7 @@ Se expone por el [api-gateway](./api-gateway.md) bajo `/api/v1/analytics` y `/ap
 
 ## 3. Endpoints
 
-Todos los routers (salvo health) corren detrás de `require_gateway_auth` ([`auth.py`](../../apps/analytics-service/src/analytics_service/auth.py)), que solo actúa con `REQUIRE_GATEWAY_SIGNATURE=true`. Casi todos exigen `X-Tenant-Id` y `X-User-Id` (401 si faltan, 400 si no son UUID).
+Todos los routers (salvo health) corren detrás de `require_gateway_auth` ([`auth.py`](../../apps/analytics-service/src/analytics_service/auth.py)), que actúa cuando la firma se exige (`REQUIRE_GATEWAY_SIGNATURE=true`, o sin declararla con `GATEWAY_SHARED_SECRET` cargado y fuera de desarrollo). Casi todos exigen `X-Tenant-Id` y `X-User-Id` (401 si faltan, 400 si no son UUID).
 
 Control de acceso, en [`routes/analytics.py`](../../apps/analytics-service/src/analytics_service/routes/analytics.py):
 
@@ -159,7 +159,7 @@ Body: `comision_id`, `salt` (mínimo 16 caracteres, 422 si no), `period_days` (1
 
 ### Targets del `Makefile`
 
-`make kappa FILE=...`, `make progression COMISION=...` y `make export-academic COMISION=... SALT=...` pegan por `curl` a `ANALYTICS_URL` (default `http://127.0.0.1:8005`) con `X-Tenant-Id: $(TENANT)` y `X-User-Id: $(USER_ID)`. Los defaults son el tenant y el docente de `scripts/seed-3-comisiones.py`; con otros datos se pasan en la línea (`make progression COMISION=<uuid> TENANT=<uuid> USER_ID=<uuid>`). Para `progression` y `export-academic`, `USER_ID` tiene que ser docente de la comisión. Si `INTERNAL_SERVICE_TOKEN` está exportada en el shell, mandan además `X-Internal-Service-Token` (el camino que acepta el servicio con `REQUIRE_GATEWAY_SIGNATURE=true`).
+`make kappa FILE=...`, `make progression COMISION=...` y `make export-academic COMISION=... SALT=...` pegan por `curl` a `ANALYTICS_URL` (default `http://127.0.0.1:8005`) con `X-Tenant-Id: $(TENANT)` y `X-User-Id: $(USER_ID)`. Los defaults son el tenant y el docente de `scripts/seed-3-comisiones.py`; con otros datos se pasan en la línea (`make progression COMISION=<uuid> TENANT=<uuid> USER_ID=<uuid>`). Para `progression` y `export-academic`, `USER_ID` tiene que ser docente de la comisión. Si `INTERNAL_SERVICE_TOKEN` está exportada en el shell, mandan además `X-Internal-Service-Token` (el camino que acepta el servicio cuando exige la firma; deja de valer con `INTERNAL_TOKEN_SOLO_POR_SERVICIO=true`).
 
 ## 5. Modelos y tablas
 
@@ -178,9 +178,12 @@ Variables de [`config.py`](../../apps/analytics-service/src/analytics_service/co
 | `CLASSIFIER_DB_URL` | vacío | Lectura de clasificaciones. Vacío = modo stub. |
 | `ACADEMIC_DB_URL` | vacío | Membresía por comisión. Vacío = el control de comisión no corre. |
 | `ENFORCE_COMISION_ACCESS` | `true` | Control de membresía por comisión (los tests unit lo apagan). |
-| `REQUIRE_GATEWAY_SIGNATURE`, `GATEWAY_SHARED_SECRET` | `false`, vacío | Exigir la firma HMAC del api-gateway. |
+| `REQUIRE_GATEWAY_SIGNATURE`, `GATEWAY_SHARED_SECRET` | automático, vacío | Exigir la firma HMAC del api-gateway. |
 | `GATEWAY_SIGNATURE_ACCEPT_LEGACY` | `true` | Transición de la firma del gateway (ANV5-AUTH-002). Si el pedido trae la firma versión 2 (`X-Gateway-Signature-V2`), manda ella. Si no la trae, con `true` se acepta la firma vieja, que no cubre el email, y con `false` se rechaza. Se apaga cuando gateway y servicios ya están desplegados (cierre en [api-gateway.md](api-gateway.md)). |
 | `INTERNAL_SERVICE_TOKEN` | vacío | Camino alternativo (`X-Internal-Service-Token`) con la firma exigida. |
+| `INTERNAL_TOKEN_SOLO_POR_SERVICIO`, `GATEWAY_SIGNATURE_STRICT_STARTUP` | `false`, `false` | ANV5-AUTH-003. Ningún otro servicio lo llama por HTTP: un pedido con el token propio de un emisor da 403. `INTERNAL_TOKEN_SOLO_POR_SERVICIO=true` deja de aceptar el token compartido. `GATEWAY_SIGNATURE_STRICT_STARTUP=true` hace que no arranque fuera de desarrollo sin `GATEWAY_SHARED_SECRET` (por defecto arranca con un WARNING). Plan de activación en [`api-gateway.md`](api-gateway.md#identidad-entre-servicios-anv5-auth-003). |
+
+`REQUIRE_GATEWAY_SIGNATURE` sin declarar es automático (ANV5-AUTH-003): se exige la firma si el servicio tiene `GATEWAY_SHARED_SECRET` y `ENVIRONMENT` no es de desarrollo. Declarada (`true` o `false`), manda ella; `false` es la vía de escape.
 
 ## 7. Invariantes y gotchas
 

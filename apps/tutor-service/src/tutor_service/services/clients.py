@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from uuid import UUID
 
 import httpx
-from platform_observability import service_token_headers
+from platform_observability import headers_de_servicio
 
 logger = logging.getLogger(__name__)
 
@@ -25,11 +25,12 @@ def _token_de_servicio() -> dict[str, str]:
     """`X-Internal-Service-Token` para las llamadas directas a otros servicios.
 
     Sin él, un servicio con `REQUIRE_GATEWAY_SIGNATURE` prendido rechaza la
-    llamada con 401 (no lleva la firma del gateway). Token vacío => `{}`.
+    llamada con 401 (no lleva la firma del gateway). Con el token propio del
+    servicio manda también su nombre (ANV5-AUTH-003). Sin token => `{}`.
     """
     from tutor_service.config import settings
 
-    return service_token_headers(settings.internal_service_token)
+    return headers_de_servicio(settings, "tutor")
 
 
 @dataclass
@@ -57,11 +58,18 @@ class RetrievalResult:
 
 class GovernanceClient:
     def __init__(
-        self, base_url: str, timeout: float = 10.0, internal_service_token: str = ""
+        self,
+        base_url: str,
+        timeout: float = 10.0,
+        internal_service_token: str = "",
+        service_headers: dict[str, str] | None = None,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
         self.internal_service_token = internal_service_token
+        # ANV5-AUTH-003: headers de procedencia ya armados (token propio más
+        # nombre del emisor). Si vienen, mandan sobre `internal_service_token`.
+        self.service_headers = service_headers
         self._client = httpx.AsyncClient(timeout=timeout)
 
     def _service_headers(self) -> dict[str, str]:
@@ -70,6 +78,8 @@ class GovernanceClient:
         Solo se manda si hay token configurado. Token vacio => dict vacio =>
         request identico al comportamiento previo (backward-compat flag-OFF).
         """
+        if self.service_headers is not None:
+            return dict(self.service_headers)
         if self.internal_service_token:
             return {"X-Internal-Service-Token": self.internal_service_token}
         return {}
@@ -185,11 +195,17 @@ class AIGatewayClient:
     # quedar por debajo de los 120 s del api-gateway (proxy_client_timeout_seconds),
     # que corta la ruta del mensaje: si no, el alumno recibe un corte opaco.
     def __init__(
-        self, base_url: str, timeout: float = 110.0, internal_service_token: str = ""
+        self,
+        base_url: str,
+        timeout: float = 110.0,
+        internal_service_token: str = "",
+        service_headers: dict[str, str] | None = None,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
         self.internal_service_token = internal_service_token
+        # ANV5-AUTH-003: ver `GovernanceClient`.
+        self.service_headers = service_headers
         self._client = httpx.AsyncClient(timeout=timeout)
 
     async def stream(
@@ -230,7 +246,9 @@ class AIGatewayClient:
         # Header de procedencia service-to-service (A0.1/A0.4). Solo se agrega
         # si hay token configurado; vacio => no se manda => request identico al
         # comportamiento previo. No altera payload ni el streaming SSE.
-        if self.internal_service_token:
+        if self.service_headers is not None:
+            headers.update(self.service_headers)
+        elif self.internal_service_token:
             headers["X-Internal-Service-Token"] = self.internal_service_token
         payload: dict[str, object] = {
             "messages": messages,

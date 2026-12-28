@@ -183,22 +183,52 @@ headers:
 | Variable | Dónde existe | Qué hace |
 |---|---|---|
 | `GATEWAY_SHARED_SECRET` | api-gateway y todos los servicios internos (academic, ai-gateway, analytics, classifier, content, ctr, evaluation, execution, governance, integrity-attestation, tutor) | El gateway firma con HMAC los headers de identidad si está seteada. Mismo valor en todos. |
-| `REQUIRE_GATEWAY_SIGNATURE` | todos los servicios internos de la fila anterior (no el gateway) | Default `false`. En `true`, el servicio exige la firma del gateway o un `X-Internal-Service-Token` válido; si no, 401. |
+| `REQUIRE_GATEWAY_SIGNATURE` | todos los servicios internos de la fila anterior (no el gateway) | Sin declarar es automático (ANV5-AUTH-003): el servicio exige la firma del gateway o un `X-Internal-Service-Token` válido (si no, 401) cuando tiene `GATEWAY_SHARED_SECRET` y `ENVIRONMENT` no es de desarrollo. Declarada manda ella: `true` exige siempre; `false` no exige nunca y es la vía de escape. |
+| `GATEWAY_SIGNATURE_STRICT_STARTUP` | los mismos servicios | Default `false`: fuera de desarrollo, un servicio sin `GATEWAY_SHARED_SECRET` arranca con un WARNING (no puede comprobar la procedencia de los pedidos). Con `true` no arranca. |
 | `GATEWAY_SIGNATURE_ACCEPT_LEGACY` | todos los servicios internos de la fila anterior (no el gateway) | Default `true`. Transición de la firma del gateway a la versión 2, que cubre el email (ANV5-AUTH-002). Gateway y servicios se despliegan en cualquier orden; con todo desplegado se pasa a `false`. Detalle en `docs/servicios/api-gateway.md`. |
 | `GATEWAY_EMIT_LEGACY_SIGNATURE` | api-gateway | Default `true`: además de la firma versión 2 manda la vieja. Se pasa a `false` al final, después de apagar `GATEWAY_SIGNATURE_ACCEPT_LEGACY` en los servicios. |
 | `EMAIL_VERIFIED_REQUIRED`, `JWT_EMAIL_VERIFIED_CLAIM` | api-gateway | Default `false` y `email_verified`. Con `true`, un token sin el claim de email verificado no vincula por email ni recibe admin por `CLERK_ADMIN_EMAILS`. Prender después de agregar el claim al session token de Clerk. |
 | `INTERNAL_SERVICE_TOKEN` | todos los servicios internos de la primera fila (no el gateway) | Token de service-account para llamadas directas entre servicios que no pasan por el gateway: cada servicio lo manda en esas llamadas y lo acepta en lugar de la firma. Mismo valor en todos. |
 
+Tokens por servicio emisor (ANV5-AUTH-003). Son opcionales: sin ellos todo se
+compara contra `INTERNAL_SERVICE_TOKEN`, como antes. Cada valor es distinto
+(`openssl rand -base64 32`) y va en el emisor y en los servicios que ese emisor
+llama:
+
+| Variable | Emisor (la manda) | Receptores (la comprueban) |
+|---|---|---|
+| `INTERNAL_SERVICE_TOKEN_ACADEMIC` | academic-service | ai-gateway, classifier-service, content-service, governance-service |
+| `INTERNAL_SERVICE_TOKEN_CLASSIFIER` | classifier-service | ai-gateway, ctr-service, classifier-service |
+| `INTERNAL_SERVICE_TOKEN_CONTENT` | content-service | academic-service |
+| `INTERNAL_SERVICE_TOKEN_EVALUATION` | evaluation-service | ai-gateway, execution-service, governance-service |
+| `INTERNAL_SERVICE_TOKEN_EXECUTION` | execution-service | academic-service, tutor-service |
+| `INTERNAL_SERVICE_TOKEN_TUTOR` | tutor-service | academic-service, ai-gateway, content-service, ctr-service, evaluation-service, governance-service |
+| `INTERNAL_TOKEN_SOLO_POR_SERVICIO` | | Todos los servicios internos. Default `false`. Con `true` el servicio deja de aceptar `INTERNAL_SERVICE_TOKEN`: solo entran los emisores con token propio. |
+
+Cada variable se carga **primero en los receptores y después en el emisor**.
+Al revés, el emisor manda un token que los receptores no conocen y sus
+llamadas dan 401.
+
 Orden de activación:
 
 1. Con `DEV_TRUST_HEADERS=false` en el gateway (en ese camino el gateway no firma).
 2. Cargar `GATEWAY_SHARED_SECRET` en el gateway y en los servicios, y el mismo
-   `INTERNAL_SERVICE_TOKEN` en todos los servicios internos. Redeployar.
-3. Recién después prender `REQUIRE_GATEWAY_SIGNATURE`, servicio por servicio.
+   `INTERNAL_SERVICE_TOKEN` en todos los servicios internos. Redeployar. Desde
+   ANV5-AUTH-003, con el secreto cargado y fuera de desarrollo la firma se
+   exige sola: no hace falta prender `REQUIRE_GATEWAY_SIGNATURE`.
+3. Tokens por servicio, de a un emisor; después
+   `INTERNAL_TOKEN_SOLO_POR_SERVICIO=true`; al final
+   `GATEWAY_SIGNATURE_STRICT_STARTUP=true`.
 
-Al revés se cae todo con 401: las llamadas que vienen del gateway traen su
-firma, pero las directas entre servicios (ver [`MAPA-DEPLOY.md`](MAPA-DEPLOY.md))
-solo traen el token, y un servicio sin el token configurado no lo manda.
+El plan completo, con las comprobaciones previas y la vuelta atrás, está en
+[`servicios/api-gateway.md`](servicios/api-gateway.md#identidad-entre-servicios-anv5-auth-003).
+
+**Antes de desplegar el cambio de ANV5-AUTH-003:** un servicio que ya tiene
+`GATEWAY_SHARED_SECRET` y no tiene `REQUIRE_GATEWAY_SIGNATURE` declarada pasa a
+exigir la firma. Si el secreto no es el del gateway, o al servicio o a quienes
+lo llaman directo (ver [`MAPA-DEPLOY.md`](MAPA-DEPLOY.md)) les falta
+`INTERNAL_SERVICE_TOKEN`, ese servicio responde 401. Comprobarlo antes, o
+declarar `REQUIRE_GATEWAY_SIGNATURE=false` en ese servicio hasta confirmarlo.
 
 `INTERNAL_SERVICE_TOKEN` tiene además un uso que no depende del flag: el
 `execution-service` lo manda al `tutor-service` al reportar `tests_ejecutados`,

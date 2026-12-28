@@ -107,9 +107,72 @@ Con el email no verificado, la cuenta entra igual pero no recibe `superadmin`/`d
 
 Para que el claim exista con Clerk hay que agregarlo a mano: Clerk Dashboard → Sessions → Customize session token, sumar `"email_verified": "{{user.email_verified}}"` junto al `email` que ya está. Recién cuando los tokens lo traen se prende `EMAIL_VERIFIED_REQUIRED=true`. Si se prende antes, nadie vincula por email y los admins del allowlist pierden sus roles de admin.
 
-**Firma HMAC de headers** (defensa en profundidad): si `GATEWAY_SHARED_SECRET` está seteado, el gateway agrega `X-Gateway-Ts` y dos firmas. `X-Gateway-Signature-V2` es la versión 2 (ANV5-AUTH-002): HMAC-SHA256 de `"v2\n{user_id}\n{tenant_id}\n{roles}\n{ts}\n{email}\n{verificado}"` (`verificado` es `1` o `0`). Cubre también `X-User-Email` y `X-User-Email-Verified`, así que cambiarlos después del gateway invalida la firma. `X-Gateway-Signature` sigue llevando la firma vieja (`"{user_id}\n{tenant_id}\n{roles}\n{ts}"`), igual que antes, mientras `GATEWAY_EMIT_LEGACY_SIGNATURE=true` (default): así un servicio que todavía corre el verificador viejo no rechaza los pedidos. El verificador nuevo: si viene la versión 2, manda ella, y si es inválida rechaza aunque la vieja sea válida; si no viene, acepta la vieja solo con `GATEWAY_SIGNATURE_ACCEPT_LEGACY=true`, con el email como no cubierto (los servicios no vinculan por él; en desarrollo, sin exigir firma, el email vale como siempre). Los servicios la exigen solo con su propio `REQUIRE_GATEWAY_SIGNATURE=true` (ventana anti-replay de 300 s). Implementación compartida en [`platform_observability/gateway_trust.py`](../../packages/observability/src/platform_observability/gateway_trust.py). Orden seguro de activación: primero el secreto en el gateway, después el flag en los servicios. En el camino `DEV_TRUST_HEADERS` **no se firma**. El proxy descarta un `X-Internal-Service-Token` que mande el cliente: ese header solo lo ponen los servicios en sus llamadas directas.
+**Firma HMAC de headers** (defensa en profundidad): si `GATEWAY_SHARED_SECRET` está seteado, el gateway agrega `X-Gateway-Ts` y dos firmas. `X-Gateway-Signature-V2` es la versión 2 (ANV5-AUTH-002): HMAC-SHA256 de `"v2\n{user_id}\n{tenant_id}\n{roles}\n{ts}\n{email}\n{verificado}"` (`verificado` es `1` o `0`). Cubre también `X-User-Email` y `X-User-Email-Verified`, así que cambiarlos después del gateway invalida la firma. `X-Gateway-Signature` sigue llevando la firma vieja (`"{user_id}\n{tenant_id}\n{roles}\n{ts}"`), igual que antes, mientras `GATEWAY_EMIT_LEGACY_SIGNATURE=true` (default): así un servicio que todavía corre el verificador viejo no rechaza los pedidos. El verificador nuevo: si viene la versión 2, manda ella, y si es inválida rechaza aunque la vieja sea válida; si no viene, acepta la vieja solo con `GATEWAY_SIGNATURE_ACCEPT_LEGACY=true`, con el email como no cubierto (los servicios no vinculan por él; en desarrollo, sin exigir firma, el email vale como siempre). Los servicios la exigen cuando tienen `GATEWAY_SHARED_SECRET` y no corren en desarrollo, o con su propio `REQUIRE_GATEWAY_SIGNATURE=true` (ventana anti-replay de 300 s; ver «Identidad entre servicios» más abajo). Implementación compartida en [`platform_observability/gateway_trust.py`](../../packages/observability/src/platform_observability/gateway_trust.py). Orden seguro de activación: primero el secreto en el gateway, después el flag en los servicios. En el camino `DEV_TRUST_HEADERS` **no se firma**. El proxy descarta un `X-Internal-Service-Token` o un `X-Internal-Service-Name` que mande el cliente: esos headers solo los ponen los servicios en sus llamadas directas.
 
 Despliegue del cambio de versión: el orden entre gateway y servicios no importa, porque el gateway manda las dos firmas y los servicios aceptan las dos. Cierre de la transición, cuando todo está desplegado: primero `GATEWAY_SIGNATURE_ACCEPT_LEGACY=false` en cada servicio (deja de aceptar la vieja sola) y después `GATEWAY_EMIT_LEGACY_SIGNATURE=false` en el gateway (deja de mandarla). Mientras el gateway anterior siga arriba, un servicio nuevo con `GATEWAY_SHARED_SECRET` no vincula por email (la firma vieja no lo cubre): quien entra por primera vez en esa ventana queda vinculado al volver a entrar con el gateway nuevo. Un servicio sin `GATEWAY_SHARED_SECRET` y sin `REQUIRE_GATEWAY_SIGNATURE` no puede comprobar nada: usa el email como antes del cambio y deja un WARNING al arrancar. Para que el email quede comprobado hay que cargarle el secreto.
+
+### Identidad entre servicios (ANV5-AUTH-003)
+
+Esto no lo hace el gateway sino los servicios que están detrás, pero se explica acá porque es la otra mitad de la firma. La lógica es una sola, en [`platform_observability/identidad_servicios.py`](../../packages/observability/src/platform_observability/identidad_servicios.py); el contexto está en el [ADR-068](../adr/068-identidad-entre-servicios.md).
+
+**Cuándo exige un servicio la firma del gateway.** `REQUIRE_GATEWAY_SIGNATURE` ya no vale `false` por defecto. Sin declararla es automático: el servicio exige procedencia cuando tiene `GATEWAY_SHARED_SECRET` y `ENVIRONMENT` no es de desarrollo. Declarada, manda ella: `true` exige siempre y `false` no exige nunca (la vía de escape). La variable vacía o con el valor `auto` también es automático. En desarrollo nada cambia: el stack local, los tests y el smoke siguen entrando por headers `X-*`.
+
+Un servicio fuera de desarrollo sin `GATEWAY_SHARED_SECRET` arranca igual, con un WARNING que dice que no puede comprobar la procedencia de los pedidos. Con `GATEWAY_SIGNATURE_STRICT_STARTUP=true` no arranca.
+
+**Quién llama cuando el pedido no pasa por el gateway.** Un pedido directo entre servicios no trae la firma: trae `X-Internal-Service-Token`. Hasta ahora había un solo token (`INTERNAL_SERVICE_TOKEN`) para todos. Ahora cada servicio que llama a otro puede tener el suyo:
+
+| Emisor | Variable | A quién llama |
+|---|---|---|
+| academic-service | `INTERNAL_SERVICE_TOKEN_ACADEMIC` | ai-gateway, classifier, content, governance |
+| classifier-service | `INTERNAL_SERVICE_TOKEN_CLASSIFIER` | ai-gateway, ctr, y a sí mismo (`reclassify_all`) |
+| content-service | `INTERNAL_SERVICE_TOKEN_CONTENT` | academic |
+| evaluation-service | `INTERNAL_SERVICE_TOKEN_EVALUATION` | ai-gateway, execution, governance |
+| execution-service | `INTERNAL_SERVICE_TOKEN_EXECUTION` | academic, tutor |
+| tutor-service | `INTERNAL_SERVICE_TOKEN_TUTOR` | academic, ai-gateway, content, ctr, evaluation, governance |
+
+El emisor que tiene su token cargado lo manda junto con `X-Internal-Service-Name` (su nombre corto: `tutor`, `classifier`, etc.). Si no lo tiene, manda el compartido como antes.
+
+El receptor:
+
+- Si el pedido trae nombre y el receptor tiene cargado el token de ese emisor, compara contra **ese** token, en tiempo constante. El token de otro emisor o el compartido no sirven para ese nombre. Si coincide, aplica la tabla `EMISORES_ACEPTADOS`, que está escrita en código: qué emisores acepta cada receptor y qué roles puede declarar cada uno. Un rol fuera de la tabla, o un emisor que ese receptor no espera, da 403.
+- Si el pedido no trae nombre, o el receptor no tiene cargado el token de ese emisor, vale el token compartido como antes. Mientras eso siga así, el servicio deja un WARNING al arrancar.
+- Con `INTERNAL_TOKEN_SOLO_POR_SERVICIO=true` el token compartido deja de valer.
+
+Lo que puede declarar cada emisor (roles internos, y si además reenvía la identidad de una persona con sus roles de usuario):
+
+| Receptor | Emisor | Roles internos | Reenvía usuario |
+|---|---|---|---|
+| academic | tutor | `tutor_service` | sí |
+| academic | execution | `execution_service` | sí |
+| academic | content | ninguno | sí |
+| ai-gateway | academic, classifier, evaluation, tutor | ninguno (el proxy de LLM no mira roles) | no |
+| classifier | academic | ninguno | no |
+| classifier | classifier | `classifier_worker` | no |
+| content | academic | `academic_service` | no |
+| content | tutor | `tutor_service` | no |
+| ctr | tutor | `tutor_service` | no |
+| ctr | classifier | `classifier_worker` | sí |
+| evaluation | tutor | ninguno | sí |
+| execution | evaluation | `correccion_ia` | sí |
+| governance | academic, evaluation, tutor | ninguno | no |
+| tutor | execution | ninguno | sí |
+| analytics, integrity-attestation | nadie | | |
+
+Un emisor nuevo, o una llamada nueva de un emisor que ya existe, se agrega en esa tabla y en `EMISORES`; si no, con tokens por servicio el pedido da 403.
+
+**Plan de activación.** Cada paso es reversible y ninguno hace falta para desplegar el código: sin variables nuevas todo sigue como estaba, salvo la firma, que pasa a exigirse donde ya hay secreto (paso 1).
+
+1. *Antes de desplegar este cambio.* Por cada servicio que tenga `GATEWAY_SHARED_SECRET` cargado y no tenga `REQUIRE_GATEWAY_SIGNATURE` declarada, la firma se empieza a exigir al desplegar. Comprobar tres cosas: que el secreto sea el mismo que el del api-gateway (comparar huellas, por ejemplo `printenv GATEWAY_SHARED_SECRET | sha256sum | cut -c1-12` en cada contenedor, sin imprimir el valor); que ese servicio tenga `INTERNAL_SERVICE_TOKEN`; y que los servicios que lo llaman directo (tabla de arriba) tengan el mismo `INTERNAL_SERVICE_TOKEN`. Si algo de eso no se puede confirmar para un servicio, declararle `REQUIRE_GATEWAY_SIGNATURE=false` antes de desplegar y sacarla cuando esté confirmado.
+2. *Desplegar.* Mirar el log de arranque de cada servicio: los WARNING dicen si le falta el secreto, si la firma quedó apagada a mano, si sigue activo el token compartido o si exige firma sin tener ningún token interno. Entrar a los tres frontends, abrir un episodio, mandar un mensaje al tutor y cerrar el episodio (eso ejercita tutor → governance, content, ai-gateway, ctr y academic).
+3. *Tokens por servicio, de a un emisor.* Generar un valor (`openssl rand -base64 32`) para un emisor, por ejemplo el tutor. Cargar `INTERNAL_SERVICE_TOKEN_TUTOR` **primero en todos los servicios que el tutor llama** y redesplegarlos; **después** en el tutor y redesplegarlo. Al revés, el tutor manda un token que los receptores todavía no conocen y sus llamadas dan 401. Verificar el flujo del paso 2 y repetir con el siguiente emisor.
+4. *Apagar el token compartido.* Con los seis emisores cargados, poner `INTERNAL_TOKEN_SOLO_POR_SERVICIO=true` servicio por servicio. El WARNING de arranque nombra los tokens de emisor que le falten a ese servicio. Con todos en `true` se puede vaciar `INTERNAL_SERVICE_TOKEN`. Ojo: los comandos `make kappa`, `make progression` y `make export-academic` y `scripts/reclassify-legacy-106.py` entran con el token compartido y dejan de funcionar contra un servicio en este modo; el paso 6 de `scripts/verificar-despliegue-ejecucion.sh` compara solo el token compartido.
+5. *Secreto obligatorio.* Con `GATEWAY_SHARED_SECRET` confirmado en todos, poner `GATEWAY_SIGNATURE_STRICT_STARTUP=true`: un servicio al que se le borre el secreto deja de arrancar en vez de aceptar cualquier header.
+
+Verificación del resultado: un pedido directo al puerto de un servicio con headers `X-User-Id`, `X-Tenant-Id` y `X-User-Roles` y sin firma ni token responde 401; el mismo pedido con el token de un emisor y un rol que ese emisor no puede declarar responde 403; el uso normal por los frontends sigue funcionando.
+
+Vuelta atrás: `REQUIRE_GATEWAY_SIGNATURE=false` en el servicio afectado para la firma; `INTERNAL_TOKEN_SOLO_POR_SERVICIO=false` para volver a aceptar el compartido; vaciar `INTERNAL_SERVICE_TOKEN_<EMISOR>` en el emisor para que vuelva a mandar el compartido.
+
+Qué no cubre: un servicio comprometido sigue pudiendo reenviar la identidad de cualquier usuario y elegir el tenant ante los receptores donde su emisor reenvía usuarios, y los servicios que tienen `GATEWAY_SHARED_SECRET` pueden firmar como el gateway. mTLS o un JWT de servicio de vida corta quedan como camino futuro (ADR-068).
 
 ## 5. Rate limit
 

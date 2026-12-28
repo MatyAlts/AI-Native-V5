@@ -10,6 +10,7 @@ from uuid import UUID
 import httpx
 import redis.asyncio as aioredis
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from platform_observability import headers_de_servicio
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from academic_service.auth import User, get_current_user, get_db, require_permission
@@ -371,9 +372,7 @@ async def get_config_hashes(
     # Procedencia server-to-server (academic → classifier directo, sin pasar
     # por el api-gateway). Solo se manda si el token está seteado; vacío =>
     # no se agrega el header (backward-compat).
-    classifier_headers: dict[str, str] = {}
-    if settings.internal_service_token:
-        classifier_headers["X-Internal-Service-Token"] = settings.internal_service_token
+    classifier_headers = headers_de_servicio(settings, "academic")
     try:
         async with httpx.AsyncClient(timeout=5.0) as client:
             r = await client.get(

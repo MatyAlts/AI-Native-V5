@@ -82,16 +82,19 @@ Variables de `src/ctr_service/config.py` (pydantic-settings, lee `.env` del CWD)
 | `OTEL_ENDPOINT` | `http://127.0.0.1:4317` | Exportador OTLP. |
 | `SENTRY_DSN` | vacío | Error reporting opcional. |
 | `KEYCLOAK_URL` / `KEYCLOAK_REALM` | `http://127.0.0.1:8180` / `demo_uni` | Heredados; el servicio no valida JWT. |
-| `REQUIRE_GATEWAY_SIGNATURE` | `false` | Con `true`, exige la firma HMAC del api-gateway o un `X-Internal-Service-Token` válido (llamadas directas de otros servicios); si no, 401. El tutor y el classifier llaman directo: sin el token, con el flag prendido no se escribe el CTR. |
+| `REQUIRE_GATEWAY_SIGNATURE` | automático | Con `true`, exige la firma HMAC del api-gateway o un `X-Internal-Service-Token` válido (llamadas directas de otros servicios); si no, 401. El tutor y el classifier llaman directo: sin el token, con el flag prendido no se escribe el CTR. |
 | `GATEWAY_SHARED_SECRET` | vacío | Secreto de esa firma. |
 | `GATEWAY_SIGNATURE_ACCEPT_LEGACY` | `true` | Transición de la firma del gateway (ANV5-AUTH-002). Si el pedido trae la firma versión 2 (`X-Gateway-Signature-V2`), manda ella. Si no la trae, con `true` se acepta la firma vieja, que no cubre el email, y con `false` se rechaza. Se apaga cuando gateway y servicios ya están desplegados (cierre en [api-gateway.md](api-gateway.md)). |
 | `INTERNAL_SERVICE_TOKEN` | vacío | Token que aceptan las llamadas directas de otros servicios. Mismo valor en todos. |
+| `INTERNAL_SERVICE_TOKEN_CLASSIFIER`, `INTERNAL_SERVICE_TOKEN_TUTOR`, `INTERNAL_TOKEN_SOLO_POR_SERVICIO`, `GATEWAY_SIGNATURE_STRICT_STARTUP` | vacío, vacío, `false`, `false` | ANV5-AUTH-003. Acepta pedidos directos de classifier (`INTERNAL_SERVICE_TOKEN_CLASSIFIER`), tutor (`INTERNAL_SERVICE_TOKEN_TUTOR`): con el token de ese emisor cargado acá, el pedido se compara contra ese token y solo puede declarar los roles de la tabla `EMISORES_ACEPTADOS` (403 si declara otro). `INTERNAL_TOKEN_SOLO_POR_SERVICIO=true` deja de aceptar el token compartido. `GATEWAY_SIGNATURE_STRICT_STARTUP=true` hace que no arranque fuera de desarrollo sin `GATEWAY_SHARED_SECRET` (por defecto arranca con un WARNING). Plan de activación en [`api-gateway.md`](api-gateway.md#identidad-entre-servicios-anv5-auth-003). |
 | `CTR_DB_URL` | `postgresql+asyncpg://ctr_user:…@127.0.0.1:5432/ctr_store` | Base del CTR. El entrypoint acepta también `CTR_STORE_URL` como alias. |
 | `DB_ECHO` | `false` | Log de SQL. |
 | `ACADEMIC_DB_URL` | vacío | Lectura de `usuarios_comision` para el gate. Vacío + gate prendido = 503. |
 | `ENFORCE_COMISION_ACCESS` | `true` | Gate de lectura por comisión. |
 | `REDIS_URL` | `redis://127.0.0.1:6379/0` | Bus. |
 | `NUM_PARTITIONS` | `8` | Particiones al publicar. Debe coincidir con `NUM_PARTITIONS` de `services/producer.py` y con la cantidad de workers. |
+
+`REQUIRE_GATEWAY_SIGNATURE` sin declarar es automático (ANV5-AUTH-003): se exige la firma si el servicio tiene `GATEWAY_SHARED_SECRET` y `ENVIRONMENT` no es de desarrollo. Declarada (`true` o `false`), manda ella; `false` es la vía de escape.
 
 Variables del contenedor (`docker-entrypoint.sh`, `ctr-supervise-worker.sh`):
 

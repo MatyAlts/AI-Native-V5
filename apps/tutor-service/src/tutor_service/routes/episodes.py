@@ -15,7 +15,6 @@ from __future__ import annotations
 import contextlib
 import json
 import logging
-import secrets
 from collections.abc import Awaitable, Callable
 from datetime import datetime
 from typing import Any, Literal
@@ -24,6 +23,7 @@ from uuid import UUID
 import redis.asyncio as redis
 from fastapi import APIRouter, Depends, Header, HTTPException, status
 from fastapi.responses import StreamingResponse
+from platform_observability import headers_de_servicio, verificar_token_interno
 from pydantic import BaseModel, Field, field_validator
 
 from tutor_service.auth.dependencies import User, require_role
@@ -69,12 +69,12 @@ def _get_tutor() -> TutorCore:
         _tutor = TutorCore(
             governance=GovernanceClient(
                 settings.governance_service_url,
-                internal_service_token=settings.internal_service_token,
+                service_headers=headers_de_servicio(settings, "tutor"),
             ),
             content=ContentClient(settings.content_service_url),
             ai_gateway=AIGatewayClient(
                 settings.ai_gateway_url,
-                internal_service_token=settings.internal_service_token,
+                service_headers=headers_de_servicio(settings, "tutor"),
             ),
             ctr=CTRClient(settings.ctr_service_url),
             sessions=SessionManager(_get_redis()),
@@ -1339,7 +1339,7 @@ def _es_rechazo_de_payload(mensaje: str) -> bool:
     return "Conteos inconsistentes" in mensaje or "tests_hidden" in mensaje
 
 
-def _es_emisor_interno(token: str | None) -> bool:
+def _es_emisor_interno(token: str | None, emisor: str | None = None) -> bool:
     """True si la llamada viene de un servicio interno, probado por secreto.
 
     NO alcanza con que el header ESTE presente: el api-gateway no filtra
@@ -1352,13 +1352,14 @@ def _es_emisor_interno(token: str | None) -> bool:
     reportar ocultos hasta que se comparta el token — preferible a que un browser
     pueda hacerlo por default.
 
-    `compare_digest` y no `==`: comparar secretos con `==` corta en el primer
-    byte distinto y filtra el token por temporizacion.
+    La comparacion es en tiempo constante (`verificar_token_interno`).
     """
-    esperado = settings.internal_service_token
-    if not esperado or not token:
-        return False
-    return secrets.compare_digest(token, esperado)
+    # ANV5-AUTH-003: si el pedido dice que es del execution-service y acá está
+    # cargado su token, se compara contra ese; el token propio de OTRO servicio
+    # no alcanza para reportar ocultos. Sin nombre vale el compartido, mientras
+    # siga habilitado. Los roles no se miran acá: eso ya lo hizo la auth.
+    interno = verificar_token_interno(settings, token=token, emisor=emisor, roles=None)
+    return interno.aceptado and interno.emisor in (None, "execution")
 
 
 @router.post(
@@ -1369,6 +1370,7 @@ async def emit_tests_ejecutados(
     episode_id: UUID,
     req: RunTestsRequest,
     x_internal_service_token: str | None = Header(default=None),
+    x_internal_service_name: str | None = Header(default=None),
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     user: User = Depends(require_role("estudiante", "docente", "docente_admin", "superadmin")),
 ) -> dict[str, str]:
@@ -1453,7 +1455,9 @@ async def emit_tests_ejecutados(
                 tests_hidden=req.tests_hidden,
                 ejecucion_ms=req.ejecucion_ms,
                 chunks_used_hash=req.chunks_used_hash,
-                emisor_interno=_es_emisor_interno(x_internal_service_token),
+                emisor_interno=_es_emisor_interno(
+                    x_internal_service_token, x_internal_service_name
+                ),
             )
         except ValueError as e:
             msg = str(e)

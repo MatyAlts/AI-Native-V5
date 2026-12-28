@@ -129,9 +129,10 @@ Variables de [`config.py`](../../apps/academic-service/src/academic_service/conf
 | `CORS_ORIGINS` | lista vacía | Orígenes CORS. |
 | `OTEL_ENDPOINT`, `SENTRY_DSN` | `http://127.0.0.1:4317`, vacío | Observabilidad. |
 | `KEYCLOAK_URL`, `KEYCLOAK_REALM` | `http://127.0.0.1:8180`, `demo_uni` | Declaradas; la identidad llega por headers del gateway. |
-| `REQUIRE_GATEWAY_SIGNATURE`, `GATEWAY_SHARED_SECRET` | `false`, vacío | Con `true`, exige la firma HMAC del api-gateway o un `X-Internal-Service-Token` válido (llamadas directas de otros servicios); si no, 401. |
+| `REQUIRE_GATEWAY_SIGNATURE`, `GATEWAY_SHARED_SECRET` | automático, vacío | Con `true`, exige la firma HMAC del api-gateway o un `X-Internal-Service-Token` válido (llamadas directas de otros servicios); si no, 401. |
 | `GATEWAY_SIGNATURE_ACCEPT_LEGACY` | `true` | Transición de la firma del gateway (ANV5-AUTH-002). Si el pedido trae la firma versión 2 (`X-Gateway-Signature-V2`), manda ella. Si no la trae, con `true` se acepta la firma vieja, que no cubre el email, y con `false` se rechaza. Se apaga cuando gateway y servicios ya están desplegados (cierre en [api-gateway.md](api-gateway.md)). |
 | `INTERNAL_SERVICE_TOKEN` | vacío | Se envía como `X-Internal-Service-Token` al ai-gateway, al classifier, al content-service y al governance-service, y es el que este servicio acepta de las llamadas directas. |
+| `INTERNAL_SERVICE_TOKEN_ACADEMIC`, `INTERNAL_SERVICE_TOKEN_CONTENT`, `INTERNAL_SERVICE_TOKEN_EXECUTION`, `INTERNAL_SERVICE_TOKEN_TUTOR`, `INTERNAL_TOKEN_SOLO_POR_SERVICIO`, `GATEWAY_SIGNATURE_STRICT_STARTUP` | vacío, vacío, vacío, vacío, `false`, `false` | ANV5-AUTH-003. `INTERNAL_SERVICE_TOKEN_ACADEMIC` es el token propio: si está cargado, el servicio lo manda en sus llamadas directas junto con `X-Internal-Service-Name: academic`, en lugar del compartido. Acepta pedidos directos de content (`INTERNAL_SERVICE_TOKEN_CONTENT`), execution (`INTERNAL_SERVICE_TOKEN_EXECUTION`), tutor (`INTERNAL_SERVICE_TOKEN_TUTOR`): con el token de ese emisor cargado acá, el pedido se compara contra ese token y solo puede declarar los roles de la tabla `EMISORES_ACEPTADOS` (403 si declara otro). `INTERNAL_TOKEN_SOLO_POR_SERVICIO=true` deja de aceptar el token compartido. `GATEWAY_SIGNATURE_STRICT_STARTUP=true` hace que no arranque fuera de desarrollo sin `GATEWAY_SHARED_SECRET` (por defecto arranca con un WARNING). Plan de activación en [`api-gateway.md`](api-gateway.md#identidad-entre-servicios-anv5-auth-003). |
 | `ACADEMIC_DB_URL` | `postgresql+asyncpg://academic_user:...@127.0.0.1:5432/academic_main` | Base. |
 | `DB_ECHO` | `false` | Log de SQL. |
 | `RATE_LIMIT_REDIS_URL` | `redis://127.0.0.1:6379/4` | Rate limit del `join` y cuota de los generadores con IA. |
@@ -144,6 +145,8 @@ Variables de [`config.py`](../../apps/academic-service/src/academic_service/conf
 | `AI_GENERATION_SEMAPHORE_WAIT_SECONDS` | `15` | Espera máxima por uno de esos lugares; pasada, 503 con `Retry-After: 30`. |
 | `AI_GENERATION_QUOTA_MAX` | `10` | Generaciones con IA por usuario por ventana, sumando ejercicios y TPs. Cuenta el pedido, no cada intento. |
 | `AI_GENERATION_QUOTA_WINDOW_SECONDS` | `3600` | Ventana de esa cuota. |
+
+`REQUIRE_GATEWAY_SIGNATURE` sin declarar es automático (ANV5-AUTH-003): se exige la firma si el servicio tiene `GATEWAY_SHARED_SECRET` y `ENVIRONMENT` no es de desarrollo. Declarada (`true` o `false`), manda ella; `false` es la vía de escape.
 
 ## 6. Invariantes y gotchas
 

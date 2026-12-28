@@ -173,3 +173,38 @@ En este orden, y cada paso con su propio cambio:
 - `packages/observability/src/platform_observability/gateway_trust.py`.
 - `apps/api-gateway/src/api_gateway/middleware/jwt_auth.py` y `routes/proxy.py`.
 - ADR-056 (tenant fijo), ADR-067 (dónde se autoriza), ADR-069 (ancla externa).
+
+## Actualización 2026-12-28: token por servicio y firma exigida por defecto (ANV5-AUTH-003)
+
+Se implementó el paso 1 del camino futuro y se cambió el valor por defecto de
+la comprobación de la firma. El resto del ADR sigue vigente; cambian estos
+puntos:
+
+- **Token por servicio emisor.** Cada servicio que llama a otro puede tener su
+  token (`INTERNAL_SERVICE_TOKEN_<EMISOR>`: academic, classifier, content,
+  evaluation, execution, tutor) y manda su nombre en
+  `X-Internal-Service-Name`. Quien recibe compara contra el token de ese
+  emisor y aplica una tabla escrita en código
+  (`platform_observability.identidad_servicios.EMISORES_ACEPTADOS`), que es la
+  tabla de la sección 3 vuelta control: qué emisores acepta cada servicio y qué
+  roles puede declarar cada uno. Un rol fuera de la tabla da 403. El token del
+  tutor ya no sirve para declarar `classifier_worker`.
+- **Compatibilidad.** Sin tokens por servicio todo se compara contra
+  `INTERNAL_SERVICE_TOKEN`, como antes, y el servicio deja un WARNING al
+  arrancar. `INTERNAL_TOKEN_SOLO_POR_SERVICIO=true` deja de aceptar el token
+  compartido. Mientras esté en `false`, lo que dice la sección «Negativas»
+  sobre el token único sigue siendo cierto.
+- **Firma del gateway.** `REQUIRE_GATEWAY_SIGNATURE` sin declarar es
+  automático: se exige cuando el servicio tiene `GATEWAY_SHARED_SECRET` y el
+  entorno no es de desarrollo. Declarada, manda ella. Un servicio fuera de
+  desarrollo sin el secreto arranca con un WARNING, o no arranca con
+  `GATEWAY_SIGNATURE_STRICT_STARTUP=true`.
+- **Qué sigue abierto.** Un emisor que reenvía usuarios puede declarar la
+  identidad de cualquier persona y elegir el tenant ante sus receptores (paso
+  2 del camino futuro). Los servicios que tienen `GATEWAY_SHARED_SECRET` pueden
+  firmar como el gateway; el classifier lo hace para leer el CTR. La
+  comprobación de roles no mira el `user_id` declarado. mTLS o JWT de servicio
+  de vida corta (paso 3) no se implementaron.
+
+El plan de activación está en `docs/servicios/api-gateway.md`, sección
+«Identidad entre servicios».

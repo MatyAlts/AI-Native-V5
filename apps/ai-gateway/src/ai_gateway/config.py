@@ -4,11 +4,15 @@ from functools import lru_cache
 from typing import Self
 
 from platform_observability.arranque import exigir_configuracion
+from platform_observability.identidad_servicios import (
+    AjustesIdentidadServicios,
+    tiene_token_interno,
+)
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
-class Settings(BaseSettings):
+class Settings(AjustesIdentidadServicios, BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     service_name: str = "ai-gateway"
@@ -111,7 +115,12 @@ class Settings(BaseSettings):
     # ORDEN DE ACTIVACIÓN (prod): primero setear el secreto/token compartido y
     # configurar a los callers legitimos (gateway firmando + tutor mandando el
     # token) y RECIÉN DESPUÉS prender este flag, o se cae el chat del tutor.
-    require_gateway_signature: bool = Field(default=False)
+    # ANV5-AUTH-003: `require_gateway_signature` se hereda de
+    # `AjustesIdentidadServicios` y sin declarar es automatico: se exige la
+    # firma si hay `gateway_shared_secret` y el entorno no es de desarrollo.
+    # De ahi vienen tambien los tokens por servicio emisor
+    # (`internal_service_token_<emisor>`), `internal_token_solo_por_servicio`
+    # y `gateway_signature_strict_startup`.
     # Transición de la firma del gateway (ANV5-AUTH-002). El gateway firma con la
     # versión 2, que cubre también el email. Con True (default) se sigue
     # aceptando la firma vieja, para desplegar los servicios antes que el
@@ -134,9 +143,10 @@ class Settings(BaseSettings):
         seria gastar la clave institucional sin saber quien pide.
         """
         problemas: list[str] = []
-        if not self.internal_service_token:
+        if not tiene_token_interno(self):
             problemas.append(
-                "INTERNAL_SERVICE_TOKEN: falta (el proxy de LLM quedaria abierto a cualquiera)"
+                "INTERNAL_SERVICE_TOKEN: falta, y tampoco hay tokens por servicio "
+                "(el proxy de LLM quedaria abierto a cualquiera)"
             )
         exigir_configuracion("ai-gateway", self.environment, problemas)
         return self

@@ -14,7 +14,7 @@ from __future__ import annotations
 from uuid import UUID
 
 import httpx
-from platform_observability import service_token_headers
+from platform_observability import headers_de_servicio
 
 from content_service.config import settings
 
@@ -50,7 +50,7 @@ async def comisiones_como_staff(
         "X-Tenant-Id": str(tenant_id),
         "X-User-Email": email,
         "X-User-Roles": "estudiante",
-        **service_token_headers(settings.internal_service_token),
+        **headers_de_servicio(settings, "content"),
     }
     comisiones: list[tuple[UUID, UUID]] = []
     cursor: str | None = None

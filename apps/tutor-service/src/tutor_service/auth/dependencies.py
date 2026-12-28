@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from fastapi import Depends, Header, HTTPException, status
-from platform_observability import valid_service_token, verify_gateway_signature
+from platform_observability import comprobar_procedencia
 
 from tutor_service.config import settings
 
@@ -21,36 +21,33 @@ def _enforce_gateway_signature(
     x_gateway_signature_v2: str | None = None,
     x_user_email: str | None = None,
     x_user_email_verified: str | None = None,
+    x_internal_service_name: str | None = None,
 ) -> None:
     """Defensa en profundidad: exige firma HMAC del gateway si el flag está ON.
 
-    Con ``require_gateway_signature=False`` (default) es un no-op total. Con el
+    Cuando la firma no se exige (``firma_exigida``: en desarrollo, o sin
+    ``GATEWAY_SHARED_SECRET``, o con el flag en ``false``) es un no-op total. Con el
     flag ON, valida procedencia de los headers de identidad sin re-verificar el
     JWT. Firma ausente/invalida => 401.
     """
-    if not settings.require_gateway_signature:
-        return
-    # Llamada directa de otro servicio, que no pasa por el gateway y no trae
-    # su firma: la procedencia la prueba el token de service-account.
-    if valid_service_token(settings.internal_service_token, x_internal_service_token):
-        return
-    ok = verify_gateway_signature(
-        settings.gateway_shared_secret,
-        x_user_id or "",
-        x_tenant_id or "",
-        x_user_roles or "",
-        x_gateway_ts,  # type: ignore[arg-type]
-        x_gateway_signature or "",
+    # La comprobación es la misma en todos los servicios (ANV5-AUTH-003): no se
+    # exige nada si la firma no está exigida; si lo está, entra un token interno
+    # válido (dentro de lo que su emisor puede declarar) o la firma del gateway.
+    rechazo = comprobar_procedencia(
+        settings,
+        user_id=x_user_id,
+        tenant_id=x_tenant_id,
+        roles=x_user_roles,
+        ts=x_gateway_ts,
+        signature=x_gateway_signature,
         signature_v2=x_gateway_signature_v2,
-        email=x_user_email or "",
+        email=x_user_email,
         email_verified=x_user_email_verified,
-        accept_legacy=settings.gateway_signature_accept_legacy,
+        token=x_internal_service_token,
+        emisor=x_internal_service_name,
     )
-    if not ok:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Firma del gateway ausente o invalida",
-        )
+    if rechazo is not None:
+        raise HTTPException(status_code=rechazo.status, detail=rechazo.detalle)
 
 
 @dataclass(frozen=True)
@@ -73,8 +70,9 @@ async def get_current_user(
     x_internal_service_token: str | None = Header(default=None),
     x_gateway_signature_v2: str | None = Header(default=None),
     x_user_email_verified: str | None = Header(default=None),
+    x_internal_service_name: str | None = Header(default=None),
 ) -> User:
-    # Defensa en profundidad (default OFF): exigir firma del gateway si el flag
+    # Defensa en profundidad (automática fuera de desarrollo, ANV5-AUTH-003): exigir firma del gateway si el flag
     # está ON, antes de confiar en los headers X-*.
     _enforce_gateway_signature(
         x_user_id,
@@ -86,6 +84,7 @@ async def get_current_user(
         x_gateway_signature_v2,
         x_user_email,
         x_user_email_verified,
+        x_internal_service_name,
     )
     if x_user_id and x_tenant_id and x_user_email:
         return User(

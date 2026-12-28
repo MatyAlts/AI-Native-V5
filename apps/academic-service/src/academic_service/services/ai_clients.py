@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from uuid import UUID
 
 import httpx
-from platform_observability import service_token_headers
+from platform_observability import headers_de_servicio
 
 logger = logging.getLogger(__name__)
 
@@ -82,11 +82,12 @@ def _token_de_servicio() -> dict[str, str]:
     """`X-Internal-Service-Token` para las llamadas directas a otros servicios.
 
     Sin él, un servicio con `REQUIRE_GATEWAY_SIGNATURE` prendido rechaza la
-    llamada con 401 (no lleva la firma del gateway). Token vacío => `{}`.
+    llamada con 401 (no lleva la firma del gateway). Con el token propio del
+    servicio manda también su nombre (ANV5-AUTH-003). Sin token => `{}`.
     """
     from academic_service.config import settings
 
-    return service_token_headers(settings.internal_service_token)
+    return headers_de_servicio(settings, "academic")
 
 
 class ContentClient:
@@ -198,8 +199,7 @@ class AIGatewayClient:
         # no se manda (backward-compat).
         from academic_service.config import settings
 
-        if settings.internal_service_token:
-            headers["X-Internal-Service-Token"] = settings.internal_service_token
+        headers.update(headers_de_servicio(settings, "academic"))
         body: dict = {
             "messages": messages,
             "model": model,

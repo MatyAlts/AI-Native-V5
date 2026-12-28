@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from fastapi import Depends, Header, HTTPException, status
-from platform_observability import email_respaldado_por_firma
+from platform_observability import email_respaldado_por_firma, firma_exigida
 from platform_observability.arranque import es_desarrollo
 
 from classifier_service.auth.gateway_auth import (
@@ -31,7 +31,7 @@ class User:
 def _sin_como_comprobar_el_email() -> bool:
     """El servicio no tiene secreto y no exige firma: hoy no puede verificar
     nada y ya confía en todos los headers que le llegan."""
-    return not settings.gateway_shared_secret and not settings.require_gateway_signature
+    return not settings.gateway_shared_secret and not firma_exigida(settings)
 
 
 def avisar_si_el_email_no_se_puede_comprobar() -> None:
@@ -71,7 +71,7 @@ def _email_confiable(
     puede comprobar nada: el email vale como antes de ANV5-AUTH-002 y queda un
     WARNING al arrancar. Con el secreto cargado rige la regla de arriba.
     """
-    if es_desarrollo(settings.environment) and not settings.require_gateway_signature:
+    if es_desarrollo(settings.environment) and not firma_exigida(settings):
         return True
     # Sin secreto y sin exigir firma el servicio no puede verificar nada y ya
     # confía en todos los headers: el email vale como antes, con un WARNING al

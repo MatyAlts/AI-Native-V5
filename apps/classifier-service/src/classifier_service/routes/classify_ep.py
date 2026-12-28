@@ -15,7 +15,7 @@ from uuid import UUID
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from fastapi.responses import JSONResponse
-from platform_observability import service_token_headers
+from platform_observability import headers_de_servicio
 from platform_ops import pasiva_por_sobreuso, sin_veredicto
 from pydantic import BaseModel
 from sqlalchemy import select
@@ -68,7 +68,7 @@ from classifier_service.services.subgrupo import DEPENDIENTE_SOBREUSO
 
 # Auth de procedencia a nivel router (A0.1): con `require_gateway_signature` ON
 # todos los endpoints de clasificación exigen firma del gateway o token de
-# service-account. Con el flag OFF (default) es no-op y no rompe callers directos
+# service-account. Cuando la firma no se exige es no-op y no rompe callers directos
 # (reclassify_all). Corre ANTES de `require_role` de cada handler.
 router = APIRouter(
     prefix="/api/v1",
@@ -135,7 +135,7 @@ async def _fetch_episode_from_ctr(episode_id: UUID, user: User) -> dict:
         "X-User-Roles": ",".join(user.roles),
         # Llamada directa al ctr-service (no pasa por el gateway): sin el token,
         # un ctr con `REQUIRE_GATEWAY_SIGNATURE` prendido la rechaza con 401.
-        **service_token_headers(settings.internal_service_token),
+        **headers_de_servicio(settings, "classifier"),
     }
     async with httpx.AsyncClient(timeout=15.0) as client:
         r = await client.get(

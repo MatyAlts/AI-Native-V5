@@ -5,11 +5,12 @@ from functools import lru_cache
 from typing import Self
 
 from platform_observability.arranque import exigir_configuracion
+from platform_observability.identidad_servicios import AjustesIdentidadServicios
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
-class Settings(BaseSettings):
+class Settings(AjustesIdentidadServicios, BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     service_name: str = "content-service"
@@ -31,13 +32,15 @@ class Settings(BaseSettings):
     keycloak_realm: str = "demo_uni"
 
     # Defensa en profundidad cross-service (firma HMAC del gateway).
-    # require_gateway_signature=False (default) => comportamiento actual: se
-    # confía en los headers X-* del gateway sin más. Cuando se prende, se exige
-    # que el gateway haya firmado los headers de identidad (X-Gateway-Signature
-    # + X-Gateway-Ts) con gateway_shared_secret; firma ausente/inválida => 401.
-    # ORDEN DE ACTIVACIÓN: primero deployar el gateway firmando (con el secreto
-    # compartido seteado) y RECIÉN DESPUÉS prender este flag, o se cae todo.
-    require_gateway_signature: bool = False
+    # Cuando se exige, el gateway tiene que haber firmado los headers de
+    # identidad (X-Gateway-Signature + X-Gateway-Ts) con gateway_shared_secret;
+    # firma ausente o inválida => 401, salvo un token interno válido.
+    # ANV5-AUTH-003: `require_gateway_signature` se hereda de
+    # `AjustesIdentidadServicios` y sin declarar es automatico: se exige la
+    # firma si hay `gateway_shared_secret` y el entorno no es de desarrollo.
+    # De ahi vienen tambien los tokens por servicio emisor
+    # (`internal_service_token_<emisor>`), `internal_token_solo_por_servicio`
+    # y `gateway_signature_strict_startup`.
     # Transición de la firma del gateway (ANV5-AUTH-002). El gateway firma con la
     # versión 2, que cubre también el email. Con True (default) se sigue
     # aceptando la firma vieja, para desplegar los servicios antes que el

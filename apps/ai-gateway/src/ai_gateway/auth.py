@@ -18,29 +18,16 @@ distintos:
 
 from __future__ import annotations
 
-import hmac
-
 from fastapi import Header, HTTPException, status
-from platform_observability import verify_gateway_signature
+from platform_observability import comprobar_procedencia, verificar_token_interno
 from platform_observability.arranque import es_desarrollo
+from platform_observability.identidad_servicios import tiene_token_interno
 
 from ai_gateway.config import settings
 
 # Nombre del header del token de service-account. Los callers internos directos
 # (tutor-service en el LLM proxy) deben mandarlo para autenticarse con el flag ON.
 INTERNAL_SERVICE_TOKEN_HEADER = "X-Internal-Service-Token"
-
-
-def _valid_service_token(token: str | None) -> bool:
-    """True si ``token`` coincide con el service-account configurado.
-
-    Comparación constant-time (evita timing oracle). Si no hay token
-    configurado, este camino queda deshabilitado (siempre False) para no abrir
-    un bypass con string vacío.
-    """
-    if not settings.internal_service_token or not token:
-        return False
-    return hmac.compare_digest(settings.internal_service_token, token)
 
 
 async def require_gateway_auth(
@@ -53,44 +40,39 @@ async def require_gateway_auth(
     x_gateway_signature_v2: str | None = Header(default=None),
     x_user_email: str | None = Header(default=None),
     x_user_email_verified: str | None = Header(default=None),
+    x_internal_service_name: str | None = Header(default=None),
 ) -> None:
     """Dependency de auth para los endpoints de BYOK.
 
-    Con ``require_gateway_signature=False`` (default) es un no-op total.
+    Cuando la firma no se exige (``firma_exigida``: en desarrollo, o sin
+    ``GATEWAY_SHARED_SECRET``, o con el flag en ``false``) es un no-op total.
 
     Con el flag ON, exige procedencia probada por firma del gateway O por token
     de service-account. Sin ninguna de las dos => 401.
     """
-    if not settings.require_gateway_signature:
-        return
-
-    # Camino (b): service-account directo (tutor-service y otros callers
-    # internos que no pasan por el gateway).
-    if _valid_service_token(x_internal_service_token):
-        return
-
-    # Camino (a): firma HMAC del gateway sobre los headers de identidad.
-    ok = verify_gateway_signature(
-        settings.gateway_shared_secret,
-        x_user_id or "",
-        x_tenant_id or "",
-        x_user_roles or "",
-        x_gateway_ts,  # type: ignore[arg-type]
-        x_gateway_signature or "",
+    # La comprobación es la misma en todos los servicios (ANV5-AUTH-003): no se
+    # exige nada si la firma no está exigida; si lo está, entra un token interno
+    # válido (dentro de lo que su emisor puede declarar) o la firma del gateway.
+    rechazo = comprobar_procedencia(
+        settings,
+        user_id=x_user_id,
+        tenant_id=x_tenant_id,
+        roles=x_user_roles,
+        ts=x_gateway_ts,
+        signature=x_gateway_signature,
         signature_v2=x_gateway_signature_v2,
-        email=x_user_email or "",
+        email=x_user_email,
         email_verified=x_user_email_verified,
-        accept_legacy=settings.gateway_signature_accept_legacy,
+        token=x_internal_service_token,
+        emisor=x_internal_service_name,
     )
-    if not ok:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Firma del gateway ausente o invalida y token de servicio ausente o invalido",
-        )
+    if rechazo is not None:
+        raise HTTPException(status_code=rechazo.status, detail=rechazo.detalle)
 
 
 async def require_service_token(
     x_internal_service_token: str | None = Header(default=None),
+    x_internal_service_name: str | None = Header(default=None),
 ) -> None:
     """Dependency del proxy de LLM: solo entra otro servicio de la plataforma.
 
@@ -105,9 +87,20 @@ async def require_service_token(
     el servicio no arranca sin token (`config.py`), asi que ese camino no existe
     en produccion.
     """
-    if not settings.internal_service_token and es_desarrollo(settings.environment):
+    if not tiene_token_interno(settings) and es_desarrollo(settings.environment):
         return
-    if not _valid_service_token(x_internal_service_token):
+    # Token del emisor si el pedido dice quién es y acá está cargado su token;
+    # si no, el compartido mientras siga habilitado (ANV5-AUTH-003).
+    interno = verificar_token_interno(
+        settings,
+        token=x_internal_service_token,
+        emisor=x_internal_service_name,
+        # El proxy no mira roles: los emisores mandan tenant y `X-Caller`.
+        roles=None,
+    )
+    if interno.rechazo:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=interno.rechazo)
+    if not interno.aceptado:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Token de servicio ausente o invalido",

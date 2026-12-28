@@ -61,15 +61,18 @@ El hash es `sha256(content.encode("utf-8")).hexdigest()` sobre el texto de `syst
 | Variable | Default | Para qué |
 |---|---|---|
 | `PROMPTS_REPO_PATH` | `/var/lib/platform/prompts` | Raíz del repo de prompts. En dev apuntarla a `ai-native-prompts/`. |
-| `REQUIRE_GATEWAY_SIGNATURE` | `false` | Con `false`, la auth es un no-op. Con `true`, cada request a `/api/v1/*` tiene que traer un `X-Internal-Service-Token` válido **o** una firma HMAC del gateway válida (`X-Gateway-Signature` + `X-Gateway-Ts`); si no, 401. |
+| `REQUIRE_GATEWAY_SIGNATURE` | automático | Cuando no se exige, la auth es un no-op. Cuando se exige, cada request a `/api/v1/*` tiene que traer un `X-Internal-Service-Token` válido **o** una firma HMAC del gateway válida (`X-Gateway-Signature` + `X-Gateway-Ts`); si no, 401. |
 | `GATEWAY_SHARED_SECRET` | vacío | Secreto de la firma del gateway. |
 | `GATEWAY_SIGNATURE_ACCEPT_LEGACY` | `true` | Transición de la firma del gateway (ANV5-AUTH-002). Si el pedido trae la firma versión 2 (`X-Gateway-Signature-V2`), manda ella. Si no la trae, con `true` se acepta la firma vieja, que no cubre el email, y con `false` se rechaza. Se apaga cuando gateway y servicios ya están desplegados (cierre en [api-gateway.md](api-gateway.md)). |
 | `INTERNAL_SERVICE_TOKEN` | vacío | Token de service-account. Vacío deshabilita ese camino (no hay bypass con string vacío). Comparación en tiempo constante. |
+| `INTERNAL_SERVICE_TOKEN_ACADEMIC`, `INTERNAL_SERVICE_TOKEN_EVALUATION`, `INTERNAL_SERVICE_TOKEN_TUTOR`, `INTERNAL_TOKEN_SOLO_POR_SERVICIO`, `GATEWAY_SIGNATURE_STRICT_STARTUP` | vacío, vacío, vacío, `false`, `false` | ANV5-AUTH-003. Acepta pedidos directos de academic (`INTERNAL_SERVICE_TOKEN_ACADEMIC`), evaluation (`INTERNAL_SERVICE_TOKEN_EVALUATION`), tutor (`INTERNAL_SERVICE_TOKEN_TUTOR`): con el token de ese emisor cargado acá, el pedido se compara contra ese token y solo puede declarar los roles de la tabla `EMISORES_ACEPTADOS` (403 si declara otro). `INTERNAL_TOKEN_SOLO_POR_SERVICIO=true` deja de aceptar el token compartido. `GATEWAY_SIGNATURE_STRICT_STARTUP=true` hace que no arranque fuera de desarrollo sin `GATEWAY_SHARED_SECRET` (por defecto arranca con un WARNING). Plan de activación en [`api-gateway.md`](api-gateway.md#identidad-entre-servicios-anv5-auth-003). |
 | `ENVIRONMENT` | `development` | Entorno. |
 | `LOG_LEVEL` / `LOG_FORMAT` | `info` / `json` | Logging. |
 | `CORS_ORIGINS` | `[]` | Orígenes permitidos. |
 | `OTEL_ENDPOINT` | `http://127.0.0.1:4317` | OpenTelemetry. |
 | `SENTRY_DSN` | vacío | Sentry. |
+
+`REQUIRE_GATEWAY_SIGNATURE` sin declarar es automático (ANV5-AUTH-003): se exige la firma si el servicio tiene `GATEWAY_SHARED_SECRET` y `ENVIRONMENT` no es de desarrollo. Declarada (`true` o `false`), manda ella; `false` es la vía de escape.
 
 Orden de activación de `REQUIRE_GATEWAY_SIGNATURE`: primero configurar el token en los callers, después prender el flag. Al revés, el tutor no puede abrir episodios. Los `GovernanceClient` del tutor-service, academic-service y evaluation-service mandan `X-Internal-Service-Token` cuando tienen `INTERNAL_SERVICE_TOKEN` configurado.
 

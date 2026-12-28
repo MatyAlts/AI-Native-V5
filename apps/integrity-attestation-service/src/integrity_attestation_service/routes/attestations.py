@@ -6,7 +6,7 @@ GET  /api/v1/attestations/{date}  — JSONL del dia YYYY-MM-DD (publico, para au
 
 Auth (A0.1): el POST NO usa JWT/Casbin — es servicio-a-servicio. Va detrás del
 dependency `require_gateway_auth`, gateado por `require_gateway_signature`
-(default OFF = no-op). Con el flag ON exige procedencia probada (firma HMAC del
+(sin exigir la firma = no-op). Con el flag ON exige procedencia probada (firma HMAC del
 gateway o token de service-account) para que no se puedan forjar los headers
 X-* e inyectar attestations firmadas por la institucion. En produccion del
 piloto ademas se restringe por IP allowlist a nivel red. Los GETs son publicos
