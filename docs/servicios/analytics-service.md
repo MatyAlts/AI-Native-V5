@@ -13,7 +13,7 @@ Plano: **académico-operacional** (dashboards e investigación). Las funciones p
 | Puerto | `8005` |
 | Bases (solo lectura) | `ctr_store` (`CTR_STORE_URL`), `classifier_db` (`CLASSIFIER_DB_URL`) y `academic_main` (`ACADEMIC_DB_URL`, para membresía en `usuarios_comision`). Cada consulta entra con `set_tenant_rls`. |
 | Modo stub | Sin `CTR_STORE_URL` **y** `CLASSIFIER_DB_URL` los endpoints devuelven estructuras vacías (`n_students=0`, listas vacías) y el readiness da 503. |
-| Código importado | `classifier_service.services.pipeline` (in-process) para `/ab-test-profiles` y la distribución N1–N4. |
+| Código importado | `classifier_service.services.pipeline` (in-process) para `/ab-test-profiles` y la distribución N1–N4; y los modelos de `ctr_service`, `classifier_service` y `academic_service` para leer sus bases. Los tres están declarados como dependencias en su `pyproject.toml` y su imagen copia el `src` de cada uno. |
 
 Se expone por el [api-gateway](./api-gateway.md) bajo `/api/v1/analytics` y `/api/v1/export`. Lo consumen [web-teacher](./web-teacher.md), [web-admin](./web-admin.md) y [web-student](./web-student.md) (rutas `student/me/*`).
 

@@ -2,21 +2,27 @@
 FROM python:3.12-slim AS builder
 
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy
-RUN --mount=from=ghcr.io/astral-sh/uv:latest,source=/uv,target=/bin/uv \
-    --mount=type=cache,target=/root/.cache/uv \
-    --mount=type=bind,source=pyproject.toml,target=pyproject.toml \
-    uv sync --no-install-project --no-dev
 
+# Solo este paquete y los del workspace de los que depende, con las versiones
+# de `uv.lock`. La etapa de build ve el repo entero (uv necesita el workspace
+# completo para resolver); la imagen final copia solo lo que usa.
+# Lo verifica scripts/check-dockerfiles-paquete.py.
 COPY . /app
 WORKDIR /app
 RUN --mount=from=ghcr.io/astral-sh/uv:latest,source=/uv,target=/bin/uv \
     --mount=type=cache,target=/root/.cache/uv \
-    uv sync --all-packages --no-dev
+    uv sync --package platform-governance-service --no-dev --frozen
 
-# Runtime stage: distroless python
+# Runtime stage
 FROM python:3.12-slim
 
-COPY --from=builder /app /app
+COPY --from=builder /app/.venv /app/.venv
+COPY --from=builder /app/packages/contracts /app/packages/contracts
+COPY --from=builder /app/packages/observability /app/packages/observability
+COPY --from=builder /app/packages/platform-ops /app/packages/platform-ops
+COPY --from=builder /app/apps/governance-service /app/apps/governance-service
+# Los prompts versionados viajan en la imagen (PROMPTS_REPO_PATH=/app/ai-native-prompts).
+COPY --from=builder /app/ai-native-prompts /app/ai-native-prompts
 WORKDIR /app
 
 ENV PATH="/app/.venv/bin:$PATH" \

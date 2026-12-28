@@ -59,11 +59,22 @@ Para cada servicio, en EasyPanel (App con Dockerfile):
 - **Puerto**: el de la tabla. Cada `ENTRYPOINT` fija el puerto; no hay
   variable `SERVICE_PORT` que lo cambie en el contenedor.
 
-Todas las imágenes Python copian el repo entero (`COPY . /app`) y corren
-`uv sync --all-packages --no-dev`: cada imagen trae el workspace completo. Por
-eso el `governance-service` tiene los prompts adentro de su imagen y el
-`analytics-service` puede importar el pipeline del classifier para el A/B de
-perfiles. La excepción es el `execution-runner` (`apps/execution-service/Dockerfile.runner`), el único contenedor con el socket de Docker: instala solo su paquete (`uv sync --package platform-execution-service`).
+Cada imagen Python instala solo su paquete y los paquetes del workspace de los
+que depende (`uv sync --package <paquete> --no-dev --frozen`, con las versiones
+de `uv.lock`), y la imagen final lleva solo `/app/.venv`, `packages/` (los tres
+paquetes Python compartidos) y `apps/<servicio>`. La etapa de build sigue
+necesitando el repo entero como contexto: no cambia nada en EasyPanel. Dos
+servicios llevan algo más, declarado en su Dockerfile: el `governance-service`
+copia `ai-native-prompts/` (los prompts viajan en su imagen) y el
+`analytics-service` copia el código de `academic-service`, `classifier-service`
+y `ctr-service`, cuyos modelos y pipeline importa. El `ai-gateway` instala
+además el extra `gemini`. Las imágenes ya no traen `scripts/`, `uv.lock` ni el
+código de los otros servicios: un script del repo no se puede correr adentro de
+un contenedor de servicio. Si un servicio empieza a importar un paquete nuevo,
+hay que declararlo en su `pyproject.toml` (antes podía funcionar por la
+dependencia de otro servicio). En el CI, `scripts/check-dockerfiles-paquete.py`
+falla si un Dockerfile vuelve a instalar todo el workspace o a copiar el repo
+entero.
 
 ### Arranque y migraciones
 

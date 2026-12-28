@@ -7,6 +7,12 @@ requires-python = ">=3.12,<3.13"
 dependencies = [
     "httpx>=0.27",
     "cryptography>=44.0.0",
+    # `platform_ops/__init__.py` importa `language_segmentation` y
+    # `real_datasources`, que usan SQLAlchemy al cargar el modulo; y
+    # `academic_export` loguea con structlog. Antes llegaban por las
+    # dependencias de otros servicios (`uv sync --all-packages`).
+    "sqlalchemy>=2.0",
+    "structlog>=24.4",
 ]
 
 [dependency-groups]

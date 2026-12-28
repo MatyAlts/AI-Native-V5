@@ -2324,7 +2324,10 @@ dependencies = [
     { name = "opentelemetry-exporter-otlp" },
     { name = "opentelemetry-instrumentation-fastapi" },
     { name = "opentelemetry-sdk" },
+    { name = "platform-academic-service" },
+    { name = "platform-classifier-service" },
     { name = "platform-contracts" },
+    { name = "platform-ctr-service" },
     { name = "platform-observability" },
     { name = "platform-ops" },
     { name = "psycopg2-binary" },
@@ -2355,7 +2358,10 @@ requires-dist = [
     { name = "opentelemetry-exporter-otlp", specifier = ">=1.27" },
     { name = "opentelemetry-instrumentation-fastapi", specifier = ">=0.48b0" },
     { name = "opentelemetry-sdk", specifier = ">=1.27" },
+    { name = "platform-academic-service", editable = "apps/academic-service" },
+    { name = "platform-classifier-service", editable = "apps/classifier-service" },
     { name = "platform-contracts", editable = "packages/contracts" },
+    { name = "platform-ctr-service", editable = "apps/ctr-service" },
     { name = "platform-observability", editable = "packages/observability" },
     { name = "platform-ops", editable = "packages/platform-ops" },
     { name = "psycopg2-binary", specifier = ">=2.9" },
@@ -2522,6 +2528,7 @@ dependencies = [
     { name = "pgvector" },
     { name = "platform-contracts" },
     { name = "platform-observability" },
+    { name = "platform-ops" },
     { name = "psycopg2-binary" },
     { name = "pydantic" },
     { name = "pydantic-settings" },
@@ -2566,6 +2573,7 @@ requires-dist = [
     { name = "pgvector", specifier = ">=0.3" },
     { name = "platform-contracts", editable = "packages/contracts" },
     { name = "platform-observability", editable = "packages/observability" },
+    { name = "platform-ops", editable = "packages/platform-ops" },
     { name = "psycopg2-binary", specifier = ">=2.9" },
     { name = "pydantic", specifier = ">=2.8" },
     { name = "pydantic-settings", specifier = ">=2.4" },
@@ -2687,6 +2695,7 @@ source = { editable = "apps/evaluation-service" }
 dependencies = [
     { name = "alembic" },
     { name = "asyncpg" },
+    { name = "boto3" },
     { name = "fastapi" },
     { name = "httpx" },
     { name = "jsonschema" },
@@ -2697,6 +2706,7 @@ dependencies = [
     { name = "opentelemetry-sdk" },
     { name = "platform-contracts" },
     { name = "platform-observability" },
+    { name = "platform-ops" },
     { name = "pydantic" },
     { name = "pydantic-settings" },
     { name = "redis" },
@@ -2719,6 +2729,7 @@ dev = [
 requires-dist = [
     { name = "alembic", specifier = ">=1.13" },
     { name = "asyncpg", specifier = ">=0.29" },
+    { name = "boto3", specifier = ">=1.34" },
     { name = "fastapi", specifier = ">=0.115" },
     { name = "httpx", specifier = ">=0.27" },
     { name = "jsonschema", specifier = ">=4.21" },
@@ -2729,6 +2740,7 @@ requires-dist = [
     { name = "opentelemetry-sdk", specifier = ">=1.27" },
     { name = "platform-contracts", editable = "packages/contracts" },
     { name = "platform-observability", editable = "packages/observability" },
+    { name = "platform-ops", editable = "packages/platform-ops" },
     { name = "pydantic", specifier = ">=2.8" },
     { name = "pydantic-settings", specifier = ">=2.4" },
     { name = "redis", specifier = ">=5.0" },
@@ -2978,6 +2990,8 @@ source = { editable = "packages/platform-ops" }
 dependencies = [
     { name = "cryptography" },
     { name = "httpx" },
+    { name = "sqlalchemy" },
+    { name = "structlog" },
 ]
 
 [package.dev-dependencies]
@@ -2993,6 +3007,8 @@ dev = [
 requires-dist = [
     { name = "cryptography", specifier = ">=44.0.0" },
     { name = "httpx", specifier = ">=0.27" },
+    { name = "sqlalchemy", specifier = ">=2.0" },
+    { name = "structlog", specifier = ">=24.4" },
 ]
 
 [package.metadata.requires-dev]
