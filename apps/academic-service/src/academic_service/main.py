@@ -23,6 +23,7 @@ from academic_service.routes import (
     facultades,
     health,
     instrumentos,
+    interno,
     materias,
     planes,
     plantillas_campus,
@@ -81,6 +82,8 @@ app.include_router(instrumentos.transferencia_router)
 # Auto-llenado de perfil del alumno (full_name + email desde Clerk)
 app.include_router(student_profiles.users_router)
 app.include_router(student_profiles.comisiones_profiles_router)
+# Solo para servicios (token interno). No esta en el ROUTE_MAP del api-gateway.
+app.include_router(interno.router)
 
 
 @app.exception_handler(IntegrityError)

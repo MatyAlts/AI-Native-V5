@@ -102,6 +102,12 @@ Los dos `/generate` pasan por la admisión de [`services/generacion_ia.py`](../.
 | `POST` | `/api/v1/bulk/{entity}?dry_run=` | CSV multipart. `entity` ∈ `facultades`, `carreras`, `planes`, `materias`, `periodos`, `comisiones`, `tareas_practicas`, `inscripciones`. Exige `<recurso>:create`. Con `dry_run=true` solo valida ([ADR-029](../adr/029-bulk-import-inscripciones.md)). |
 | `GET /catalogo`, `POST`, `GET /me`, `GET /{comision_id}/summary` | `/api/v1/instrumentos/cuestionario-ia`, `/pretest-autoeficacia`, `/transferencia` | Instrumentos de investigación: catálogo de preguntas, respuesta del alumno, respuesta propia y resumen por comisión. Permisos `instrumento_*`. El `POST` exige la versión vigente del instrumento (`services/instrumentos_content.py`: `CUESTIONARIO_IA_VERSION`, `PRETEST_AUTOEFICACIA_VERSION`, `TEST_TRANSFERENCIA_VERSION`); otra da 422 `version_no_vigente`. El `summary` es solo para el staff de esa comisión y la supervisión. El grupo del test de transferencia (`group_assignment`) sigue viniendo del pedido: no hay dato en la base contra el que validarlo. |
 
+### Solo para servicios (`routes/interno.py`)
+
+| Método | Ruta | Qué hace |
+|---|---|---|
+| `GET` | `/api/v1/interno/staff-vigente?user_id=` | Responde `{"es_staff": true|false}`: si `user_id` tiene alguna asignación vigente en `usuarios_comision` del tenant de `X-Tenant-Id` (`tiene_asignacion_vigente`, con `asignacion_vigente()`). Exige `X-Internal-Service-Token`; sin token válido, o con `INTERNAL_SERVICE_TOKEN` vacío, 401. No está en el `ROUTE_MAP` del api-gateway. La consulta el gateway para emitir el rol `docente` con `DOCENTE_POR_MEMBRESIA` (ANV5-AUTH-001, ver [api-gateway](api-gateway.md)). |
+
 ### Health
 
 `GET /health`, `/health/ready` (chequea `academic_main`, crítico) y `/health/live`.

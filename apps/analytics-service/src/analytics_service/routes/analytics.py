@@ -341,6 +341,15 @@ async def require_student_progress_access(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Solo podes ver tu propio progreso.",
         )
+    # Y solo en una comisión donde está inscripto: `/alerts` devuelve además
+    # las estadísticas de la cohorte de `comision_id`. Mientras toda cuenta
+    # traía `docente` esta rama no se alcanzaba en producción; con
+    # `DOCENTE_POR_MEMBRESIA` (ANV5-AUTH-001) es la de todo alumno.
+    if _control_activo() and not await _esta_inscripto(user_id, comision_id, tenant_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="No estas inscripto en esta comision.",
+        )
 
 
 # ── Kappa endpoint ────────────────────────────────────────────────────
