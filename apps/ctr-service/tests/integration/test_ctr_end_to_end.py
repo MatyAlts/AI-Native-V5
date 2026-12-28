@@ -418,6 +418,71 @@ def _apertura_payload() -> dict:
     }
 
 
+async def test_evento_adelantado_entra_en_el_mismo_ciclo_que_su_anterior(
+    pg_engine, session_factory, redis_container
+) -> None:
+    """Dos eventos que llegan al stream en orden inverso se persisten los dos
+    sin esperar al reclamo.
+
+    Con `claim_min_idle_ms` en su valor de produccion (un minuto) el reclamo no
+    puede ocurrir dentro del test: si los dos eventos quedan guardados es por
+    el reintento rapido del adelantado.
+    """
+    import redis.asyncio as redis
+    from ctr_service.models import Episode, Event
+
+    redis_url = (
+        f"redis://{redis_container.get_container_host_ip()}:"
+        f"{redis_container.get_exposed_port(6379)}/0"
+    )
+    r = redis.from_url(redis_url, decode_responses=False)
+    tenant, episode_id = uuid4(), uuid4()
+    producer, worker = _aislado(r, session_factory, claim_min_idle_ms=60_000)
+    await worker.ensure_consumer_group()
+
+    await producer.publish(
+        _seq_event(episode_id, tenant, 0, "episodio_abierto", _apertura_payload())
+    )
+    await worker._process_batch()
+
+    # Primero el seq 2 y despues el seq 1: el orden inverso al de emision.
+    await producer.publish(
+        _seq_event(
+            episode_id, tenant, 2, "edicion_codigo", {"snapshot": "x = 2", "origin": "typed"}
+        )
+    )
+    await producer.publish(
+        _seq_event(
+            episode_id, tenant, 1, "edicion_codigo", {"snapshot": "x = 1", "origin": "typed"}
+        )
+    )
+    await worker._process_batch()
+
+    async with session_factory() as s:
+        await s.execute(
+            text("SELECT set_config('app.current_tenant', :t, true)"),
+            {"t": str(tenant)},
+        )
+        seqs = (
+            (
+                await s.execute(
+                    select(Event.seq).where(Event.episode_id == episode_id).order_by(Event.seq)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        ep = await s.get(Episode, episode_id)
+
+    assert list(seqs) == [0, 1, 2]
+    assert ep is not None
+    assert ep.events_count == 3
+    assert ep.seq_perdidos == 0
+    assert ep.integrity_compromised is False
+    assert worker._adelantados == {}
+    await r.aclose()
+
+
 async def test_seq_adelantado_se_reintenta_y_termina_en_dlq(
     pg_engine, session_factory, redis_container
 ) -> None:
