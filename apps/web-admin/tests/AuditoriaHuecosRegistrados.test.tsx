@@ -82,6 +82,10 @@ describe("AuditoriaPage con huecos registrados", () => {
     expect(card).toHaveAttribute("data-estado-cadena", "con_huecos_registrados")
     expect(card).toHaveTextContent("Cadena con huecos registrados")
     expect(card).toHaveTextContent("faltan 2 eventos")
+    // Un solo descarte puede dejar varios seq sin ocupar: no se dice que
+    // todos los faltantes fueron descartados.
+    expect(card).not.toHaveTextContent(/eventos que la ingesta descarto/)
+    expect(card).toHaveTextContent("explicado por un descarte de la ingesta")
     expect(card).not.toHaveTextContent(/cadena rota/i)
     expect(card).not.toHaveTextContent("FAIL")
     const tabla = screen.getByTestId("audit-huecos")

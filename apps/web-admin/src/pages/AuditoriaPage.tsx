@@ -290,8 +290,8 @@ function HuecosRegistradosCard({ result }: { result: ChainVerificationResult }):
       </div>
       <p className="text-sm mt-2">
         Los eventos guardados encadenan bien, pero{" "}
-        {faltan === 1 ? "falta 1 evento" : `faltan ${faltan} eventos`} que la ingesta descarto. Cada
-        faltante tiene su registro.
+        {faltan === 1 ? "falta 1 evento" : `faltan ${faltan} eventos`}. Cada faltante esta explicado
+        por un descarte de la ingesta que quedo registrado.
       </p>
 
       <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-2 text-sm">
