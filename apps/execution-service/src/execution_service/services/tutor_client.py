@@ -36,6 +36,7 @@ que para el clasificador se ejecuto de menos.
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass
 from uuid import UUID
 
 import httpx
@@ -45,6 +46,32 @@ from execution_service.services import metrics
 from execution_service.services.ctr_emitter import idempotency_key
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class EpisodioDelUsuario:
+    """Lo que la ruta necesita saber del episodio antes de ejecutar."""
+
+    estado: str
+    tarea_practica_id: UUID
+    # `None` en un episodio de TP sin ejercicios: ahi no hay ejercicio que correr.
+    ejercicio_id: UUID | None
+
+
+class EpisodioNoEncontradoError(LookupError):
+    """El episodio no existe, es de otro tenant o es de otro usuario.
+
+    Los tres casos se tratan igual: a quien pregunta por un episodio ajeno no se
+    le confirma que existe.
+    """
+
+
+class TutorUnavailableError(RuntimeError):
+    """El tutor-service no pudo decir de quien es el episodio.
+
+    Es fallo de infraestructura. Sin esa respuesta no se ejecuta: no se puede
+    saber si el ejercicio pedido es el del episodio.
+    """
 
 
 class TutorClient:
@@ -65,6 +92,57 @@ class TutorClient:
         if settings.internal_service_token:
             headers["X-Internal-Service-Token"] = settings.internal_service_token
         return headers
+
+    async def get_episodio(
+        self, *, episode_id: UUID, user_id: UUID, tenant_id: UUID
+    ) -> EpisodioDelUsuario:
+        """El episodio, visto con la identidad de quien pide la corrida.
+
+        Usa `GET /api/v1/episodes/{id}` del tutor-service, que solo le responde
+        al dueño del episodio (compara el seudonimo de la cadena del CTR con el
+        `X-User-Id`). Por eso va con la identidad del usuario y no con una
+        cuenta de servicio: la comprobacion de pertenencia la hace el tutor.
+
+        Raises:
+            EpisodioNoEncontradoError: 404 o 403 del tutor.
+            TutorUnavailableError: no respondio, o respondio otra cosa.
+        """
+        headers = {
+            "X-User-Id": str(user_id),
+            "X-Tenant-Id": str(tenant_id),
+            "X-User-Email": "estudiante@platform.internal",
+            "X-User-Roles": "estudiante",
+        }
+        if settings.internal_service_token:
+            headers["X-Internal-Service-Token"] = settings.internal_service_token
+        try:
+            async with httpx.AsyncClient(timeout=10.0) as client:
+                resp = await client.get(
+                    f"{self._base_url}/api/v1/episodes/{episode_id}", headers=headers
+                )
+        except (httpx.HTTPError, OSError) as exc:
+            raise TutorUnavailableError(
+                f"tutor-service no alcanzable: {type(exc).__name__}"
+            ) from exc
+
+        if resp.status_code in (403, 404):
+            raise EpisodioNoEncontradoError(f"episodio {episode_id}: {resp.status_code}")
+        if resp.status_code != 200:
+            raise TutorUnavailableError(f"tutor-service respondio {resp.status_code}")
+
+        try:
+            body = resp.json()
+            ejercicio_raw = body.get("ejercicio_id")
+            return EpisodioDelUsuario(
+                estado=str(body["estado"]),
+                tarea_practica_id=UUID(str(body["tarea_practica_id"])),
+                ejercicio_id=UUID(str(ejercicio_raw)) if ejercicio_raw else None,
+            )
+        except (ValueError, KeyError, TypeError, AttributeError) as exc:
+            # Una respuesta que no se entiende no autoriza nada.
+            raise TutorUnavailableError(
+                f"respuesta del tutor-service ilegible: {type(exc).__name__}"
+            ) from exc
 
     async def emit_tests_ejecutados(
         self,

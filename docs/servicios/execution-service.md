@@ -18,8 +18,8 @@ Plano: **pedagógico-evaluativo** (alimenta el CTR). El **execution-runner** viv
 | Dependencia | Para qué |
 |---|---|
 | Redis (`REDIS_URL`, DB 0) | Cuotas (`exec:quota:*`, `exec:quota-correccion:*`), corridas en curso por usuario (`exec:activas:*`, `exec:activas-correccion:*`, vencen a los 900 s) y estado de cada ejecución (`exec:run:*`, TTL 600 s). |
-| [academic-service](./academic-service.md) | `GET /api/v1/ejercicios/{id}` con la cuenta de servicio `execution_service` (rol en `FULL_CONTENT_ROLES`), para leer los casos ocultos. |
-| [tutor-service](./tutor-service.md) | `POST /api/v1/episodes/{id}/run-tests` para emitir `tests_ejecutados` con el `user_id` del alumno y un `Idempotency-Key` derivado del `execution_id`. |
+| [academic-service](./academic-service.md) | `GET /api/v1/ejercicios/{id}`. Con episodio (ya comprobado) o para la corrección con IA, con la cuenta de servicio `execution_service` (rol en `FULL_CONTENT_ROLES`), que trae los casos ocultos. Sin episodio, con la identidad de quien pide: el academic-service decide qué casos ve. |
+| [tutor-service](./tutor-service.md) | `GET /api/v1/episodes/{id}` con la identidad de quien pide, para comprobar que el episodio es suyo y cuál es su ejercicio. `POST /api/v1/episodes/{id}/run-tests` para emitir `tests_ejecutados` con el `user_id` del alumno y un `Idempotency-Key` derivado del `execution_id`. |
 | execution-runner | `POST /run` con `X-Runner-Token`. |
 
 No tiene base de datos.
@@ -34,12 +34,12 @@ Roles aceptados: `estudiante`, `docente`, `docente_admin`, `jtp`, `auxiliar`, `s
 
 | Método | Ruta | Qué hace |
 |---|---|---|
-| `POST` | `/api/v1/executions` | Encola una ejecución y responde 202 `{execution_id, state, quota_remaining}`. Body: `ejercicio_id`, `source_code` (≤ 100 000), `comision_id?`, `episode_id?`, `modo` (`tests` corre los casos, `libre` corre una vez con `stdin`), `stdin` (≤ 10 000). 503 si la ejecución está apagada o la comisión no está habilitada, 503 si no se puede contar la cuota, 429 si se agotó. |
+| `POST` | `/api/v1/executions` | Encola una ejecución y responde 202 `{execution_id, state, quota_remaining}`. Body: `ejercicio_id`, `source_code` (≤ 100 000), `comision_id?`, `episode_id?`, `modo` (`tests` corre los casos, `libre` corre una vez con `stdin`), `stdin` (≤ 10 000). 503 si la ejecución está apagada o la comisión no está habilitada, 503 si no se puede contar la cuota, 429 si se agotó. Con `episode_id`: 404 si el episodio no existe o es de otro usuario, 409 si está cerrado, 403 si el ejercicio no es el del episodio, 503 si el tutor-service no responde. |
 | `GET` | `/api/v1/executions/{id}` | Estado y resultado. Solo el dueño (mismo usuario y tenant); un id ajeno da 404. |
 | `GET` | `/health`, `/health/ready` | `redis` y `runner` (ambos críticos). `runner` consulta el `/health/live` del execution-runner. |
 | `GET` | `/health/live`, `/` | Liveness. |
 
-Orden en el `POST`: interruptor general y habilitación por comisión (sin excepción por rol: con lista configurada pasan solo las comisiones listadas) → cola del servicio (503 si hay `EXECUTION_MAX_IN_FLIGHT` corridas sin terminar) → turno del usuario (429 si ya tiene una corrida en curso; tres para la corrección con IA) → lectura del ejercicio → cuota por caso (429) → encolado. Lo que se rechaza no consume cuota ni turno. El turno se libera antes de publicar el resultado. La corrida corre en un `BackgroundTask`.
+Orden en el `POST`: interruptor general y habilitación por comisión (sin excepción por rol: con lista configurada pasan solo las comisiones listadas) → cola del servicio (503 si hay `EXECUTION_MAX_IN_FLIGHT` corridas sin terminar) → turno del usuario (429 si ya tiene una corrida en curso; tres para la corrección con IA) → comprobación del episodio, si el pedido trae uno → lectura del ejercicio → cuota por caso (429) → encolado. Lo que se rechaza no consume cuota ni turno. El turno se libera antes de publicar el resultado. La corrida corre en un `BackgroundTask`.
 
 ### execution-runner ([`runner_main.py`](../../apps/execution-service/src/execution_service/runner_main.py))
 
@@ -98,6 +98,8 @@ Variables de [`config.py`](../../apps/execution-service/src/execution_service/co
 
 - **El navegador nunca habla con el sandbox**: solo con este servicio, que inyecta los casos ocultos y nunca los devuelve (`tests/unit/test_hidden_cases_no_leak.py`).
 - **El socket de Docker vive solo en el runner.** Un socket-proxy no sirve: permitir `POST /containers/create` es permitir un contenedor privilegiado con `/` montado. Que el runner no sea alcanzable desde afuera no lo garantiza el código: se verifica sobre el despliegue con [`scripts/verificar-despliegue-ejecucion.sh`](../../scripts/verificar-despliegue-ejecucion.sh). Despliegue: [`docs/EASYPANEL-DEPLOY.md`](../EASYPANEL-DEPLOY.md).
+- **Con `episode_id`, solo corre el ejercicio de ese episodio y solo para su dueño** (ANV5-SBX-003, `routes/executions.py::_comprobar_episodio`). Antes de leer el ejercicio y de cobrar, el servicio le pregunta al tutor-service por el episodio con la identidad de quien pide (el tutor solo le responde al dueño) y exige que el `ejercicio_id` del `episodio_abierto` sea el pedido. Un episodio de TP sin ejercicios no habilita ninguno. Se ejecuta con el episodio en `open`, `paused` o `integrity_compromised` (los que el tutor deja retomar: retomar no emite evento y el CTR sigue en `paused` hasta el evento siguiente); en `closed`, 409. Falla cerrado: sin respuesta del tutor, 503. El rol `correccion_ia` no lo saltea.
+- **Sin `episode_id`, la cuenta de servicio solo se usa para la corrección con IA.** El resto (panel de prueba del docente) lee el ejercicio con la identidad de quien pide (`AcademicClient.get_ejercicio(..., como=user)`, que reenvía solo roles de usuario): el staff vigente de una comisión recibe los casos ocultos y cualquier otra cuenta corre solo los públicos (`puede_ver_contenido_completo` del academic-service). El rol `docente` no alcanza: con Clerk lo trae toda cuenta.
 - **Las cuotas fallan cerradas**: sin contador no se ejecuta (503), al revés que el resto de los límites del sistema.
 - **El cupo de la corrección lo elige el rol `correccion_ia`**, que solo agrega el evaluation-service. No el rol de staff: con Clerk toda cuenta trae `docente`, y el api-gateway pisa `X-User-Roles`.
 - **Un fallo de infraestructura o una corrida vacía no emiten evento CTR** (`ctr_emitter.should_emit`): el labeler lee `failed == 0` como "pasó todo" y etiquetaría N4 un episodio donde no corrió nada.
@@ -120,7 +122,7 @@ uv run pytest apps/execution-service/tests/unit -v
 uv run pytest apps/execution-service/tests/integration -v   # contra Docker real
 ```
 
-Tests: [`tests/unit/`](../../apps/execution-service/tests/unit/) (cuotas y cupo de corrección, no fuga de casos ocultos, emisión del CTR, paridad de comparación, PSeInt, arranque seguro del runner, techo de concurrencia), [`tests/integration/`](../../apps/execution-service/tests/integration/) (Docker real) y [`tests/hu079/`](../../apps/execution-service/tests/hu079/).
+Tests: [`tests/unit/`](../../apps/execution-service/tests/unit/) (cuotas y cupo de corrección, ejercicio del episodio, no fuga de casos ocultos, emisión del CTR, paridad de comparación, PSeInt, arranque seguro del runner, techo de concurrencia), [`tests/integration/`](../../apps/execution-service/tests/integration/) (Docker real) y [`tests/hu079/`](../../apps/execution-service/tests/hu079/).
 
 ## 8. Archivos clave
 

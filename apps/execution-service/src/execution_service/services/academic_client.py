@@ -22,7 +22,13 @@ from uuid import UUID
 
 import httpx
 
+from execution_service.auth import User
 from execution_service.config import settings
+
+# Roles con los que un usuario llega a este servicio (los de `routes/executions`).
+ROLES_DE_USUARIO: frozenset[str] = frozenset(
+    {"estudiante", "docente", "docente_admin", "jtp", "auxiliar", "superadmin"}
+)
 
 # Service-account propio. NO se reusa el del tutor: si mañana hay que revocarle
 # el acceso a uno de los dos, tienen que ser revocables por separado.
@@ -76,19 +82,43 @@ class AcademicClient:
     def __init__(self, base_url: str | None = None) -> None:
         self._base_url = (base_url or settings.academic_service_url).rstrip("/")
 
-    def _headers(self, tenant_id: UUID) -> dict[str, str]:
-        headers = {
-            "X-User-Id": EXECUTION_SERVICE_USER_ID,
-            "X-Tenant-Id": str(tenant_id),
-            "X-User-Email": "execution-service@platform.internal",
-            "X-User-Roles": "execution_service",
-        }
+    def _headers(self, tenant_id: UUID, como: User | None = None) -> dict[str, str]:
+        if como is None:
+            headers = {
+                "X-User-Id": EXECUTION_SERVICE_USER_ID,
+                "X-Tenant-Id": str(tenant_id),
+                "X-User-Email": "execution-service@platform.internal",
+                "X-User-Roles": "execution_service",
+            }
+        else:
+            # Solo los roles de usuario: un rol de servicio que viniera en el
+            # pedido no puede convertirse aca en permiso de ver el banco entero.
+            roles = sorted(como.roles & ROLES_DE_USUARIO)
+            headers = {
+                "X-User-Id": str(como.id),
+                "X-Tenant-Id": str(tenant_id),
+                "X-User-Email": como.email or "usuario@platform.internal",
+                "X-User-Roles": ",".join(roles),
+            }
         if settings.internal_service_token:
             headers["X-Internal-Service-Token"] = settings.internal_service_token
         return headers
 
-    async def get_ejercicio(self, ejercicio_id: UUID, tenant_id: UUID) -> Ejercicio:
-        """Definicion completa del ejercicio, con los casos ocultos.
+    async def get_ejercicio(
+        self, ejercicio_id: UUID, tenant_id: UUID, *, como: User | None = None
+    ) -> Ejercicio:
+        """Definicion del ejercicio.
+
+        Sin `como`, se pide con la cuenta de servicio y trae los casos OCULTOS.
+        Eso solo corresponde cuando la ruta ya comprobo que quien pide puede
+        ejecutarlos: la corrida es del episodio de ese usuario sobre ese
+        ejercicio, o la pide la correccion con IA.
+
+        Con `como`, se pide con la identidad de ese usuario y el
+        academic-service decide que ve: el staff de una comision recibe el
+        ejercicio entero y el resto solo los casos publicos
+        (`puede_ver_contenido_completo`). Es el camino de una corrida sin
+        episodio.
 
         Raises:
             AcademicUnavailableError: no respondio, o el ejercicio no existe.
@@ -97,7 +127,7 @@ class AcademicClient:
             async with httpx.AsyncClient(timeout=10.0) as client:
                 resp = await client.get(
                     f"{self._base_url}/api/v1/ejercicios/{ejercicio_id}",
-                    headers=self._headers(tenant_id),
+                    headers=self._headers(tenant_id, como),
                 )
         except (httpx.HTTPError, OSError) as exc:
             raise AcademicUnavailableError(
