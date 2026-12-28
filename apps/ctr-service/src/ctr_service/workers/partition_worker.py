@@ -25,6 +25,7 @@ import contextlib
 import json
 import logging
 import signal
+import time
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, cast
@@ -117,6 +118,24 @@ TUTOR_SEQ_TTL_SECONDS = 6 * 3600
 _XReadGroupMessages = list[tuple[str, list[tuple[str, dict[bytes, bytes]]]]]
 
 
+# Cuanto se espera, como mucho, a que llegue el evento anterior de uno que
+# llego adelantado antes de dejarlo para el reclamo comun (`claim_min_idle_ms`).
+ADELANTADO_ESPERA_MAX_SEGUNDOS = 10.0
+# Tope de mensajes adelantados que el worker tiene presentes a la vez.
+ADELANTADOS_MAX = 256
+
+
+class SeqAdelantadoError(ValueError):
+    """El evento trae un `seq` MAYOR al esperado: su anterior todavia no entro.
+
+    Pasa cuando dos eventos del mismo episodio se publican casi a la vez y
+    llegan al stream en el orden inverso (tipico: `episodio_cerrado` detras del
+    `tutor_respondio` del ultimo turno). No es un evento malo: alcanza con
+    procesarlo despues de su anterior. Es un `ValueError` para que todo lo que
+    ya trataba el "seq inesperado" siga igual.
+    """
+
+
 class TenantNoCoincideError(Exception):
     """El mensaje declara un tenant distinto al del episodio persistido.
 
@@ -160,6 +179,9 @@ class PartitionWorker:
         self.consumer_name = f"worker-{config.partition}"
         self.stream_key = f"{config.stream_prefix}{config.partition}"
         self._stop = asyncio.Event()
+        # Mensajes que llegaron adelantados y esperan a su anterior:
+        # id del mensaje -> (campos, cuando se vio por primera vez).
+        self._adelantados: dict[Any, tuple[dict[bytes, bytes], float]] = {}
 
     def stop(self) -> None:
         """Permite terminar gracefully."""
@@ -329,12 +351,70 @@ class PartitionWorker:
         )
 
         if not messages:
+            await self._reintentar_adelantados()
             return
 
         # messages es una lista [(stream_key, [(id, fields), ...]) ...]
         for _, entries in messages:
             for message_id, fields in entries:
                 await self._process_message(message_id, fields)
+
+        await self._reintentar_adelantados()
+
+    async def _reintentar_adelantados(self) -> None:
+        """Vuelve a intentar, enseguida, los eventos que llegaron adelantados.
+
+        Un evento con `seq` mayor al esperado falla su primera entrega y, sin
+        esto, recien vuelve a intentarse cuando el reclamo lo alcanza
+        (`claim_min_idle_ms`, un minuto): si era el `episodio_cerrado`, el
+        cierre del alumno queda un minuto "procesandose". Aca se lo reintenta
+        despues de cada lote, en orden de `seq`, que es cuando su anterior pudo
+        haber entrado.
+
+        No cambia nada mas: no cuenta intentos (el contador de entregas de
+        Redis no se mueve), no manda nada a la DLQ y no registra huecos. Si el
+        anterior no llega en `ADELANTADO_ESPERA_MAX_SEGUNDOS`, o el reintento
+        falla por otra cosa, el mensaje se suelta y sigue el camino de siempre
+        (reclamo, reintentos, DLQ). Si el worker se reinicia, la lista se
+        pierde y tambien vale el camino de siempre.
+        """
+        if not self._adelantados:
+            return
+
+        def _seq(item: tuple[Any, tuple[dict[bytes, bytes], float]]) -> int:
+            try:
+                raw = item[1][0].get(b"payload") or item[1][0].get(b"event") or b"{}"
+                return int(json.loads(raw).get("seq", 0))
+            except Exception:
+                return 0
+
+        ahora = time.monotonic()
+        for message_id, (fields, visto) in sorted(self._adelantados.items(), key=_seq):
+            try:
+                raw = fields.get(b"payload") or fields.get(b"event")
+                event_data: dict[str, Any] = json.loads(raw or b"{}")
+                attestation_payload = await self._persist_event(event_data)
+            except SeqAdelantadoError:
+                if ahora - visto > ADELANTADO_ESPERA_MAX_SEGUNDOS:
+                    self._adelantados.pop(message_id, None)
+                continue
+            except Exception:
+                # Otra falla: que lo resuelva el camino comun, con sus reglas.
+                self._adelantados.pop(message_id, None)
+                logger.debug(
+                    "Reintento rapido de %s fallo; queda para el reclamo", message_id, exc_info=True
+                )
+                continue
+
+            self._adelantados.pop(message_id, None)
+            await self._ack(message_id)
+            logger.info(
+                "Evento adelantado %s persistido al llegar su anterior (partition=%d)",
+                message_id,
+                self.cfg.partition,
+            )
+            if attestation_payload is not None and self.attestation_producer is not None:
+                await self.attestation_producer.publish(attestation_payload)
 
     async def _reponer_contador_seq(
         self, episode_id: UUID, tenant_id: UUID, *, permitir_bajar: bool = False
@@ -645,8 +725,17 @@ class PartitionWorker:
                 )
                 await self._move_to_dlq(message_id, fields, str(exc), attempts)
                 await self._ack(message_id)
+                self._adelantados.pop(message_id, None)
             else:
                 # Dejar sin ACK para que vuelva a entregarse al próximo XCLAIM/XREADGROUP
+                if (
+                    isinstance(exc, SeqAdelantadoError)
+                    and message_id not in self._adelantados
+                    and len(self._adelantados) < ADELANTADOS_MAX
+                ):
+                    # Llego antes que su anterior: se reintenta en cuanto
+                    # termine el lote, sin esperar al reclamo.
+                    self._adelantados[message_id] = (fields, time.monotonic())
                 logger.warning(
                     "Mensaje %s falló intento %d/%d; será reintentado",
                     message_id,
@@ -709,7 +798,8 @@ class PartitionWorker:
                 )
                 if existing.scalar_one_or_none() is not None:
                     return None  # duplicado — ack sin hacer nada
-                raise ValueError(
+                tipo = SeqAdelantadoError if seq > expected_seq else ValueError
+                raise tipo(
                     f"Seq inesperado: recibido={seq} esperado={expected_seq} "
                     f"para episodio {episode_id}"
                 )
