@@ -24,7 +24,7 @@ Plano: **pedagógico-evaluativo** (alimenta el CTR). El **execution-runner** viv
 
 No tiene base de datos.
 
-Lo llaman el editor del alumno ([web-student](./web-student.md)), el panel de prueba del docente ([web-teacher](./web-teacher.md)) y el [evaluation-service](./evaluation-service.md) (corrección con IA, rol interno `correccion_ia`).
+Lo llaman el editor del alumno ([web-student](./web-student.md)), el panel de prueba del docente ([web-teacher](./web-teacher.md)) y el [evaluation-service](./evaluation-service.md) (corrección con IA y verificación en el servidor de la entrega, ADR-066; las dos con el rol interno `correccion_ia`).
 
 ## 3. Endpoints
 
@@ -99,7 +99,7 @@ Variables de [`config.py`](../../apps/execution-service/src/execution_service/co
 - **El navegador nunca habla con el sandbox**: solo con este servicio, que inyecta los casos ocultos y nunca los devuelve (`tests/unit/test_hidden_cases_no_leak.py`).
 - **El socket de Docker vive solo en el runner.** Un socket-proxy no sirve: permitir `POST /containers/create` es permitir un contenedor privilegiado con `/` montado. Que el runner no sea alcanzable desde afuera no lo garantiza el código: se verifica sobre el despliegue con [`scripts/verificar-despliegue-ejecucion.sh`](../../scripts/verificar-despliegue-ejecucion.sh). Despliegue: [`docs/EASYPANEL-DEPLOY.md`](../EASYPANEL-DEPLOY.md).
 - **Las cuotas fallan cerradas**: sin contador no se ejecuta (503), al revés que el resto de los límites del sistema.
-- **El cupo de la corrección lo elige el rol `correccion_ia`**, que solo agrega el evaluation-service. No el rol de staff: con Clerk toda cuenta trae `docente`, y el api-gateway pisa `X-User-Roles`.
+- **El cupo de la corrección lo elige el rol `correccion_ia`**, que solo agrega el evaluation-service. No el rol de staff: con Clerk toda cuenta trae `docente`, y el api-gateway pisa `X-User-Roles`. La verificación de la entrega (ADR-066) usa ese mismo rol con la identidad del alumno dueño, así que se cobra del cupo de corrección de ese alumno: no toca el cupo de su editor ni el de un docente. Va sin `episode_id`, por eso Python y PSeInt sí se ejecutan y no se emite `tests_ejecutados`.
 - **Un fallo de infraestructura o una corrida vacía no emiten evento CTR** (`ctr_emitter.should_emit`): el labeler lee `failed == 0` como "pasó todo" y etiquetaría N4 un episodio donde no corrió nada.
 - **Sin `episode_id` no hay evento**: el panel de prueba del docente corre fuera de todo episodio.
 - **Readiness del execution-service**: chequea Redis y el `/health/live` del execution-runner, no Docker: este proceso no tiene el cliente ni el socket. El liveness del runner dice que el proceso responde, no que el daemon de Docker esté sano; una falla de Docker se ve en las corridas (503).
