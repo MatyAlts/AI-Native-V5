@@ -821,6 +821,13 @@ export const helpContent: HelpContentMap = {
           por seccion.
         </li>
         <li>
+          <strong>Pruebas de cada ejercicio:</strong> la pastilla con un tilde muestra lo que dio
+          correr en el servidor el codigo entregado contra todos los casos, tambien los ocultos. Si
+          dice "sin verificar", el servidor no pudo correrlas y el numero es el que vio el alumno en
+          su navegador: no cuenta como prueba fallada. Al abrir el ejercicio ves los dos numeros;
+          que no coincidan es normal, porque el alumno prueba solo con los casos publicos.
+        </li>
+        <li>
           <strong>Drill-down de episodios:</strong> en la vista de correccion, cada ejercicio
           completado muestra el id del episodio con un link al panel N1-N4 para ver la traza
           cognitiva del estudiante.

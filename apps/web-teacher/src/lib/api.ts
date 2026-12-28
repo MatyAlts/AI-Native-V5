@@ -1940,6 +1940,28 @@ export interface EjercicioEstado {
   // Ausentes o null en entregas viejas y en cierres sin haber probado.
   pruebas_pasadas?: number | null
   pruebas_total?: number | null
+  // ADR-066: lo que dio correr el código entregado en el servidor. Lo escribe
+  // solo el servidor; ausente en entregas anteriores.
+  verificacion_servidor?: VerificacionServidor | null
+  // Calculados por la API al leer: de dónde sale el conteo y cuál vale.
+  pruebas_origen?: OrigenPruebas | null
+  pruebas_vigentes?: {
+    pasadas: number | null
+    total: number | null
+    origen: OrigenPruebas | null
+  } | null
+}
+
+export type OrigenPruebas = "declarado_por_cliente" | "verificado_por_servidor"
+
+export interface VerificacionServidor {
+  estado: "ok" | "sin_verificar"
+  pasadas: number | null
+  total: number | null
+  compila: boolean | null
+  motivo: string | null
+  sha256?: string | null
+  verificado_en?: string | null
 }
 
 export interface EntregaDocente {
