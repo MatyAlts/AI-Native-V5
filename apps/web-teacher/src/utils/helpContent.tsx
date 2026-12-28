@@ -42,6 +42,12 @@ export const helpContent: HelpContentMap = {
           <strong>Uso del tutor:</strong> lo que antes se llamaba intentos adversos vive ahora en el
           menu, dentro de "Mis alumnos".
         </li>
+        <li>
+          <strong>Codigo de invitacion:</strong> el codigo que le pasas a tus alumnos para que se
+          inscriban. El boton de al lado genera uno nuevo: el anterior deja de servir, los alumnos
+          que ya estan en la comision no se ven afectados y a los que todavia no entraron hay que
+          pasarles el nuevo. Usalo si el codigo circulo mas de lo debido.
+        </li>
       </ul>
       <div className="bg-sidebar-bg-edge p-4 rounded-lg mt-4">
         <p className="text-accent-brand font-medium">Sin comisiones asignadas?</p>

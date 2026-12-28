@@ -445,6 +445,26 @@ async def put_bienvenida(
     return BienvenidaOut(html=obj.bienvenida_html)
 
 
+@comisiones_router.post("/{comision_id}/invite-code/rotate", response_model=ComisionOut)
+async def rotate_invite_code(
+    comision_id: UUID,
+    # `unidad:update`, como la bienvenida: el docente no tiene `comision:update`
+    # (habilitaría el PATCH de la comisión, que no mira membresía). El
+    # aislamiento real lo da `assert_comision_member` en el service.
+    user: User = Depends(require_permission("unidad", "update")),
+    db: AsyncSession = Depends(get_db),
+) -> ComisionOut:
+    """Genera un código de invitación nuevo; el anterior deja de servir.
+
+    Lo puede pedir el staff de ESTA comisión y la supervisión. Devuelve la
+    comisión con el código nuevo.
+    """
+    obj = await ComisionService(db).rotar_invite_code(comision_id, user)
+    out = ComisionOut.model_validate(obj)
+    # Quien llegó hasta acá pasó la membresía: ve el código de esta comisión.
+    return _redact_tenant(_redact_invite_code(out, {comision_id}), user)
+
+
 @comisiones_router.delete("/{comision_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_comision(
     comision_id: UUID,

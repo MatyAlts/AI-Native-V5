@@ -109,6 +109,9 @@ RUTAS: dict[str, Control] = {
     ),
     # ── Comisión: lo que hace su staff y lo que hace cada alumno ──────
     "PUT /api/v1/comisiones/{comision_id}/bienvenida": _de_comision(_COM + "actualizar_bienvenida"),
+    "POST /api/v1/comisiones/{comision_id}/invite-code/rotate": _de_comision(
+        _COM + "rotar_invite_code"
+    ),
     "POST /api/v1/comisiones/join": Propio(
         "inscribe solo al que llama; la capacidad es el código de invitación",
         en=_COM + "join_by_invite_code",
