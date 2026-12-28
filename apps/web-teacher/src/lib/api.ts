@@ -653,6 +653,11 @@ export interface Comision {
   materia_nombre?: string | null
   materia_codigo?: string | null
   cupo_maximo: number
+  /**
+   * Código con el que los alumnos se inscriben. El backend lo manda solo a
+   * quien es staff de ESTA comisión (o supervisión); para el resto viene `null`.
+   */
+  invite_code?: string | null
   horario: Record<string, unknown>
   ai_budget_monthly_usd: string
   curso_config_hash: string | null
@@ -702,9 +707,28 @@ export async function listComisionesByMateria(
   return body.data
 }
 
+/**
+ * Reemplaza el código de invitación de la comisión por uno nuevo; el anterior
+ * deja de servir. Backend: `POST /api/v1/comisiones/{id}/invite-code/rotate`
+ * (staff de esa comisión o supervisión). Devuelve la comisión con el código
+ * nuevo.
+ */
+export async function rotarCodigoDeInvitacion(
+  comisionId: string,
+  getToken?: TokenGetter,
+): Promise<Comision> {
+  const r = await fetch(`/api/v1/comisiones/${comisionId}/invite-code/rotate`, {
+    method: "POST",
+    headers: await authHeaders(getToken),
+  })
+  await throwIfNotOk(r)
+  return (await r.json()) as Comision
+}
+
 export const comisionesApi = {
   listMine: listMyComisiones,
   listByMateria: listComisionesByMateria,
+  rotarCodigo: rotarCodigoDeInvitacion,
 }
 
 // ── Tareas Prácticas Templates (ADR-016) ──────────────────────────────
