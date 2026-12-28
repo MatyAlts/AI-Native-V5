@@ -112,6 +112,9 @@ x-ctr-worker-defaults: &ctr-worker-defaults
     # si arranca server o worker. Cada ctr-worker-N override CTR_WORKER_PARTITION.
     # Robusto contra overrides de EasyPanel que pisarian el `command:`.
     CTR_MODE: worker
+    # ANV5-CTR-002: clave del MAC de los pedidos de attestation, la misma que
+    # tiene el integrity-attestation-service. Vacia => los pedidos salen sin MAC.
+    ATTESTATION_REQUEST_HMAC_KEY: ${ATTESTATION_REQUEST_HMAC_KEY:-}
   depends_on:
     postgres:
       condition: service_healthy
