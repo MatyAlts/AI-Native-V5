@@ -150,6 +150,14 @@ class Settings(BaseSettings):
     # endpoints /generate.
     # Override por env AI_GENERATION_MAX_CONCURRENCY.
     ai_generation_max_concurrency: int = Field(default=4, ge=1)
+    # Espera máxima por un lugar en ese semáforo. Pasada, el pedido recibe 503
+    # con `Retry-After` en vez de quedar colgado hasta el timeout del gateway.
+    ai_generation_semaphore_wait_seconds: float = Field(default=15.0, gt=0)
+    # Cuota de generaciones con IA por usuario, sumando ejercicios y TPs. Se
+    # cuenta el pedido, no cada intento contra el LLM. Usa el Redis de
+    # `rate_limit_redis_url` y FALLA CERRADA (ver `services/generacion_ia.py`).
+    ai_generation_quota_max: int = Field(default=10, ge=1)
+    ai_generation_quota_window_seconds: int = Field(default=3600, ge=1)
 
     @model_validator(mode="after")
     def _configuracion_segura(self) -> Self:

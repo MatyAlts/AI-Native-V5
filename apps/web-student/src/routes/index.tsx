@@ -17,6 +17,7 @@ import { createPortal } from "react-dom"
 import { z } from "zod"
 import { MateriaCard } from "../components/MateriaCard"
 import { type MateriaInscripta, listMisMaterias } from "../lib/api"
+import { CANJE_FALLO, mensajeDeRespuestaDeCanje } from "../lib/errorDeCanje"
 import { MENSAJE_ENTREGA_VENCIDA } from "../utils/mensajesPlazo"
 
 const ACTIVE_EPISODE_KEY = "active-episode-id"
@@ -236,15 +237,12 @@ function JoinMateriaControl({ label = "Unirse a otra materia" }: { label?: strin
         // Recarga para refrescar la lista de materias (el backend ya inscribió;
         // es idempotente si el código apunta a una comisión ya cursada).
         window.location.reload()
-      } else if (r.status === 404) {
-        setError("Código inválido. Pedile el código correcto a tu docente.")
-        setSubmitting(false)
       } else {
-        setError("No se pudo inscribir. Intenta de nuevo.")
+        setError(await mensajeDeRespuestaDeCanje(r))
         setSubmitting(false)
       }
     } catch {
-      setError("No se pudo inscribir. Intenta de nuevo.")
+      setError(CANJE_FALLO)
       setSubmitting(false)
     }
   }

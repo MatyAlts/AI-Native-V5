@@ -40,6 +40,10 @@ from academic_service.services.content_visibility import (
     sanitize_ejercicio_for_student,
     sanitize_tarea_practica_for_student,
 )
+from academic_service.services.generacion_ia import (
+    con_generacion_ia,
+    generacion_actual,
+)
 from academic_service.services.prompt_variants import resolve_prompt_name
 from academic_service.services.tarea_practica_service import TareaPracticaService
 from academic_service.services.tp_ejercicio_service import TpEjercicioService
@@ -273,6 +277,7 @@ class TPGenerateResponse(BaseModel):
 
 
 @router.post("/generate", response_model=TPGenerateResponse)
+@con_generacion_ia
 async def generate_tarea_practica(  # noqa: PLR0912, PLR0915
     req: TPGenerateRequest,
     user: User = Depends(require_permission("tarea_practica", "create")),
@@ -309,7 +314,6 @@ async def generate_tarea_practica(  # noqa: PLR0912, PLR0915
     from academic_service.services.ai_clients import (
         AIGatewayClient,
         GovernanceClient,
-        get_generation_semaphore,
     )
 
     # 1. Lecturas DB en una sesión CORTA (materia + consigna de plantilla). Se
@@ -345,6 +349,10 @@ async def generate_tarea_practica(  # noqa: PLR0912, PLR0915
             template_obj = (await db.execute(stmt_t)).scalar_one_or_none()
             if template_obj is not None:
                 consigna_plantilla = template_obj.consigna
+
+    # Autorizado: recién acá se toma el turno del usuario y se cobra la cuota
+    # (un pedido que dio 403 no la gasta). Va antes de governance y LLM.
+    await generacion_actual().admitir()
 
     # 2. Resolver prompt (governance-service) — la familia depende del lenguaje
     #    pedido; para el lenguaje por omision el nombre no cambia.
@@ -413,7 +421,7 @@ async def generate_tarea_practica(  # noqa: PLR0912, PLR0915
 
     # Sin sesión DB abierta acá (P-9): la conexión ya volvió al pool. El semáforo
     # limita cuántas generaciones IA corren a la vez (no cuántas conexiones DB).
-    async with get_generation_semaphore():
+    async with generacion_actual().lugar():
         for attempt in range(max_attempts):
             try:
                 result = await ai.complete(

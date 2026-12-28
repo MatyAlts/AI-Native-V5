@@ -8,12 +8,28 @@ from __future__ import annotations
 
 import builtins
 import secrets
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 # Alfabeto sin caracteres ambiguos (O/0, I/1/L) para que el código sea fácil
 # de dictar/copiar. 6 chars => ~887M combinaciones, colisión despreciable.
 _INVITE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+
+
+# Estado de una inscripción dada de baja por el staff. La salida del propio
+# alumno no lo usa: deja el estado que tenía.
+ESTADO_BAJA_POR_STAFF = "baja"
+
+try:
+    _ZONA_ARGENTINA: timezone | ZoneInfo = ZoneInfo("America/Argentina/Buenos_Aires")
+except ZoneInfoNotFoundError:  # pragma: no cover - depende de la imagen
+    _ZONA_ARGENTINA = timezone(timedelta(hours=-3))
+
+
+def hoy_argentina() -> date:
+    """La fecha de hoy en Argentina, que es con la que se cargan los períodos."""
+    return datetime.now(_ZONA_ARGENTINA).date()
 
 
 def _generate_invite_code() -> str:
@@ -21,7 +37,7 @@ def _generate_invite_code() -> str:
 
 
 from fastapi import HTTPException, status
-from sqlalchemy import and_, select
+from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -669,8 +685,44 @@ class ComisionService:
     async def add_inscripcion(
         self, comision_id: UUID, data: InscripcionCreateIndividual, user: User
     ) -> Inscripcion:
-        """Crea una Inscripcion para la comision dada."""
+        """Inscribe a un alumno en la comisión.
+
+        Si el alumno ya tuvo una inscripción en esta comisión y está borrada
+        (salió solo o lo dieron de baja), se reactiva ESA fila con los datos
+        del pedido: la UNIQUE (tenant, comision, student_pseudonym) no contempla
+        el borrado lógico, e insertar otra chocaba. Es la forma de volver a
+        inscribir a quien el staff dio de baja.
+        """
         comision = await self.repo.get_or_404(comision_id)
+        previa = (
+            await self.session.execute(
+                select(Inscripcion).where(
+                    Inscripcion.comision_id == comision_id,
+                    Inscripcion.student_pseudonym == data.student_pseudonym,
+                    Inscripcion.deleted_at.is_not(None),
+                )
+            )
+        ).scalar_one_or_none()
+        if previa is not None:
+            previa.deleted_at = None
+            previa.rol = data.rol
+            previa.estado = data.estado
+            previa.fecha_inscripcion = data.fecha_inscripcion
+            previa.nota_final = data.nota_final
+            previa.fecha_cierre = data.fecha_cierre
+            self.session.add(
+                AuditLog(
+                    tenant_id=comision.tenant_id,
+                    user_id=user.id,
+                    action="inscripcion.create",
+                    resource_type="inscripcion",
+                    resource_id=previa.id,
+                    changes={"after": data.model_dump(mode="json"), "reactivada": True},
+                )
+            )
+            await self.session.flush()
+            await self.session.refresh(previa)
+            return previa
         insc = Inscripcion(
             id=uuid4(),
             tenant_id=comision.tenant_id,
@@ -703,11 +755,29 @@ class ComisionService:
         invite_codes a los alumnos). RLS filtra por tenant: un código de
         otro tenant no resuelve. Idempotente: si el estudiante ya está
         inscripto, devuelve la comisión sin crear una segunda inscripción.
+
+        El código solo no alcanza. Además:
+
+        - Período: 409 `periodo_cerrado` si el período de la comisión está
+          cerrado o ya pasó su `fecha_fin`. Antes de `fecha_inicio` se permite.
+        - Cupo: 409 `comision_completa` si las inscripciones vivas ya llegaron
+          a `cupo_maximo`. Reactivar una inscripción también ocupa lugar.
+        - Baja por staff: 403 `baja_por_docente` si a este alumno lo dieron de
+          baja de la comisión (`remove_inscripcion`). La salida propia (HU-096)
+          sí se reactiva.
+
+        Quien ya está inscripto recibe la comisión sin pasar por ninguno.
         """
         code = invite_code.strip().upper()
-        stmt = select(Comision).where(
-            Comision.invite_code == code,
-            Comision.deleted_at.is_(None),
+        # `FOR UPDATE` sobre la comisión: los canjes de un mismo código se
+        # ordenan, así dos alumnos no cuentan el mismo último lugar.
+        stmt = (
+            select(Comision)
+            .where(
+                Comision.invite_code == code,
+                Comision.deleted_at.is_(None),
+            )
+            .with_for_update()
         )
         result = await self.session.execute(stmt)
         comision = result.scalar_one_or_none()
@@ -727,9 +797,23 @@ class ComisionService:
             )
         )
         previa = existing.scalar_one_or_none()
+        if previa is not None and previa.deleted_at is None:
+            return comision  # idempotente: ya inscripto
+        if previa is not None and previa.estado == ESTADO_BAJA_POR_STAFF:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail={
+                    "code": "baja_por_docente",
+                    "message": (
+                        "Te dieron de baja de esta comisión. Para volver, pedile a tu "
+                        "docente que te inscriba de nuevo."
+                    ),
+                },
+            )
+        await self._exigir_periodo_abierto(comision)
+        await self._exigir_lugar(comision)
+
         if previa is not None:
-            if previa.deleted_at is None:
-                return comision  # idempotente: ya inscripto
             previa.deleted_at = None
             previa.estado = "activa"
             self.session.add(
@@ -772,8 +856,59 @@ class ComisionService:
         await self.session.refresh(insc)
         return comision
 
+    async def _exigir_periodo_abierto(self, comision: Comision) -> None:
+        """409 si el período de la comisión está cerrado o ya terminó."""
+        if comision.periodo_id is None:
+            return
+        periodo = (
+            await self.session.execute(select(Periodo).where(Periodo.id == comision.periodo_id))
+        ).scalar_one_or_none()
+        if periodo is None:
+            return
+        if periodo.estado == "cerrado" or (
+            periodo.fecha_fin is not None and hoy_argentina() > periodo.fecha_fin
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={
+                    "code": "periodo_cerrado",
+                    "message": (
+                        "La inscripción a esta comisión ya cerró. Consultá con tu docente."
+                    ),
+                },
+            )
+
+    async def _exigir_lugar(self, comision: Comision) -> None:
+        """409 si las inscripciones vivas ya llegaron al cupo de la comisión."""
+        if comision.cupo_maximo is None:
+            return
+        vivas = (
+            await self.session.execute(
+                select(func.count())
+                .select_from(Inscripcion)
+                .where(
+                    Inscripcion.comision_id == comision.id,
+                    Inscripcion.deleted_at.is_(None),
+                )
+            )
+        ).scalar_one_or_none() or 0
+        if vivas >= comision.cupo_maximo:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail={
+                    "code": "comision_completa",
+                    "message": "La comisión ya no tiene lugar. Consultá con tu docente.",
+                },
+            )
+
     async def remove_inscripcion(self, comision_id: UUID, insc_id: UUID, user: User) -> None:
-        """Soft-delete de una Inscripcion."""
+        """Baja de una inscripción hecha por el staff: borrado lógico y marca.
+
+        Además de `deleted_at` deja `estado = "baja"`. Es lo que distingue esta
+        baja de la salida del propio alumno (`leave_comision`): el canje del
+        código reactiva la segunda y rechaza la primera. Para volver a
+        inscribirlo, `add_inscripcion`.
+        """
         from academic_service.models.base import utc_now
 
         stmt = select(Inscripcion).where(
@@ -788,13 +923,14 @@ class ComisionService:
                 status_code=status.HTTP_404_NOT_FOUND, detail="Inscripcion no encontrada"
             )
         insc.deleted_at = utc_now()
+        insc.estado = ESTADO_BAJA_POR_STAFF
         audit = AuditLog(
             tenant_id=insc.tenant_id,
             user_id=user.id,
             action="inscripcion.delete",
             resource_type="inscripcion",
             resource_id=insc_id,
-            changes={"soft_delete": True},
+            changes={"soft_delete": True, "estado": ESTADO_BAJA_POR_STAFF},
         )
         self.session.add(audit)
         await self.session.flush()
