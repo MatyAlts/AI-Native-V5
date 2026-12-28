@@ -74,6 +74,9 @@ perfiles. La excepción es el `execution-runner` (`apps/execution-service/Docker
 | `ctr-service` | `docker-entrypoint.sh`: espera Postgres (TCP) y Redis (PING real), corre alembic y falla duro si no migra; después arranca según `CTR_MODE` (§5.4). |
 | Resto | Solo uvicorn. No tienen migraciones propias (el `ai-gateway` usa tablas de `academic_main`). |
 
+Los cinco que migran lo hacen con la credencial de su `*_MIGRATION_DB_URL`, no
+con la del servicio (§5.9).
+
 ### Frontends
 
 `infrastructure/frontends.Dockerfile` construye `web-admin`, `web-teacher`,
@@ -200,14 +203,14 @@ hay que cargarlas** con el nombre interno de EasyPanel.
 | Servicio | Variables (además de las comunes y las de §5.2) |
 |---|---|
 | api-gateway | `ACADEMIC_SERVICE_URL`, `EVALUATION_SERVICE_URL`, `ANALYTICS_SERVICE_URL`, `TUTOR_SERVICE_URL`, `CTR_SERVICE_URL`, `CLASSIFIER_SERVICE_URL`, `CONTENT_SERVICE_URL`, `GOVERNANCE_SERVICE_URL`, `AI_GATEWAY_URL`, `EXECUTION_SERVICE_URL`; `RATE_LIMIT_REDIS_URL`, `RATE_LIMIT_ENABLED`, `RATE_LIMIT_DEFAULT`; `AUTH_PROVIDER` (`clerk`), `JWT_ISSUER`, `JWT_JWKS_URI`, `JWT_AUDIENCE`, `JWT_JWKS_CACHE_TTL`; `CLERK_BASE_ROLES`, `CLERK_ADMIN_EMAILS`; `DEMO_TENANT_ID` (con Clerk es el tenant que se asigna a todo usuario); `DEV_TRUST_HEADERS` (default `false`); `ENABLE_DOCS` (default `false`); `PROXY_CLIENT_TIMEOUT_SECONDS`, `PROXY_LONG_RUNNING_TIMEOUT_SECONDS`, `PROXY_MAX_CONNECTIONS`, `PROXY_MAX_KEEPALIVE_CONNECTIONS` |
-| academic-service | `ACADEMIC_DB_URL`; `GOVERNANCE_SERVICE_URL`, `AI_GATEWAY_URL`, `CONTENT_SERVICE_URL`, `CLASSIFIER_SERVICE_URL`; `RATE_LIMIT_REDIS_URL` (límite de intentos de código de invitación); opcionales: `TP_GENERATOR_*`, `EJERCICIO_GENERATOR_*`, `AI_GENERATION_MAX_CONCURRENCY`, `INVITE_JOIN_*` |
-| evaluation-service | `ACADEMIC_DB_URL`; `CTR_SERVICE_URL`, `ACADEMIC_SERVICE_URL`, `EXECUTION_SERVICE_URL`, `AI_GATEWAY_URL`, `GOVERNANCE_SERVICE_URL`; `CORRECCION_MOTOR`, `CORRECCION_MODEL`; `ACTIVEIA_ENABLED`, `ACTIVEIA_MASTER_KEY`, `ACTIVEIA_URL`, `ACTIVEIA_SYNC_RUBRICAS_ENABLED`, `ACTIVEIA_CUOTA_DIARIA_POR_DOCENTE`, `ACTIVEIA_RECONCILIADOR_INTERVALO_S`; storage de PDF de devoluciones: `STORAGE`, `S3_ENDPOINT`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_BUCKET_CORRECCIONES` |
+| academic-service | `ACADEMIC_DB_URL`, `ACADEMIC_MIGRATION_DB_URL` (§5.9); `GOVERNANCE_SERVICE_URL`, `AI_GATEWAY_URL`, `CONTENT_SERVICE_URL`, `CLASSIFIER_SERVICE_URL`; `RATE_LIMIT_REDIS_URL` (límite de intentos de código de invitación); opcionales: `TP_GENERATOR_*`, `EJERCICIO_GENERATOR_*`, `AI_GENERATION_MAX_CONCURRENCY`, `INVITE_JOIN_*` |
+| evaluation-service | `ACADEMIC_DB_URL`, `ACADEMIC_MIGRATION_DB_URL` (§5.9); `CTR_SERVICE_URL`, `ACADEMIC_SERVICE_URL`, `EXECUTION_SERVICE_URL`, `AI_GATEWAY_URL`, `GOVERNANCE_SERVICE_URL`; `CORRECCION_MOTOR`, `CORRECCION_MODEL`; `ACTIVEIA_ENABLED`, `ACTIVEIA_MASTER_KEY`, `ACTIVEIA_URL`, `ACTIVEIA_SYNC_RUBRICAS_ENABLED`, `ACTIVEIA_CUOTA_DIARIA_POR_DOCENTE`, `ACTIVEIA_RECONCILIADOR_INTERVALO_S`; storage de PDF de devoluciones: `STORAGE`, `S3_ENDPOINT`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_BUCKET_CORRECCIONES` |
 | analytics-service | `ACADEMIC_DB_URL`, `CTR_STORE_URL`, `CLASSIFIER_DB_URL` (sin las dos últimas el export cae a un origen de datos vacío); `ENFORCE_COMISION_ACCESS` (default `true`); `EXPORT_WORKER_SALT` (salt real de anonimización del export, §5.6) |
 | tutor-service | `REDIS_URL`; `GOVERNANCE_SERVICE_URL`, `CONTENT_SERVICE_URL`, `AI_GATEWAY_URL`, `CTR_SERVICE_URL`, `ACADEMIC_SERVICE_URL`, `EVALUATION_SERVICE_URL`; `DEFAULT_PROMPT_NAME`, `DEFAULT_PROMPT_VERSION`, `DEFAULT_MODEL`, `OPUS_MODEL`; `RAG_ENABLED`; `MESSAGE_RATE_LIMIT_PER_MINUTE`; `EPISODE_IDLE_TIMEOUT_SECONDS`, `ABANDONMENT_CHECK_INTERVAL_SECONDS`, `ENABLE_ABANDONMENT_WORKER`; `ENABLE_DISTRACTION_WORKER`, `DISTRACTION_THRESHOLD_SECONDS`, `DISTRACTION_CHECK_INTERVAL_SECONDS`; `SOCRATIC_COMPLIANCE_ENABLED` (debe quedar `false`, ADR-044); `FEATURE_FLAGS_PATH`, `FEATURE_FLAGS_RELOAD_SECONDS` |
-| ctr-service | `CTR_DB_URL` (ver §5.8); `REDIS_URL`; `ACADEMIC_DB_URL` (obligatoria, §5.5); `ENFORCE_COMISION_ACCESS`; `NUM_PARTITIONS` (no cambiar: 8); `CTR_MODE` (§5.4) |
-| ctr-worker-N | `CTR_DB_URL`, `REDIS_URL`, `CTR_MODE=worker`, `CTR_WORKER_PARTITION` (0 a 7) |
-| classifier-service | `CLASSIFIER_DB_URL`, `REDIS_URL`, `ACADEMIC_DB_URL` (obligatoria, §5.5); `CTR_SERVICE_URL`, `AI_GATEWAY_URL`; `EJE_FINO_LLM_ENABLED`, `EJE_FINO_MODEL`, `EJE_FINO_MAX_TOKENS`, `EJE_FINO_JUEZ_VERSION`, `EJE_FINO_JUEZ_V3_PROMPT`; `LEXICAL_ANOTACION_OVERRIDE_ENABLED` y `GUARDRAIL_MODIFIER_ENABLED` (deben quedar `false`); `BARRIDO_HABILITADO`, `BARRIDO_TENANT_IDS`, `BARRIDO_INTERVALO_SEGUNDOS`, `BARRIDO_PENDIENTE_MAX_DIAS`, `BARRIDO_LOTE_MAXIMO`, `BARRIDO_REVISAR_CADA_SEGUNDOS` |
-| content-service | `CONTENT_DB_URL`; `ACADEMIC_SERVICE_URL`; `EMBEDDER` (`gemini` en prod) y `GEMINI_API_KEY`; `RERANKER`; `STORAGE`, `S3_ENDPOINT`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_BUCKET_MATERIALS` |
+| ctr-service | `CTR_DB_URL` (ver §5.8), `CTR_MIGRATION_DB_URL` (§5.9); `REDIS_URL`; `ACADEMIC_DB_URL` (obligatoria, §5.5); `ENFORCE_COMISION_ACCESS`; `NUM_PARTITIONS` (no cambiar: 8); `CTR_MODE` (§5.4) |
+| ctr-worker-N | `CTR_DB_URL`, `CTR_MIGRATION_DB_URL` (§5.9), `REDIS_URL`, `CTR_MODE=worker`, `CTR_WORKER_PARTITION` (0 a 7) |
+| classifier-service | `CLASSIFIER_DB_URL`, `CLASSIFIER_MIGRATION_DB_URL` (§5.9), `REDIS_URL`, `ACADEMIC_DB_URL` (obligatoria, §5.5); `CTR_SERVICE_URL`, `AI_GATEWAY_URL`; `EJE_FINO_LLM_ENABLED`, `EJE_FINO_MODEL`, `EJE_FINO_MAX_TOKENS`, `EJE_FINO_JUEZ_VERSION`, `EJE_FINO_JUEZ_V3_PROMPT`; `LEXICAL_ANOTACION_OVERRIDE_ENABLED` y `GUARDRAIL_MODIFIER_ENABLED` (deben quedar `false`); `BARRIDO_HABILITADO`, `BARRIDO_TENANT_IDS`, `BARRIDO_INTERVALO_SEGUNDOS`, `BARRIDO_PENDIENTE_MAX_DIAS`, `BARRIDO_LOTE_MAXIMO`, `BARRIDO_REVISAR_CADA_SEGUNDOS` |
+| content-service | `CONTENT_DB_URL`, `CONTENT_MIGRATION_DB_URL` (§5.9); `ACADEMIC_SERVICE_URL`; `EMBEDDER` (`gemini` en prod) y `GEMINI_API_KEY`; `RERANKER`; `STORAGE`, `S3_ENDPOINT`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_BUCKET_MATERIALS` |
 | governance-service | `PROMPTS_REPO_PATH` (los prompts viajan en la imagen: `/app/ai-native-prompts`) |
 | ai-gateway | `REDIS_URL`, `ACADEMIC_DB_URL` (tabla `byok_keys`); `LLM_PROVIDER`; `OPENROUTER_API_KEY`, `OPENROUTER_PROVIDER_PREFS`, `OPENROUTER_BASE_URL`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OPENAI_BASE_URL`, `GEMINI_API_KEY`, `MISTRAL_API_KEY` (solo las del proveedor en uso); `LLM_STREAM_MAX_ATTEMPTS`, `LLM_FALLBACK_MODEL`; `DEFAULT_MONTHLY_BUDGET_USD`; `BYOK_ENABLED`, `BYOK_MASTER_KEY` |
 | execution-service | `RUNNER_URL`, `RUNNER_TOKEN`; `REDIS_URL` (cuotas); `ACADEMIC_SERVICE_URL`, `TUTOR_SERVICE_URL`; `EXECUTION_ENABLED` (default `false`), `EXECUTION_ENABLED_COMISIONES` (CSV de ids; vacía = todas); `EXECUTION_QUOTA_MAX_PER_WINDOW`, `EXECUTION_QUOTA_WINDOW_SECONDS`, `EXECUTION_QUOTA_CORRECCION_MAX_PER_WINDOW`; límites `EXECUTION_CPU_TIME_LIMIT_SECONDS`, `EXECUTION_WALL_TIME_LIMIT_SECONDS`, `EXECUTION_MEMORY_LIMIT_KB`, `EXECUTION_MAX_CONCURRENT_RUNS`, `EXECUTION_MAX_PROCESSES`, `EXECUTION_MAX_OUTPUT_BYTES`, `EXECUTION_CPU_SHARES` |
@@ -305,9 +308,57 @@ todavía no coincide con lo que leen los servicios:
 | En el compose | Lo que lee el código |
 |---|---|
 | `AI_GATEWAY_URL` en `content-service` | No la declara (no llama al ai-gateway). |
-| `CTR_STORE_URL` en `classifier-service` | No la declara (lee el CTR por HTTP del ctr-service). |
 | `PROMPTS_REPO_PATH` en `tutor-service` y volumen `./prompts` | El tutor no la lee; el governance sí, y `infrastructure/prompts` está desactualizado (§5.7). |
 | Falta `EXECUTION_SERVICE_URL` en el api-gateway y el bloque de ejecución completo | Ver §6. |
+
+### 5.9 Base de datos: un rol por servicio
+
+Cada servicio entra a Postgres con su propio rol `svc_*`, que no es
+superusuario, no es dueño de ninguna tabla y no tiene `BYPASSRLS`
+(ANV5-DB-001). Las URLs de base llevan ese usuario y su contraseña; la base y
+el host no cambian. El compose de referencia las arma con `SVC_*_DB_PASSWORD`.
+
+| Servicio | Variable | Usuario en la URL | Base | Contraseña (compose) |
+|---|---|---|---|---|
+| academic-service | `ACADEMIC_DB_URL` | `svc_academic` | `academic_main` | `SVC_ACADEMIC_DB_PASSWORD` |
+| evaluation-service | `ACADEMIC_DB_URL` | `svc_evaluation` | `academic_main` | `SVC_EVALUATION_DB_PASSWORD` |
+| analytics-service | `ACADEMIC_DB_URL` | `svc_analytics` | `academic_main` | `SVC_ANALYTICS_DB_PASSWORD` |
+| analytics-service | `CTR_STORE_URL` | `svc_analytics` | `ctr_store` | `SVC_ANALYTICS_DB_PASSWORD` |
+| analytics-service | `CLASSIFIER_DB_URL` | `svc_analytics` | `classifier_db` | `SVC_ANALYTICS_DB_PASSWORD` |
+| ctr-service y ctr-worker-N | `CTR_DB_URL` | `svc_ctr` | `ctr_store` | `SVC_CTR_DB_PASSWORD` |
+| ctr-service | `ACADEMIC_DB_URL` | `svc_ctr` | `academic_main` | `SVC_CTR_DB_PASSWORD` |
+| classifier-service | `CLASSIFIER_DB_URL` | `svc_classifier` | `classifier_db` | `SVC_CLASSIFIER_DB_PASSWORD` |
+| classifier-service | `ACADEMIC_DB_URL` | `svc_classifier` | `academic_main` | `SVC_CLASSIFIER_DB_PASSWORD` |
+| content-service | `CONTENT_DB_URL` | `svc_content` | `content_db` | `SVC_CONTENT_DB_PASSWORD` |
+| ai-gateway | `ACADEMIC_DB_URL` | `svc_aigateway` | `academic_main` | `SVC_AIGATEWAY_DB_PASSWORD` |
+
+Un rol de servicio no puede crear ni alterar tablas. Los servicios que migran
+al arrancar lo hacen con otra credencial, la de quien migra (en el compose, el
+usuario `postgres` con `POSTGRES_PASSWORD`):
+
+| Variable de migración | Servicios | Base |
+|---|---|---|
+| `ACADEMIC_MIGRATION_DB_URL` | academic-service, evaluation-service | `academic_main` |
+| `CTR_MIGRATION_DB_URL` | ctr-service y ctr-worker-N | `ctr_store` |
+| `CLASSIFIER_MIGRATION_DB_URL` | classifier-service | `classifier_db` |
+| `CONTENT_MIGRATION_DB_URL` | content-service | `content_db` |
+
+El evaluation-service no tiene una variable propia: su alembic lee
+`ACADEMIC_MIGRATION_DB_URL`. Si la variable de migración falta, alembic usa la
+URL del servicio y la próxima migración falla por permisos (en academic,
+classifier y content el servicio arranca igual con el esquema viejo).
+El analytics-service y el ai-gateway no migran y no la llevan.
+
+Los roles no los crea `init-dbs.sql`: se crean a mano con
+`infrastructure/postgres/roles-de-servicio.sql`, después de migrar, y se
+verifican con `scripts/check-roles-de-servicio.py`. En una instalación nueva,
+hasta correr ese SQL los servicios migran pero no logran entrar a la base.
+Procedimiento, orden para cambiar un servicio por vez, vuelta atrás y lo que
+queda pendiente en producción:
+[`docs/runbooks/roles-de-base-por-servicio.md`](runbooks/roles-de-base-por-servicio.md).
+
+Los usuarios por base (`academic_user`, `ctr_user`, `classifier_user`,
+`content_user`) siguen existiendo como dueños; ningún servicio entra con ellos.
 
 ## 6. Ejecución server-side (ADR-060)
 
@@ -402,6 +453,8 @@ colgadas por un reinicio hay que cerrarlas a mano (runbook del piloto, I12).
   cargarla antes de redeployar.
 - `ACADEMIC_DB_URL` se carga primero; después ctr-service, después
   classifier-service.
+- Un servicio que entra con su rol `svc_*` necesita su `*_MIGRATION_DB_URL`
+  cargada antes de desplegar una versión con migraciones (§5.9).
 
 ## 9. Backups
 
