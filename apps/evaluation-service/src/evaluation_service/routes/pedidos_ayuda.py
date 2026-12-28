@@ -23,6 +23,7 @@ from uuid import UUID
 
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from platform_contracts.academic.membresia import ASIGNACION_VIGENTE_SQL
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -129,7 +130,7 @@ async def _assert_docente_de_comision(db: AsyncSession, comision_id: UUID, user:
     rows = await db.execute(
         text(
             "SELECT 1 FROM usuarios_comision "
-            "WHERE user_id = :uid AND comision_id = :cid AND deleted_at IS NULL"
+            f"WHERE user_id = :uid AND comision_id = :cid AND {ASIGNACION_VIGENTE_SQL}"
         ),
         {"uid": str(user.id), "cid": str(comision_id)},
     )

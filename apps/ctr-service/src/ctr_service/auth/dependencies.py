@@ -14,6 +14,7 @@ from typing import Any
 from uuid import UUID
 
 from fastapi import Depends, Header, HTTPException, status
+from platform_contracts.academic.membresia import ASIGNACION_VIGENTE_SQL
 from platform_observability import valid_service_token, verify_gateway_signature
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -164,8 +165,7 @@ async def _is_comision_member(tenant_id: UUID, user_id: UUID, comision_id: UUID)
                 text(
                     "SELECT 1 FROM usuarios_comision "
                     "WHERE comision_id = :c AND user_id = :u "
-                    "AND deleted_at IS NULL "
-                    "AND (fecha_hasta IS NULL OR fecha_hasta >= CURRENT_DATE) LIMIT 1"
+                    f"AND {ASIGNACION_VIGENTE_SQL} LIMIT 1"
                 ),
                 {"c": str(comision_id), "u": str(user_id)},
             )

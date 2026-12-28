@@ -27,6 +27,7 @@ from typing import Any
 from uuid import UUID
 
 import structlog
+from platform_contracts.academic.membresia import ASIGNACION_VIGENTE_SQL
 from sqlalchemy import and_, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -354,7 +355,7 @@ async def es_de_mi_comision(db: AsyncSession, user_id: UUID, comision_id: UUID) 
     rows = await db.execute(
         text(
             "SELECT 1 FROM usuarios_comision "
-            "WHERE user_id = :uid AND comision_id = :cid AND deleted_at IS NULL"
+            f"WHERE user_id = :uid AND comision_id = :cid AND {ASIGNACION_VIGENTE_SQL}"
         ),
         {"uid": str(user_id), "cid": str(comision_id)},
     )

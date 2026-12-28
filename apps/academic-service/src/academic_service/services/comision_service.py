@@ -37,7 +37,7 @@ def _generate_invite_code() -> str:
 
 
 from fastapi import HTTPException, status
-from sqlalchemy import and_, func, select
+from sqlalchemy import ColumnElement, and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -68,12 +68,31 @@ OVERSIGHT_ROLES: frozenset[str] = frozenset({"superadmin", "docente_admin"})
 SERVICE_ROLES: frozenset[str] = frozenset({"tutor_service"})
 
 
+def asignacion_vigente() -> ColumnElement[bool]:
+    """Condición de una fila de `usuarios_comision` que todavía vale.
+
+    Es el mismo criterio que `platform_contracts.academic.membresia`
+    (`ASIGNACION_VIGENTE_SQL`), que usan los demás servicios en SQL: no borrada
+    y con `fecha_hasta` nula o no vencida. Toda consulta de este servicio que
+    use `usuarios_comision` para autorizar la incluye; la excepción es la baja
+    que hace un administrador (`remove_docente`), que tiene que poder borrar
+    también una asignación vencida.
+    """
+    return and_(
+        UsuarioComision.deleted_at.is_(None),
+        or_(
+            UsuarioComision.fecha_hasta.is_(None),
+            UsuarioComision.fecha_hasta >= func.current_date(),
+        ),
+    )
+
+
 async def comisiones_del_usuario(session: AsyncSession, user_id: UUID) -> set[UUID]:
-    """comision_ids donde `user_id` es staff (docente/JTP/auxiliar) activo."""
+    """comision_ids donde `user_id` es staff (docente/JTP/auxiliar) vigente."""
     rows = await session.execute(
         select(UsuarioComision.comision_id).where(
             UsuarioComision.user_id == user_id,
-            UsuarioComision.deleted_at.is_(None),
+            asignacion_vigente(),
         )
     )
     return {r[0] for r in rows.all()}
@@ -102,13 +121,13 @@ async def assert_comision_member(session: AsyncSession, user: User, comision_id:
 
 
 async def materias_del_usuario(session: AsyncSession, user_id: UUID) -> set[UUID]:
-    """materia_ids de las comisiones donde `user_id` es staff activo."""
+    """materia_ids de las comisiones donde `user_id` es staff vigente."""
     rows = await session.execute(
         select(Comision.materia_id)
         .join(UsuarioComision, UsuarioComision.comision_id == Comision.id)
         .where(
             UsuarioComision.user_id == user_id,
-            UsuarioComision.deleted_at.is_(None),
+            asignacion_vigente(),
             Comision.deleted_at.is_(None),
         )
     )
@@ -571,7 +590,15 @@ class ComisionService:
     # ── Docentes de comision ───────────────────────────────────────────
 
     async def list_docentes(self, comision_id: UUID) -> builtins.list[UsuarioComision]:
-        """Devuelve los docentes activos (no soft-deleted) de una comision."""
+        """Devuelve los docentes no borrados de una comisión, vigentes o no.
+
+        Es el listado con el que un administrador gestiona las asignaciones
+        (web-admin): una asignación vencida tiene que seguir a la vista para
+        poder renovarla o darla de baja. Por eso NO filtra por
+        `asignacion_vigente`. Quien use esta lista para AUTORIZAR mira
+        `fecha_hasta` de cada fila (el tutor-service lo hace en
+        `orden_ejercicios.es_docente_de_la_comision`).
+        """
         await self.repo.get_or_404(comision_id)
         stmt = (
             select(UsuarioComision)
@@ -977,11 +1004,11 @@ class ComisionService:
     ) -> builtins.list[Comision]:
         """Devuelve las Comisiones donde `user_id` tiene un rol activo.
 
-        Sólo considera filas de `usuarios_comision` no soft-deleted. La
-        ventana de vigencia (`fecha_desde`/`fecha_hasta`) NO se filtra
-        acá: la responsabilidad de mostrar comisiones futuras o
-        históricas queda en el front (selector). RLS del tenant aplica
-        automáticamente vía `tenant_session()`.
+        Sólo considera asignaciones vigentes (`asignacion_vigente`): no
+        borradas y con `fecha_hasta` nula o no vencida. Una comisión con la
+        asignación vencida no se lista, porque sus datos ya no se pueden leer.
+        `fecha_desde` no se filtra. RLS del tenant aplica automáticamente vía
+        `tenant_session()`.
         """
         stmt = (
             select(Comision)
@@ -989,7 +1016,7 @@ class ComisionService:
             .options(selectinload(Comision.materia))
             .where(
                 UsuarioComision.user_id == user_id,
-                UsuarioComision.deleted_at.is_(None),
+                asignacion_vigente(),
                 Comision.deleted_at.is_(None),
             )
         )

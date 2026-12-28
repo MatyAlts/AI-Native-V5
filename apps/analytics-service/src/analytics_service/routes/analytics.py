@@ -12,6 +12,7 @@ from typing import Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
+from platform_contracts.academic.membresia import ASIGNACION_VIGENTE_SQL, asignacion_vigente_sql
 from platform_ops import (
     ALERTS_VERSION,
     MIN_STUDENTS_FOR_QUARTILES,
@@ -87,7 +88,7 @@ async def assert_comision_member(user_id: UUID, comision_id: UUID, tenant_id: UU
                 text(
                     "SELECT 1 FROM usuarios_comision "
                     "WHERE comision_id = :c AND user_id = :u "
-                    "AND deleted_at IS NULL LIMIT 1"
+                    f"AND {ASIGNACION_VIGENTE_SQL} LIMIT 1"
                 ),
                 {"c": str(comision_id), "u": str(user_id)},
             )
@@ -145,9 +146,9 @@ async def _filas_academicas(sql: str, params: dict[str, str], tenant_id: UUID) -
 
 
 async def _comisiones_del_usuario(user_id: UUID, tenant_id: UUID) -> set[UUID]:
-    """Comisiones donde `user_id` es staff (`usuarios_comision`, sin borrar)."""
+    """Comisiones donde `user_id` es staff con asignación vigente."""
     filas = await _filas_academicas(
-        "SELECT comision_id FROM usuarios_comision WHERE user_id = :u AND deleted_at IS NULL",
+        f"SELECT comision_id FROM usuarios_comision WHERE user_id = :u AND {ASIGNACION_VIGENTE_SQL}",
         {"u": str(user_id)},
         tenant_id,
     )
@@ -160,7 +161,7 @@ async def _es_staff_de_materia(user_id: UUID, materia_id: UUID, tenant_id: UUID)
         "SELECT 1 FROM usuarios_comision uc "
         "JOIN comisiones c ON c.id = uc.comision_id "
         "WHERE c.materia_id = :m AND uc.user_id = :u "
-        "AND uc.deleted_at IS NULL AND c.deleted_at IS NULL LIMIT 1",
+        f"AND {asignacion_vigente_sql('uc')} AND c.deleted_at IS NULL LIMIT 1",
         {"m": str(materia_id), "u": str(user_id)},
         tenant_id,
     )
