@@ -20,6 +20,7 @@ import { BotonVolverPanelDocente } from "../components/BotonVolverPanelDocente"
 import { CampusShell } from "../components/CampusShell"
 import { OlvidarModoVista } from "../components/OlvidarModoVista"
 import { TenantSelector } from "../components/TenantSelector"
+import { mensajeDeRespuestaDeCanje } from "../lib/errorDeCanje"
 import { OnboardingAlumno } from "../onboarding/OnboardingAlumno"
 import { helpContent } from "../utils/helpContent"
 import { debeIrAlPanelDocente } from "../utils/modoVista"
@@ -180,10 +181,8 @@ function useEnrollment(authUser: AuthUser | null, isDev: boolean) {
         localStorage.setItem(ENROLLED_COMISION_KEY, comision.id)
         setState("enrolled")
         window.location.reload()
-      } else if (r.status === 404) {
-        setError("Código inválido. Pedile el código correcto a tu docente.")
       } else {
-        setError("No se pudo inscribir. Intenta de nuevo.")
+        setError(await mensajeDeRespuestaDeCanje(r))
       }
     },
     [authUser?.id],
