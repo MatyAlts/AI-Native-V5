@@ -51,6 +51,12 @@ class Settings(BaseSettings):
     # de 60s en Redis. Generoso para un humano (un mensaje cada ~4s), corta scripts.
     message_rate_limit_per_minute: int = 15
 
+    # Ventana del historial que viaja al modelo en cada turno (no lo que se
+    # guarda: la sesion y el CTR conservan el episodio entero). Sin tope, los
+    # tokens de entrada crecen con cada mensaje. 40 mensajes = 20 turnos.
+    history_max_messages: int = 40
+    history_max_chars: int = 60_000
+
     # URLs de los servicios dependientes
     governance_service_url: str = "http://127.0.0.1:8010"
     content_service_url: str = "http://127.0.0.1:8009"

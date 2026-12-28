@@ -68,6 +68,7 @@ from tutor_service.services.orden_ejercicios import (
 )
 from tutor_service.services.postprocess import infer_prompt_kind
 from tutor_service.services.session import SessionManager, SessionState
+from tutor_service.services.ventana_historial import ventana_de_historial
 
 # Mapping del infer_prompt_kind (postprocess.py) al `prompt_kind` del contrato
 # CTR (PromptEnviadoPayload). El postprocess clasifica en 3 buckets coarsos
@@ -903,7 +904,14 @@ class TutorCore:
                     )
 
         # 4. Armar messages para el LLM
-        messages = state.messages.copy()
+        # Al modelo va una ventana del historial, no el episodio entero: sin
+        # tope, los tokens de entrada crecen en cada turno. `state.messages`
+        # sigue guardando todo. Ver services/ventana_historial.py.
+        messages = ventana_de_historial(
+            state.messages,
+            max_mensajes=settings.history_max_messages,
+            max_chars=settings.history_max_chars,
+        )
         # El material de cátedra ya NO va como mensaje `system`: lo que dijera
         # un documento cargado en la plataforma se leía con la autoridad del
         # prompt del tutor. Va como dato dentro del ÚLTIMO mensaje `user`,

@@ -66,7 +66,7 @@ data: {"type": "chunk", "content": "..."}
 data: {"type": "done", "chunks_used_hash": "<64 hex>", "seqs": {"prompt": N, "response": N+1}, "citations": [...]}
 ```
 
-Errores dentro del stream: `{"type": "error", "message": ...}` (el status HTTP ya es 200). La pertenencia del episodio y el rate limit se chequean **antes** de abrir el stream, para poder devolver 403/429 reales.
+Errores dentro del stream: `{"type": "error", "message": ...}` (el status HTTP ya es 200). La pertenencia del episodio y el rate limit se chequean **antes** de abrir el stream, para poder devolver 403/429 reales. Si Redis no responde al contar el mensaje, el pedido da 503.
 
 Orden de `TutorCore.interact()`:
 
@@ -119,7 +119,9 @@ El lenguaje del episodio se resuelve solo server-side desde el ejercicio o la TP
 | `GATEWAY_SHARED_SECRET` | vacío | Secreto de esa firma. |
 | `INTERNAL_SERVICE_TOKEN` | vacío | Header `X-Internal-Service-Token` en todas sus llamadas directas (governance, ai-gateway, content, ctr, academic, evaluation); también prueba que `run-tests` con `tests_hidden > 0` viene de un servicio interno. |
 | `REDIS_URL` | `redis://127.0.0.1:6379/2` | Sesiones y contadores. |
-| `MESSAGE_RATE_LIMIT_PER_MINUTE` | `15` | Tope de `/message` por usuario (fail-open si Redis falla). |
+| `MESSAGE_RATE_LIMIT_PER_MINUTE` | `15` | Tope de `/message` por usuario. Si Redis no responde, el pedido da 503 (falla cerrado). |
+| `HISTORY_MAX_MESSAGES` | `40` | Mensajes del historial que viajan al modelo en cada turno (20 turnos), además del prompt. La sesión y el CTR guardan el episodio entero. |
+| `HISTORY_MAX_CHARS` | `60000` | Tope de caracteres de ese historial. El corte cae siempre al comienzo de un turno (`services/ventana_historial.py`). |
 | `GOVERNANCE_SERVICE_URL` | `http://127.0.0.1:8010` | |
 | `CONTENT_SERVICE_URL` | `http://127.0.0.1:8009` | |
 | `RAG_ENABLED` | `true` | `false` no consulta la bibliografía (se pierden las citas, no el contexto pedagógico). |

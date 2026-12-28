@@ -169,11 +169,13 @@ def tutor(redis_client, fake_ctr) -> TutorCore:
 
 
 @pytest.fixture
-def http(monkeypatch, tutor: TutorCore):
+def http(monkeypatch, tutor: TutorCore, redis_client):
     from tutor_service import main
     from tutor_service.routes import episodes as episodes_module
 
     monkeypatch.setattr(episodes_module, "_get_tutor", lambda: tutor)
+    # El límite de mensajes falla cerrado sin Redis: usa el mismo de la sesión.
+    monkeypatch.setattr(episodes_module, "_get_redis", lambda: redis_client)
     return TestClient(main.app)
 
 
