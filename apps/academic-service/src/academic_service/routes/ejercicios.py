@@ -43,6 +43,11 @@ from academic_service.services.prompt_variants import resolve_prompt_name
 
 logger = logging.getLogger(__name__)
 
+from academic_service.services.generacion_ia import (
+    con_generacion_ia,
+    generacion_actual,
+)
+
 router = APIRouter(prefix="/api/v1/ejercicios", tags=["ejercicios"])
 
 
@@ -157,7 +162,8 @@ class EjercicioGenerateRequest(BaseModel):
 
     materia_id: UUID | None = None
     descripcion_nl: str = Field(min_length=10, max_length=2000)
-    unidad_tematica: str
+    # Va al prompt. El tope es el de la columna `ejercicios.unidad_tematica`.
+    unidad_tematica: str = Field(max_length=30)
     dificultad: Literal["basica", "intermedia", "avanzada"] | None = None
     contexto: str | None = Field(default=None, max_length=2000)
     comision_id: UUID | None = None
@@ -182,6 +188,7 @@ class EjercicioGenerateResponse(BaseModel):
 
 
 @router.post("/generate", response_model=EjercicioGenerateResponse)
+@con_generacion_ia
 async def generate_ejercicio(  # noqa: PLR0912, PLR0915
     req: EjercicioGenerateRequest,
     user: User = Depends(require_permission("ejercicio", "create")),
@@ -219,7 +226,6 @@ async def generate_ejercicio(  # noqa: PLR0912, PLR0915
     from academic_service.services.ai_clients import (
         AIGatewayClient,
         GovernanceClient,
-        get_generation_semaphore,
     )
     from academic_service.services.comision_service import (
         OVERSIGHT_ROLES,
@@ -263,6 +269,10 @@ async def generate_ejercicio(  # noqa: PLR0912, PLR0915
                     ),
                 )
             materia_id_resolved = materia.id
+
+    # Autorizado: recién acá se toma el turno del usuario y se cobra la cuota
+    # (un pedido que dio 403 no la gasta). Va antes de governance, RAG y LLM.
+    await generacion_actual().admitir()
 
     # 2. Resolver prompt activo — la familia depende del lenguaje pedido. Para
     #    el lenguaje por omision el nombre no cambia, asi que el camino
@@ -341,7 +351,7 @@ async def generate_ejercicio(  # noqa: PLR0912, PLR0915
 
     # Sin sesión DB abierta acá (P-9): la conexión ya volvió al pool. El semáforo
     # limita cuántas generaciones IA corren a la vez (no cuántas conexiones DB).
-    async with get_generation_semaphore():
+    async with generacion_actual().lugar():
         for attempt in range(max_attempts):
             # Lo que quede del presupuesto es el timeout de ESTE intento. El
             # client se instancia por intento a proposito: `AIGatewayClient`
