@@ -138,12 +138,18 @@ fi
 echo ""
 echo "[6] Verificacion criptografica con verify-attestations.py"
 if command -v uv >/dev/null && [ -f scripts/verify-attestations.py ]; then
+    # La clave de ejemplo del repo solo se acepta contra un servicio local.
+    MODO_DEV=()
+    case "$ATT_URL" in
+        http://127.0.0.1*|http://localhost*|http://\[::1\]*) MODO_DEV=(--modo-desarrollo) ;;
+    esac
     if uv run python scripts/verify-attestations.py \
         --jsonl-dir "$TMP_DIR" \
-        --pubkey-pem "$TMP_DIR/pubkey.pem" >"$TMP_DIR/verify.out" 2>&1; then
+        --pubkey-pem "$TMP_DIR/pubkey.pem" \
+        ${MODO_DEV[@]+"${MODO_DEV[@]}"} >"$TMP_DIR/verify.out" 2>&1; then
         echo "  [OK]   Tool verifico todas las firmas (exit 0)"
     else
-        echo "  [FAIL] Tool reporto firmas invalidas (exit no-cero)"
+        echo "  [FAIL] La tool no verifico el journal (exit no-cero)"
         cat "$TMP_DIR/verify.out"
         FAILED=$((FAILED + 1))
     fi

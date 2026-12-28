@@ -27,7 +27,8 @@ uv run pytest apps/integrity-attestation-service/tests -v
 ```bash
 uv run python scripts/verify-attestations.py \
   --jsonl-dir apps/integrity-attestation-service/attestations/ \
-  --pubkey-pem apps/integrity-attestation-service/dev-keys/dev-public.pem
+  --pubkey-pem apps/integrity-attestation-service/dev-keys/dev-public.pem \
+  --modo-desarrollo
 ```
 
 ## Documentación
