@@ -184,6 +184,9 @@ headers:
 |---|---|---|
 | `GATEWAY_SHARED_SECRET` | api-gateway y todos los servicios internos (academic, ai-gateway, analytics, classifier, content, ctr, evaluation, execution, governance, integrity-attestation, tutor) | El gateway firma con HMAC los headers de identidad si está seteada. Mismo valor en todos. |
 | `REQUIRE_GATEWAY_SIGNATURE` | todos los servicios internos de la fila anterior (no el gateway) | Default `false`. En `true`, el servicio exige la firma del gateway o un `X-Internal-Service-Token` válido; si no, 401. |
+| `GATEWAY_SIGNATURE_ACCEPT_LEGACY` | todos los servicios internos de la fila anterior (no el gateway) | Default `true`. Transición de la firma del gateway a la versión 2, que cubre el email (ANV5-AUTH-002). Gateway y servicios se despliegan en cualquier orden; con todo desplegado se pasa a `false`. Detalle en `docs/servicios/api-gateway.md`. |
+| `GATEWAY_EMIT_LEGACY_SIGNATURE` | api-gateway | Default `true`: además de la firma versión 2 manda la vieja. Se pasa a `false` al final, después de apagar `GATEWAY_SIGNATURE_ACCEPT_LEGACY` en los servicios. |
+| `EMAIL_VERIFIED_REQUIRED`, `JWT_EMAIL_VERIFIED_CLAIM` | api-gateway | Default `false` y `email_verified`. Con `true`, un token sin el claim de email verificado no vincula por email ni recibe admin por `CLERK_ADMIN_EMAILS`. Prender después de agregar el claim al session token de Clerk. |
 | `INTERNAL_SERVICE_TOKEN` | todos los servicios internos de la primera fila (no el gateway) | Token de service-account para llamadas directas entre servicios que no pasan por el gateway: cada servicio lo manda en esas llamadas y lo acepta en lugar de la firma. Mismo valor en todos. |
 
 Orden de activación:

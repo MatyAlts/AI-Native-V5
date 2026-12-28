@@ -83,7 +83,7 @@ Validadores ([`services/jwt_validator.py`](../../apps/api-gateway/src/api_gatewa
 | `AUTH_PROVIDER` | Validador | Identidad resultante |
 |---|---|---|
 | `""` o `keycloak` | `JWTValidator` | Verifica `iss`, `aud`, `exp`, `iat`, firma RS256. `user_id = sub`, roles de `realm_access.roles`, `tenant_id` del claim custom (obligatorio). |
-| `clerk` | `ClerkJWTValidator` | No verifica `aud`. `user_id = uuid5(namespace fijo, sub)` (mismo namespace que `web-student/src/auth.ts`), `tenant_id = DEMO_TENANT_ID`, roles = `CLERK_BASE_ROLES` (+ `superadmin,docente_admin` si el email está en `CLERK_ADMIN_EMAILS`). Exige claim `email`. |
+| `clerk` | `ClerkJWTValidator` | No verifica `aud`. `user_id = uuid5(namespace fijo, sub)` (mismo namespace que `web-student/src/auth.ts`), `tenant_id = DEMO_TENANT_ID`, roles = `CLERK_BASE_ROLES` (+ `superadmin,docente_admin` si el email está en `CLERK_ADMIN_EMAILS` **y está verificado**). Exige claim `email`. |
 
 El validador solo se construye si `JWT_ISSUER` no está vacío. JWKS en memoria con TTL `JWT_JWKS_CACHE_TTL`.
 
@@ -95,7 +95,21 @@ El validador solo se construye si `JWT_ISSUER` no está vacío. JWKS en memoria 
 - Rotación: el primer token con la llave nueva dispara el refresco si ya pasó el intervalo y valida. Si llega antes, da 401 hasta que pase el intervalo (30 s como mucho).
 - Si el proveedor no responde, se sigue validando con el JWKS anterior aunque haya vencido el TTL. Un `kid` que tampoco está ahí da 503 `Servicio de autenticación no disponible` (antes 500).
 
-**Firma HMAC de headers** (defensa en profundidad): si `GATEWAY_SHARED_SECRET` está seteado, el gateway agrega `X-Gateway-Signature` = HMAC-SHA256 de `"{user_id}\n{tenant_id}\n{roles}\n{ts}"` y `X-Gateway-Ts`. Los servicios la exigen solo con su propio `REQUIRE_GATEWAY_SIGNATURE=true` (ventana anti-replay de 300 s). Implementación compartida en [`platform_observability/gateway_trust.py`](../../packages/observability/src/platform_observability/gateway_trust.py). Orden seguro de activación: primero el secreto en el gateway, después el flag en los servicios. En el camino `DEV_TRUST_HEADERS` **no se firma**. El proxy descarta un `X-Internal-Service-Token` que mande el cliente: ese header solo lo ponen los servicios en sus llamadas directas.
+**Email verificado** (ANV5-AUTH-002): el email del token se usa para vincular asignaciones docentes y membresías del estudio, y para el allowlist de admins, así que solo vale si está verificado. El validador lee el claim booleano `JWT_EMAIL_VERIFIED_CLAIM` (default `email_verified`) y resuelve un resultado:
+
+| Claim | `EMAIL_VERIFIED_REQUIRED=false` (default) | `EMAIL_VERIFIED_REQUIRED=true` |
+|---|---|---|
+| presente y verdadero | verificado | verificado |
+| presente y falso | no verificado | no verificado |
+| ausente | verificado, como antes del cambio, con un WARNING (al arrancar y una vez más con el primer token sin el claim) | no verificado |
+
+Con el email no verificado, la cuenta entra igual pero no recibe `superadmin`/`docente_admin` por el allowlist y los servicios no vinculan nada por su email. El resultado viaja en `X-User-Email-Verified` (`true`/`false`), que el gateway pisa siempre: el cliente no puede declararse verificado.
+
+Para que el claim exista con Clerk hay que agregarlo a mano: Clerk Dashboard → Sessions → Customize session token, sumar `"email_verified": "{{user.email_verified}}"` junto al `email` que ya está. Recién cuando los tokens lo traen se prende `EMAIL_VERIFIED_REQUIRED=true`. Si se prende antes, nadie vincula por email y los admins del allowlist pierden sus roles de admin.
+
+**Firma HMAC de headers** (defensa en profundidad): si `GATEWAY_SHARED_SECRET` está seteado, el gateway agrega `X-Gateway-Ts` y dos firmas. `X-Gateway-Signature-V2` es la versión 2 (ANV5-AUTH-002): HMAC-SHA256 de `"v2\n{user_id}\n{tenant_id}\n{roles}\n{ts}\n{email}\n{verificado}"` (`verificado` es `1` o `0`). Cubre también `X-User-Email` y `X-User-Email-Verified`, así que cambiarlos después del gateway invalida la firma. `X-Gateway-Signature` sigue llevando la firma vieja (`"{user_id}\n{tenant_id}\n{roles}\n{ts}"`), igual que antes, mientras `GATEWAY_EMIT_LEGACY_SIGNATURE=true` (default): así un servicio que todavía corre el verificador viejo no rechaza los pedidos. El verificador nuevo: si viene la versión 2, manda ella, y si es inválida rechaza aunque la vieja sea válida; si no viene, acepta la vieja solo con `GATEWAY_SIGNATURE_ACCEPT_LEGACY=true`, con el email como no cubierto (los servicios no vinculan por él; en desarrollo, sin exigir firma, el email vale como siempre). Los servicios la exigen solo con su propio `REQUIRE_GATEWAY_SIGNATURE=true` (ventana anti-replay de 300 s). Implementación compartida en [`platform_observability/gateway_trust.py`](../../packages/observability/src/platform_observability/gateway_trust.py). Orden seguro de activación: primero el secreto en el gateway, después el flag en los servicios. En el camino `DEV_TRUST_HEADERS` **no se firma**. El proxy descarta un `X-Internal-Service-Token` que mande el cliente: ese header solo lo ponen los servicios en sus llamadas directas.
+
+Despliegue del cambio de versión: el orden entre gateway y servicios no importa, porque el gateway manda las dos firmas y los servicios aceptan las dos. Cierre de la transición, cuando todo está desplegado: primero `GATEWAY_SIGNATURE_ACCEPT_LEGACY=false` en cada servicio (deja de aceptar la vieja sola) y después `GATEWAY_EMIT_LEGACY_SIGNATURE=false` en el gateway (deja de mandarla). Mientras el gateway anterior siga arriba, un servicio nuevo con `GATEWAY_SHARED_SECRET` no vincula por email (la firma vieja no lo cubre): quien entra por primera vez en esa ventana queda vinculado al volver a entrar con el gateway nuevo. Un servicio sin `GATEWAY_SHARED_SECRET` y sin `REQUIRE_GATEWAY_SIGNATURE` no puede comprobar nada: usa el email como antes del cambio y deja un WARNING al arrancar. Para que el email quede comprobado hay que cargarle el secreto.
 
 ## 5. Rate limit
 
@@ -147,10 +161,13 @@ Variables de [`config.py`](../../apps/api-gateway/src/api_gateway/config.py) (`p
 | `JWT_JWKS_UNKNOWN_KID_TTL`, `JWT_JWKS_UNKNOWN_KID_MAX` | `60`, `1024` | Cuánto se recuerda un `kid` confirmado ausente y cuántos se guardan. |
 | `AUTH_PROVIDER` | vacío | `clerk` activa `ClerkJWTValidator`; vacío o `keycloak`, el validador Keycloak. |
 | `CLERK_BASE_ROLES` | `estudiante,docente` | Roles que recibe toda cuenta Clerk. |
-| `CLERK_ADMIN_EMAILS` | vacío | CSV de emails que suman `superadmin,docente_admin`. |
+| `CLERK_ADMIN_EMAILS` | vacío | CSV de emails que suman `superadmin,docente_admin`, si el email está verificado. |
+| `JWT_EMAIL_VERIFIED_CLAIM` | `email_verified` | Nombre del claim booleano que dice si el email del token está verificado. |
+| `EMAIL_VERIFIED_REQUIRED` | `false` | Qué pasa si el claim falta: `false`, el email vale como antes (con WARNING); `true`, cuenta como no verificado. Prender después de agregar el claim en Clerk. |
 | `DEV_TRUST_HEADERS` | `false` | Acepta `X-*` sin token. **Nunca en producción**: habilita impersonación. |
 | `ENABLE_DOCS` | `false` | Expone `/docs`, `/redoc`, `/openapi.json`. |
 | `GATEWAY_SHARED_SECRET` | vacío | Secreto HMAC para firmar los headers de identidad. |
+| `GATEWAY_EMIT_LEGACY_SIGNATURE` | `true` | Transición de la firma: además de la versión 2 (`X-Gateway-Signature-V2`) manda la vieja en `X-Gateway-Signature`. Se apaga al final, después de `GATEWAY_SIGNATURE_ACCEPT_LEGACY=false` en los servicios. |
 | `DEMO_USER_ID`, `DEMO_TENANT_ID`, `DEMO_USER_EMAIL`, `DEMO_USER_ROLES`, `DEMO_USER_REALM` | estudiante 1 del seed, tenant `aaaaaaaa-…`, `alumno@demo-uni.edu`, `estudiante`, `demo_uni` | Identidad de respaldo en modo `DEV_TRUST_HEADERS` (en Clerk, `DEMO_TENANT_ID` es además el tenant fijo). |
 
 ## 7. Invariantes y gotchas

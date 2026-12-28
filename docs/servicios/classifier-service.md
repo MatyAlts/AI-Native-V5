@@ -73,7 +73,7 @@ Roles: `docente`, `docente_admin`, `superadmin`. El rol no alcanza (con Clerk lo
 
 ### Estudio de codificación ciega (`routes/estudio.py`, `routes/estudio_trabajo.py`, prefijo `/api/v1/interrater/estudios`)
 
-El acceso es por **membresía** del estudio (email asignado, atado al `X-User-Id` en el primer uso), no por rol. `superadmin`/`docente_admin` solo crean estudios y gestionan membresías.
+El acceso es por **membresía** del estudio (email asignado, atado al `X-User-Id` en el primer uso), no por rol. El primer uso ata solo si el email es confiable (ANV5-AUTH-002): vino en la firma versión 2 del api-gateway y el gateway lo dio por verificado (en desarrollo y sin exigir firma, vale como siempre); si no, responde 403 y la membresía queda sin atar. Una membresía ya atada no depende del email, y una atada a otro usuario no se vuelve a atar. Cada atadura queda en el log (`estudio_membresia_atada`). Si el servicio no tiene `GATEWAY_SHARED_SECRET` y no exige firma, no puede comprobar el email: lo usa como antes del cambio y deja un WARNING al arrancar; con el secreto cargado rige la regla de la firma. Los pedidos directos al ctr-service llevan las dos firmas (la vieja y la versión 2, con el email como no verificado). `superadmin`/`docente_admin` solo crean estudios y gestionan membresías.
 
 | Método | Ruta (relativa al prefijo) | Qué hace | Quién |
 |---|---|---|---|
@@ -205,6 +205,7 @@ Después, en el handler, el juez LLM puede reemplazar la etiqueta (sección 6) y
 | `BARRIDO_TENANT_IDS` | `[]` | JSON con los tenants a barrer desde el arranque |
 | `REQUIRE_GATEWAY_SIGNATURE` | `false` | Exige firma HMAC del gateway o token interno en los routers de datos |
 | `GATEWAY_SHARED_SECRET` | vacío | Secreto de la firma HMAC |
+| `GATEWAY_SIGNATURE_ACCEPT_LEGACY` | `true` | Transición de la firma del gateway (ANV5-AUTH-002). Si el pedido trae la firma versión 2 (`X-Gateway-Signature-V2`), manda ella. Si no la trae, con `true` se acepta la firma vieja, que no cubre el email, y con `false` se rechaza. Se apaga cuando gateway y servicios ya están desplegados (cierre en [api-gateway.md](api-gateway.md)). |
 | `INTERNAL_SERVICE_TOKEN` | vacío | Token de service-account (`X-Internal-Service-Token`) |
 
 Con `REQUIRE_GATEWAY_SIGNATURE=true`, primero hay que configurar a los callers directos (academic-service y `reclassify_all`) con el token, y recién después prender el flag.

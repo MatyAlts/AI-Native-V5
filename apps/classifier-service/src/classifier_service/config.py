@@ -196,6 +196,12 @@ class Settings(BaseSettings):
     # configurar a los callers legitimos (gateway firmando + reclassify/academic
     # mandando el token) y RECIEN DESPUES prender este flag.
     require_gateway_signature: bool = Field(default=False)
+    # Transición de la firma del gateway (ANV5-AUTH-002). El gateway firma con la
+    # versión 2, que cubre también el email. Con True (default) se sigue
+    # aceptando la firma vieja, para desplegar los servicios antes que el
+    # gateway; con firma vieja el email no se considera confiable. Pasar a
+    # False cuando el gateway ya emite la versión 2.
+    gateway_signature_accept_legacy: bool = Field(default=True)
     gateway_shared_secret: str = Field(default="")
     internal_service_token: str = Field(default="")
 

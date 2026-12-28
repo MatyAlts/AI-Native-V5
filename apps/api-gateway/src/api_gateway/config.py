@@ -146,6 +146,16 @@ class Settings(BaseSettings):
     # docente_admin) además del base — para entrar al panel /admin/. Se setea por
     # env CLERK_ADMIN_EMAILS. Vacío = ningún admin (comportamiento actual).
     clerk_admin_emails: str = ""
+    # ANV5-AUTH-002: el email del token se usa para vincular asignaciones
+    # docentes y membresías, y para el allowlist de admins. Solo sirve si está
+    # verificado. `JWT_EMAIL_VERIFIED_CLAIM` es el nombre del claim (booleano)
+    # que lo dice. Con el claim presente manda su valor. Con el claim AUSENTE
+    # decide `EMAIL_VERIFIED_REQUIRED`: False (default) se comporta como antes
+    # (el email vale) y deja un WARNING; True lo trata como no verificado.
+    # Orden: agregar el claim al session token de Clerk y recién después
+    # prender EMAIL_VERIFIED_REQUIRED.
+    jwt_email_verified_claim: str = "email_verified"
+    email_verified_required: bool = False
     # SAFETY: default False — auth via JWT obligatorio. Para dev local sin
     # Keycloak setear DEV_TRUST_HEADERS=true explicito en .env (los frontends
     # mandan X-User-Id / X-Tenant-Id / X-User-Roles via Vite proxy). En piloto-2
@@ -164,6 +174,13 @@ class Settings(BaseSettings):
     # su flag REQUIRE_GATEWAY_SIGNATURE=true. Orden de activación seguro:
     # deployar el gateway con el secreto ANTES de prender el flag en servicios.
     gateway_shared_secret: str = ""
+    # Transición de la firma (ANV5-AUTH-002). La versión 2, que cubre el email,
+    # viaja en `X-Gateway-Signature-V2`. Con True (default) el gateway manda
+    # además la firma vieja en `X-Gateway-Signature`, igual que antes, para que
+    # un servicio con el verificador viejo siga aceptando los pedidos. Pasar a
+    # False al final: cuando todos los servicios están desplegados y ya tienen
+    # GATEWAY_SIGNATURE_ACCEPT_LEGACY=false.
+    gateway_emit_legacy_signature: bool = True
     # Fallback demo cuando dev_trust_headers=True y no llegan X-* desde proxy.
     # Deben matchear el seed oficial (`tests/e2e/smoke/_helpers.py`).
     demo_user_id: str = "b1b1b1b1-0001-0001-0001-000000000001"

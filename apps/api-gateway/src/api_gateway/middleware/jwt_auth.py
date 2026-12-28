@@ -21,7 +21,7 @@ import uuid
 from collections.abc import Callable
 
 from fastapi import Request, Response
-from platform_observability import sign_headers
+from platform_observability import sign_headers, sign_headers_v2
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse
 
@@ -64,6 +64,7 @@ class JWTMiddleware(BaseHTTPMiddleware):
         demo_user_roles: str = "",
         demo_user_realm: str = "",
         gateway_shared_secret: str = "",
+        emit_legacy_signature: bool = True,
     ) -> None:
         super().__init__(app)
         self.validator = validator
@@ -78,6 +79,10 @@ class JWTMiddleware(BaseHTTPMiddleware):
         # internos puedan PROBAR que vienen del gateway. Vacío => no firma
         # (comportamiento legacy intacto).
         self.gateway_shared_secret = gateway_shared_secret
+        # Transición (ANV5-AUTH-002): además de la firma versión 2 se sigue
+        # mandando la vieja en `X-Gateway-Signature`, para que un servicio que
+        # todavía corre el verificador viejo no rechace los pedidos.
+        self.emit_legacy_signature = emit_legacy_signature
 
     async def dispatch(self, request: Request, call_next: Callable) -> Response:  # noqa: PLR0911
         path = request.url.path
@@ -148,7 +153,8 @@ class JWTMiddleware(BaseHTTPMiddleware):
         # Reescribir headers X-* autoritativamente
         # (scope["headers"] es una lista de tuplas byte-encoded)
         # También se purgan los headers de firma que pudiera traer el cliente
-        # (x-gateway-signature/x-gateway-ts): solo el gateway los emite.
+        # (x-gateway-signature, x-gateway-signature-v2 y x-gateway-ts) y el
+        # de email verificado: solo el gateway los emite.
         headers = [
             (k, v)
             for k, v in request.scope["headers"]
@@ -159,16 +165,21 @@ class JWTMiddleware(BaseHTTPMiddleware):
                 b"x-user-email",
                 b"x-user-roles",
                 b"x-user-realm",
+                b"x-user-email-verified",
                 b"x-gateway-signature",
+                b"x-gateway-signature-v2",
                 b"x-gateway-ts",
             )
         ]
         roles_str = ",".join(sorted(principal.roles))
+        # Resultado ya resuelto por el validador (claim + EMAIL_VERIFIED_REQUIRED).
+        email_verificado = getattr(principal, "email_verified", False) is True
         headers.extend(
             [
                 (b"x-user-id", principal.user_id.encode()),
                 (b"x-tenant-id", principal.tenant_id.encode()),
                 (b"x-user-email", principal.email.encode()),
+                (b"x-user-email-verified", b"true" if email_verificado else b"false"),
                 (b"x-user-roles", roles_str.encode()),
                 (b"x-user-realm", principal.realm.encode()),
             ]
@@ -176,21 +187,37 @@ class JWTMiddleware(BaseHTTPMiddleware):
         # Defensa en profundidad: firmar los headers de identidad para que el
         # servicio downstream pueda probar que vienen del gateway. Solo si hay
         # secreto compartido configurado (default vacío => no firma).
+        # Firma versión 2 (ANV5-AUTH-002), en `X-Gateway-Signature-V2`: cubre
+        # también el email y si está verificado, así un servicio puede vincular
+        # por email sabiendo que es el que validó el gateway. Mientras dure la
+        # transición, `X-Gateway-Signature` lleva además la firma vieja, igual
+        # que antes, para los servicios que todavía no verifican la versión 2.
         if self.gateway_shared_secret:
             ts = int(time.time())
-            signature = sign_headers(
+            signature_v2 = sign_headers_v2(
                 self.gateway_shared_secret,
                 principal.user_id,
                 principal.tenant_id,
                 roles_str,
                 ts,
+                principal.email,
+                email_verificado,
             )
             headers.extend(
                 [
-                    (b"x-gateway-signature", signature.encode()),
+                    (b"x-gateway-signature-v2", signature_v2.encode()),
                     (b"x-gateway-ts", str(ts).encode()),
                 ]
             )
+            if self.emit_legacy_signature:
+                signature = sign_headers(
+                    self.gateway_shared_secret,
+                    principal.user_id,
+                    principal.tenant_id,
+                    roles_str,
+                    ts,
+                )
+                headers.append((b"x-gateway-signature", signature.encode()))
         request.scope["headers"] = headers
 
         return await _add_request_id(request, call_next)

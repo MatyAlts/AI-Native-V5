@@ -174,14 +174,34 @@ async def _atar_o_verificar(session: AsyncSession, membresia: EstudioMembresia, 
     Devuelve False (y registra `estudio_membresia_user_id_distinto`, sin email)
     si ya estaba atada a otro usuario. La atadura es condicional
     (`WHERE user_id IS NULL`) para que dos primeros usos simultáneos no se
-    pisen: el que pierde relee y queda rechazado."""
+    pisen: el que pierde relee y queda rechazado.
+
+    ANV5-AUTH-002: el primer uso ata solo si el email es confiable
+    (`user.email_confiable`: vino en la firma versión 2 del gateway y el
+    gateway lo dio por verificado). Si no, la membresía queda sin atar y el
+    caller no entra. Una ya atada no depende del email: la identidad es el
+    `user_id`."""
     if membresia.user_id is None:
-        await session.execute(
-            update(EstudioMembresia)
-            .where(EstudioMembresia.id == membresia.id, EstudioMembresia.user_id.is_(None))
-            .values(user_id=user.id)
-        )
+        if not user.email_confiable:
+            logger.warning(
+                "estudio_membresia_no_atada_email_no_confiable",
+                extra={"membresia_id": str(membresia.id), "user_id": str(user.id)},
+            )
+            return False
+        atada = (
+            await session.execute(
+                update(EstudioMembresia)
+                .where(EstudioMembresia.id == membresia.id, EstudioMembresia.user_id.is_(None))
+                .values(user_id=user.id)
+                .returning(EstudioMembresia.id)
+            )
+        ).scalar_one_or_none()
         await session.refresh(membresia)
+        if atada:
+            logger.info(
+                "estudio_membresia_atada",
+                extra={"membresia_id": str(membresia.id), "user_id": str(user.id)},
+            )
     if membresia.user_id != user.id:
         logger.warning(
             "estudio_membresia_user_id_distinto",

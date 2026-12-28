@@ -60,6 +60,9 @@ async def require_gateway_auth(
     x_gateway_signature: str | None = Header(default=None),
     x_gateway_ts: str | None = Header(default=None),
     x_internal_service_token: str | None = Header(default=None),
+    x_gateway_signature_v2: str | None = Header(default=None),
+    x_user_email: str | None = Header(default=None),
+    x_user_email_verified: str | None = Header(default=None),
 ) -> None:
     """Dependency de auth para los routers analíticos.
 
@@ -88,6 +91,10 @@ async def require_gateway_auth(
         x_user_roles or "",
         x_gateway_ts,  # type: ignore[arg-type]
         x_gateway_signature or "",
+        signature_v2=x_gateway_signature_v2,
+        email=x_user_email or "",
+        email_verified=x_user_email_verified,
+        accept_legacy=settings.gateway_signature_accept_legacy,
     )
     if not ok:
         raise HTTPException(

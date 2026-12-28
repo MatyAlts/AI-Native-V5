@@ -482,10 +482,16 @@ class _NoopInstrument:
 
 
 from platform_observability.gateway_trust import (
+    EMAIL_VERIFIED_HEADER,
     SERVICE_TOKEN_HEADER,
+    SIGNATURE_V2_HEADER,
+    FirmaGateway,
+    email_respaldado_por_firma,
     service_token_headers,
     sign_headers,
+    sign_headers_v2,
     valid_service_token,
+    verificar_firma_gateway,
     verify_gateway_signature,
 )
 from platform_observability.health import (
@@ -502,20 +508,26 @@ from platform_observability.health import (
 __all__ = [
     "DEFAULT_HTTP_CACHE_TTL_SEC",
     "DEFAULT_TIMEOUT_SEC",
+    "EMAIL_VERIFIED_HEADER",
     "SERVICE_TOKEN_HEADER",
+    "SIGNATURE_V2_HEADER",
     "CheckResult",
+    "FirmaGateway",
     "HealthResponse",
     "ObservabilityConfig",
     "assemble_readiness",
     "check_http",
     "check_postgres",
     "check_redis",
+    "email_respaldado_por_firma",
     "get_meter",
     "get_tracer",
     "service_token_headers",
     "setup_metrics",
     "setup_observability",
     "sign_headers",
+    "sign_headers_v2",
     "valid_service_token",
+    "verificar_firma_gateway",
     "verify_gateway_signature",
 ]

@@ -1,5 +1,6 @@
 """api-gateway: entrada única con JWT validation, rate limit y proxy."""
 
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
@@ -23,6 +24,8 @@ from api_gateway.observability import setup_observability
 from api_gateway.routes import health, proxy
 from api_gateway.services import JWTValidator, JWTValidatorConfig
 from api_gateway.services.jwt_validator import ClerkJWTValidator
+
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
@@ -78,7 +81,15 @@ if settings.jwt_issuer:
         jwks_min_refresh_interval_seconds=settings.jwt_jwks_min_refresh_interval,
         jwks_unknown_kid_ttl_seconds=settings.jwt_jwks_unknown_kid_ttl,
         jwks_unknown_kid_max_entries=settings.jwt_jwks_unknown_kid_max,
+        email_verified_claim=settings.jwt_email_verified_claim,
+        email_verified_required=settings.email_verified_required,
     )
+    if not settings.email_verified_required:
+        logger.warning(
+            "EMAIL_VERIFIED_REQUIRED apagado: un token sin el claim '%s' se toma como "
+            "email verificado. Agregar el claim en el proveedor de identidad y prenderlo.",
+            settings.jwt_email_verified_claim,
+        )
     if settings.auth_provider == "clerk":
         _jwt_validator = ClerkJWTValidator(
             config=_validator_config,
@@ -163,6 +174,7 @@ instalar_auth_y_rate_limit(
         "demo_user_roles": settings.demo_user_roles,
         "demo_user_realm": settings.demo_user_realm,
         "gateway_shared_secret": settings.gateway_shared_secret,
+        "emit_legacy_signature": settings.gateway_emit_legacy_signature,
     },
     rate_limit_redis=_rate_limit_redis,
     user_rate_limit_enabled=settings.rate_limit_enabled,

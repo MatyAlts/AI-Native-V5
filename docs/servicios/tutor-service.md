@@ -117,6 +117,7 @@ El lenguaje del episodio se resuelve solo server-side desde el ejercicio o la TP
 | `SENTRY_DSN` | vacío | Sentry. |
 | `REQUIRE_GATEWAY_SIGNATURE` | `false` | Con `true`, exige la firma HMAC del api-gateway o un `X-Internal-Service-Token` válido (llamadas directas de otros servicios); si no, 401. |
 | `GATEWAY_SHARED_SECRET` | vacío | Secreto de esa firma. |
+| `GATEWAY_SIGNATURE_ACCEPT_LEGACY` | `true` | Transición de la firma del gateway (ANV5-AUTH-002). Si el pedido trae la firma versión 2 (`X-Gateway-Signature-V2`), manda ella. Si no la trae, con `true` se acepta la firma vieja, que no cubre el email, y con `false` se rechaza. Se apaga cuando gateway y servicios ya están desplegados (cierre en [api-gateway.md](api-gateway.md)). |
 | `INTERNAL_SERVICE_TOKEN` | vacío | Header `X-Internal-Service-Token` en todas sus llamadas directas (governance, ai-gateway, content, ctr, academic, evaluation); también prueba que `run-tests` con `tests_hidden > 0` viene de un servicio interno. |
 | `REDIS_URL` | `redis://127.0.0.1:6379/2` | Sesiones y contadores. |
 | `MESSAGE_RATE_LIMIT_PER_MINUTE` | `15` | Tope de `/message` por usuario. Si Redis no responde, el pedido da 503 (falla cerrado). |
