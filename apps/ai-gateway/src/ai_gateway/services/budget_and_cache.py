@@ -36,7 +36,9 @@ class BudgetTracker:
     """Contabilidad de gasto por (tenant, feature) con Redis.
 
     Clave: `aigw:budget:{tenant_id}:{feature}:{YYYY-MM}` → float acumulado.
-    Limit check se hace atómicamente antes de llamar al provider.
+    `check` solo LEE (sirve para informar y para cortar temprano); lo que
+    impide pasarse del límite con pedidos simultáneos es `ReservaDePresupuesto`,
+    que usa la misma clave.
     """
 
     def __init__(self, redis_client: redis.Redis) -> None:
@@ -70,6 +72,69 @@ class BudgetTracker:
         # TTL de 35 días para que expire pasado el mes
         await self.redis.expire(key, 35 * 24 * 3600)
         return float(new_total)
+
+
+@dataclass(frozen=True)
+class Reserva:
+    """Monto apartado en un contador antes de llamar al proveedor."""
+
+    key: str
+    monto_usd: float
+
+
+def _mes_actual() -> str:
+    from datetime import UTC, datetime
+
+    return datetime.now(UTC).strftime("%Y-%m")
+
+
+class ReservaDePresupuesto:
+    """Reserva y liquidación sobre un contador mensual de Redis.
+
+    `check` + `charge` son dos pasos: N pedidos simultáneos leen el mismo
+    gasto, pasan todos y recién después suman. Acá el pedido APARTA una
+    estimación antes de llamar al proveedor y la ajusta al costo real al
+    terminar.
+
+    La reserva es un `INCRBYFLOAT` (atómico): si el total resultante supera el
+    límite, se devuelve lo apartado y el pedido se rechaza. Dos pedidos
+    simultáneos pueden rechazarse de más por un instante, pero el contador
+    nunca deja pasar más de lo que el límite admite. No usa scripts de Redis.
+    """
+
+    TTL_SECONDS = 35 * 24 * 3600
+
+    def __init__(self, redis_client: redis.Redis) -> None:
+        self.redis = redis_client
+
+    @staticmethod
+    def clave_tenant(tenant_id: UUID, feature: str) -> str:
+        return f"aigw:budget:{tenant_id}:{feature}:{_mes_actual()}"
+
+    @staticmethod
+    def clave_de_key(key_id: UUID) -> str:
+        return f"aigw:budget:key:{key_id}:{_mes_actual()}"
+
+    async def existe(self, key: str) -> bool:
+        return bool(await self.redis.exists(key))
+
+    async def sembrar(self, key: str, usado_usd: float) -> None:
+        """Fija el valor inicial del contador si todavía no existe."""
+        await self.redis.set(key, usado_usd, nx=True, ex=self.TTL_SECONDS)
+
+    async def reservar(self, key: str, monto_usd: float, limit_usd: float) -> Reserva | None:
+        """Aparta `monto_usd`. Devuelve None si con eso se supera el límite."""
+        total = float(await self.redis.incrbyfloat(key, monto_usd))
+        if total > limit_usd:
+            await self.redis.incrbyfloat(key, -monto_usd)
+            return None
+        await self.redis.expire(key, self.TTL_SECONDS)
+        return Reserva(key=key, monto_usd=monto_usd)
+
+    async def liquidar(self, reserva: Reserva, costo_real_usd: float) -> float:
+        """Reemplaza lo apartado por el costo real (0 = devolver todo)."""
+        total = await self.redis.incrbyfloat(reserva.key, costo_real_usd - reserva.monto_usd)
+        return float(total)
 
 
 class ResponseCache:
