@@ -17,10 +17,15 @@ Redis). Si en el futuro se introduce paralelismo, agregar `filelock` package.
 from __future__ import annotations
 
 import json
+import logging
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+logger = logging.getLogger(__name__)
 
 
 class Attestation(BaseModel):
@@ -96,3 +101,114 @@ def raw_jsonl_for_date(log_dir: Path, day: str) -> str | None:
     if not path.exists():
         return None
     return path.read_text(encoding="utf-8")
+
+
+# ── Indice por episodio (ANV5-CTR-002) ────────────────────────────────
+
+
+@dataclass(frozen=True)
+class ResultadoDeCotejo:
+    """Que hacer con un pedido segun lo que el journal ya tiene del episodio.
+
+    - `nuevo`: el episodio no tiene attestation. Se firma.
+    - `repetido`: ya hay una attestation con exactamente los mismos datos
+      firmados. No se firma ni se agrega otra linea; `existente` es la que hay.
+    - `conflicto`: el episodio ya tiene attestation y el pedido trae otros
+      datos. No se firma.
+    """
+
+    estado: Literal["nuevo", "repetido", "conflicto"]
+    existente: Attestation | None = None
+
+
+class IndiceDeJournal:
+    """Indice en memoria `episode_id -> attestations` de un directorio de JSONL.
+
+    Se arma leyendo todos los `attestations-*.jsonl` y despues solo los bytes
+    nuevos de cada archivo: guarda hasta donde leyo. Por eso sirve tambien si
+    otro proceso (el HTTP o el consumer) agrega lineas al mismo directorio.
+
+    Una linea que no se puede leer se saltea con un log de error: no bloquea
+    las attestations de los demas episodios. Una linea sin salto final (escritura
+    a medias) se deja para la pasada siguiente.
+    """
+
+    def __init__(self, log_dir: Path) -> None:
+        self.log_dir = log_dir
+        self._leido: dict[Path, int] = {}
+        self._por_episodio: dict[str, list[Attestation]] = {}
+
+    def refrescar(self) -> None:
+        if not self.log_dir.exists():
+            return
+        for path in sorted(self.log_dir.glob("attestations-*.jsonl")):
+            desde = self._leido.get(path, 0)
+            tamano = path.stat().st_size
+            if tamano == desde:
+                continue
+            if tamano < desde:
+                # El journal es append-only: esto no deberia pasar. Se relee
+                # entero; lo ya indexado se conserva.
+                logger.error(
+                    "journal_achicado archivo=%s antes=%d ahora=%d", path.name, desde, tamano
+                )
+                desde = 0
+            with path.open("rb") as f:
+                f.seek(desde)
+                datos = f.read()
+            fin = datos.rfind(b"\n")
+            if fin < 0:
+                continue
+            for linea in datos[: fin + 1].splitlines():
+                if linea.strip():
+                    self._indexar(path, linea)
+            self._leido[path] = desde + fin + 1
+
+    def _indexar(self, path: Path, linea: bytes) -> None:
+        try:
+            att = Attestation.model_validate_json(linea)
+        except ValidationError:
+            logger.error("journal_linea_ilegible archivo=%s", path.name)
+            return
+        existentes = self._por_episodio.setdefault(att.episode_id.lower(), [])
+        if att not in existentes:
+            existentes.append(att)
+
+    def cotejar(
+        self,
+        *,
+        episode_id: str,
+        tenant_id: str,
+        final_chain_hash: str,
+        total_events: int,
+        ts_episode_closed: str,
+    ) -> ResultadoDeCotejo:
+        """Relee lo nuevo del journal y compara el pedido con lo ya firmado.
+
+        Dos pedidos son el mismo si coinciden todos los datos que entran al
+        buffer firmado (tenant, hash final, total de eventos y `ts` de cierre).
+        """
+        self.refrescar()
+        existentes = self._por_episodio.get(episode_id.lower(), [])
+        if not existentes:
+            return ResultadoDeCotejo("nuevo")
+        for att in existentes:
+            if (
+                att.tenant_id.lower() == tenant_id.lower()
+                and att.final_chain_hash == final_chain_hash
+                and att.total_events == total_events
+                and att.ts_episode_closed == ts_episode_closed
+            ):
+                return ResultadoDeCotejo("repetido", att)
+        return ResultadoDeCotejo("conflicto", existentes[0])
+
+
+_INDICES: dict[Path, IndiceDeJournal] = {}
+
+
+def indice_para(log_dir: Path) -> IndiceDeJournal:
+    """Indice del directorio, uno por proceso y por directorio."""
+    indice = _INDICES.get(log_dir)
+    if indice is None:
+        indice = _INDICES[log_dir] = IndiceDeJournal(log_dir)
+    return indice
