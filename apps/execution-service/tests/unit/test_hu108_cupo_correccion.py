@@ -36,6 +36,7 @@ from execution_service.auth import User
 from execution_service.config import settings
 from execution_service.routes import executions as ruta
 from execution_service.services import quotas
+from execution_service.services.academic_client import Ejercicio, TestCase
 from fastapi import BackgroundTasks, HTTPException
 
 TENANT = UUID("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")
@@ -55,11 +56,15 @@ class _Redis:
     def pipeline(self, transaction: bool = True) -> _Pipe:
         return _Pipe(self)
 
+    async def decrby(self, key: str, amount: int) -> int:
+        self.valores[key] = self.valores.get(key, 0) - amount
+        return self.valores[key]
+
 
 class _Pipe:
     def __init__(self, store: _Redis) -> None:
         self._store = store
-        self._incr: list[str] = []
+        self._incr: list[tuple[str, int]] = []
 
     async def __aenter__(self) -> _Pipe:
         return self
@@ -67,8 +72,8 @@ class _Pipe:
     async def __aexit__(self, *args: Any) -> None:
         return None
 
-    def incr(self, key: str) -> None:
-        self._incr.append(key)
+    def incrby(self, key: str, amount: int) -> None:
+        self._incr.append((key, amount))
 
     def expire(self, key: str, seconds: int, nx: bool = False) -> None:
         return None
@@ -77,10 +82,27 @@ class _Pipe:
         if self._store.falla:
             raise ConnectionError("redis caido")
         out: list[Any] = []
-        for k in self._incr:
-            self._store.valores[k] = self._store.valores.get(k, 0) + 1
+        for k, n in self._incr:
+            self._store.valores[k] = self._store.valores.get(k, 0) + n
             out.extend([self._store.valores[k], True])
         return out
+
+
+class _Academic:
+    """Ejercicio de UN caso: cada pedido consume una unidad, como cuando el
+    cupo se contaba por pedido."""
+
+    async def get_ejercicio(self, ejercicio_id: UUID, tenant_id: UUID) -> Ejercicio:
+        caso = TestCase(
+            id="c1",
+            name="caso",
+            type="stdin_stdout",
+            code="",
+            expected="hola",
+            is_public=True,
+            weight=1.0,
+        )
+        return Ejercicio(id=ejercicio_id, language="java", inicial_codigo=None, test_cases=[caso])
 
 
 @pytest.fixture
@@ -89,7 +111,18 @@ def redis_falso(monkeypatch: pytest.MonkeyPatch) -> _Redis:
     monkeypatch.setattr(quotas.redis, "from_url", lambda *a, **k: r)
     monkeypatch.setattr(settings, "execution_enabled", True)
     monkeypatch.setattr(settings, "execution_enabled_comisiones", "")
+    # Los cupos con los que se escribio esta historia (por pedido). El default
+    # cambio de unidad: ahora cuenta casos ejecutados.
+    monkeypatch.setattr(settings, "execution_quota_max_per_window", 30)
+    monkeypatch.setattr(settings, "execution_quota_correccion_max_per_window", 150)
     monkeypatch.setattr(ruta.execution_store, "put", AsyncMock())
+    monkeypatch.setattr(ruta, "AcademicClient", _Academic)
+    # Aca se prueba SOLO el cupo. Las corridas no llegan a ejecutarse (nadie
+    # corre las tareas de fondo), asi que el tope de corridas a la vez y la
+    # cola del servicio se dejan afuera.
+    monkeypatch.setattr(ruta, "tomar_turno", AsyncMock(return_value=True))
+    monkeypatch.setattr(settings, "execution_max_in_flight", 10_000)
+    monkeypatch.setattr(ruta, "_en_curso", 0)
     return r
 
 

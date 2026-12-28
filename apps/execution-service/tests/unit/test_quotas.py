@@ -27,6 +27,10 @@ class _FakeRedis:
     def pipeline(self, transaction: bool = True):
         return _FakePipeline(self)
 
+    async def decrby(self, key: str, amount: int) -> int:
+        self.valor -= amount
+        return self.valor
+
 
 class _FakePipeline:
     def __init__(self, store: _FakeRedis) -> None:
@@ -38,9 +42,9 @@ class _FakePipeline:
     async def __aexit__(self, *args) -> None:
         return None
 
-    def incr(self, key: str) -> None:
+    def incrby(self, key: str, amount: int) -> None:
         if not self._store.falla:
-            self._store.valor += 1
+            self._store.valor += amount
 
     def expire(self, key: str, seconds: int, nx: bool = False) -> None:
         return None

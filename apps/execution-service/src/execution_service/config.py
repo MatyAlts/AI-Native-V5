@@ -137,13 +137,25 @@ class Settings(BaseSettings):
     # contador no responde, se rechaza: la consecuencia acá es costo real sin
     # techo, no un mensaje de chat de menos.
     redis_url: str = Field(default="redis://127.0.0.1:6379/0")
-    execution_quota_max_per_window: int = Field(default=30, gt=0)
+    # La unidad es el CASO ejecutado, no el pedido (ver `quotas.py`). 150 son
+    # 15 "Probar" de un ejercicio de diez casos cada diez minutos.
+    execution_quota_max_per_window: int = Field(default=150, gt=0)
     execution_quota_window_seconds: int = Field(default=600, gt=0)
     # Cupo APARTE para la correccion con IA (HU-108), por docente y con la
     # misma ventana: una ejecucion por ejercicio de cada entrega. Se elige por
     # el rol interno `correccion_ia`, no por rol de staff (ver `quotas.py`).
-    # 150 lo decidio Juani el 08/12/2026.
-    execution_quota_correccion_max_per_window: int = Field(default=150, gt=0)
+    # Eran 150 corridas (lo decidio Juani el 08/12/2026); al pasar la unidad a
+    # caso ejecutado quedan 750.
+    execution_quota_correccion_max_per_window: int = Field(default=750, gt=0)
+    # Corridas A LA VEZ por usuario. La correccion con IA corre hasta tres en
+    # paralelo con la identidad del docente (`correccion_worker` del
+    # evaluation-service), asi que su tope es aparte.
+    execution_max_concurrent_per_user: int = Field(default=1, gt=0)
+    execution_max_concurrent_correccion: int = Field(default=3, gt=0)
+    # Corridas aceptadas y sin terminar en TODO el servicio (corriendo o
+    # esperando lugar en el sandbox). Pasado el tope se responde 503 en vez de
+    # encolar sin limite: 8 del semaforo del runner mas 16 en espera.
+    execution_max_in_flight: int = Field(default=24, gt=0)
 
     # ── Auth cross-service (A0.4) ────────────────────────────────────────────
     # Mismo patron y mismo default OFF que el resto de los servicios: encender

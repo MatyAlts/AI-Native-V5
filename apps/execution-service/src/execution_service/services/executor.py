@@ -68,6 +68,20 @@ _METODO_DEL_RUNNER: dict[str, str] = {
 HIDDEN_CASE_LABEL = "Caso oculto"
 
 
+def casos_a_ejecutar(ejercicio: Ejercicio) -> int:
+    """Cuantos casos corre de verdad `run_cases` para este ejercicio.
+
+    Es la medida del consumo del sandbox, y por eso la unidad de la cuota. Sigue
+    las mismas reglas que `run_cases`: un lenguaje sin runtime no corre nada, y
+    en un lenguaje de navegador solo corren los casos de entrada y salida.
+    """
+    if ejercicio.language not in LENGUAJES_SOPORTADOS:
+        return 0
+    if ejercicio.language in LENGUAJES_DE_NAVEGADOR:
+        return sum(1 for tc in ejercicio.test_cases if tc.type == "stdin_stdout")
+    return len(ejercicio.test_cases)
+
+
 async def run_cases(
     *,
     source_code: str,

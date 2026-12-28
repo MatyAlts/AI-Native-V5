@@ -11,6 +11,7 @@ deja el editor congelado sin poder distinguir "esta compilando" de "se colgo".
 from __future__ import annotations
 
 import logging
+from collections.abc import Awaitable, Callable
 from typing import Any, Literal
 from uuid import UUID, uuid4
 
@@ -30,6 +31,7 @@ from execution_service.services.execution_store import ExecutionState
 from execution_service.services.executor import (
     LENGUAJES_DE_NAVEGADOR,
     CorridaLibre,
+    casos_a_ejecutar,
     run_cases,
     run_libre,
     sin_ejecutar,
@@ -39,6 +41,8 @@ from execution_service.services.quotas import (
     ROL_CORRECCION_IA,
     QuotaUnavailableError,
     check_and_consume,
+    soltar_turno,
+    tomar_turno,
 )
 from execution_service.services.result_mapper import RunResult, infrastructure_failure
 from execution_service.services.tutor_client import TutorClient
@@ -49,13 +53,26 @@ logger = logging.getLogger(__name__)
 
 _ROLES = ("estudiante", "docente", "docente_admin", "jtp", "auxiliar", "superadmin")
 
-# La habilitacion progresiva (9.3) acota la exposicion de los ALUMNOS mientras se
-# despliega. El personal docente queda afuera del filtro a proposito: los
-# ejercicios del banco son reusables entre comisiones (ADR-047) y el panel de
-# prueba corre fuera de todo episodio, asi que una corrida suya no tiene comision
-# que mirar. Aplicarles el filtro los dejaria sin poder probar NADA justo durante
-# el rollout, que es cuando mas falta hace.
-_ROLES_STAFF = frozenset({"docente", "docente_admin", "jtp", "auxiliar", "superadmin"})
+# Corridas aceptadas y sin terminar en este proceso (corriendo o esperando lugar
+# en el sandbox). El servicio corre con UNA replica (ver el compose de
+# produccion), asi que un contador en memoria alcanza. Acota la cola: sin el,
+# `BackgroundTasks` aceptaba pedidos sin limite y todos esperaban el semaforo
+# del runner.
+_en_curso = 0
+
+
+def unidades_de_cuota(req: ExecutionRequest, ejercicio: Ejercicio) -> int:
+    """Unidades que consume el pedido: una por caso que va a ejecutar.
+
+    Minimo 1: la corrida libre ejecuta el programa una vez, y un pedido que no
+    corre nada (lenguaje de navegador dentro de un episodio, ejercicio sin
+    casos) igual cuenta como un pedido.
+    """
+    if req.modo == "libre":
+        return 1
+    if ejercicio.language in LENGUAJES_DE_NAVEGADOR and req.episode_id is not None:
+        return 1
+    return max(1, casos_a_ejecutar(ejercicio))
 
 
 class ExecutionRequest(BaseModel):
@@ -193,11 +210,57 @@ def _payload_libre(libre: CorridaLibre) -> dict[str, Any]:
     }
 
 
-async def _run_and_store(execution_id: UUID, *, req: ExecutionRequest, user: User) -> None:
+async def _correr_y_liberar(
+    execution_id: UUID,
+    *,
+    req: ExecutionRequest,
+    user: User,
+    ejercicio: Ejercicio,
+    correccion: bool,
+) -> None:
+    """Corre la ejecucion y, pase lo que pase, libera el turno del usuario y
+    el lugar en la cola del servicio.
+
+    Se libera ANTES de publicar el resultado: el cliente que esta consultando
+    (el editor, o la correccion con IA, que pide la corrida siguiente apenas ve
+    esta terminada) no puede encontrarse con su propio turno todavia tomado.
+    """
+    liberado = False
+
+    async def _liberar() -> None:
+        global _en_curso
+        nonlocal liberado
+        if liberado:
+            return
+        liberado = True
+        _en_curso -= 1
+        await soltar_turno(tenant_id=user.tenant_id, user_id=user.id, correccion=correccion)
+
+    try:
+        await _run_and_store(
+            execution_id, req=req, user=user, ejercicio=ejercicio, antes_de_publicar=_liberar
+        )
+    finally:
+        await _liberar()
+
+
+async def _run_and_store(
+    execution_id: UUID,
+    *,
+    req: ExecutionRequest,
+    user: User,
+    ejercicio: Ejercicio | None = None,
+    antes_de_publicar: Callable[[], Awaitable[None]] | None = None,
+) -> None:
     """Corre la ejecucion y persiste el resultado. Nunca propaga excepciones.
 
     Es una tarea de fondo: si explota, nadie la ve. Cualquier fallo se guarda
     como resultado de infraestructura para que el cliente lo lea en el GET.
+
+    `ejercicio` llega ya leido desde la ruta, que lo necesita para cobrar la
+    cuota por caso. Sin el se lee aca.
+
+    `antes_de_publicar` se llama justo antes de guardar el resultado final.
     """
     import time as _time
 
@@ -208,7 +271,6 @@ async def _run_and_store(execution_id: UUID, *, req: ExecutionRequest, user: Use
     # condicion para emitir: sin `ejercicio` no se sabe que casos eran ocultos,
     # y sin `run` no hay conteos.
     run: RunResult | None = None
-    ejercicio: Ejercicio | None = None
     try:
         await execution_store.put(
             execution_id,
@@ -216,7 +278,8 @@ async def _run_and_store(execution_id: UUID, *, req: ExecutionRequest, user: Use
             owner_id=user.id,
             tenant_id=user.tenant_id,
         )
-        ejercicio = await AcademicClient().get_ejercicio(req.ejercicio_id, user.tenant_id)
+        if ejercicio is None:
+            ejercicio = await AcademicClient().get_ejercicio(req.ejercicio_id, user.tenant_id)
         if ejercicio.language in LENGUAJES_DE_NAVEGADOR and req.episode_id is not None:
             # HU-015, C11 (y HU-030, C08 para PSeInt). Python y PSeInt se
             # ejecutan server-side SOLO para la correccion con IA, que llega sin
@@ -317,6 +380,9 @@ async def _run_and_store(execution_id: UUID, *, req: ExecutionRequest, user: Use
             ),
         )
 
+    if antes_de_publicar is not None:
+        await antes_de_publicar()
+
     try:
         await execution_store.put(
             execution_id,
@@ -336,17 +402,21 @@ async def request_execution(
     user: User = Depends(require_role(*_ROLES)),
 ) -> ExecutionAccepted:
     """Encola una ejecucion y responde de inmediato con su identificador."""
+    global _en_curso
+    no_disponible = (
+        "El servicio de ejecucion no esta disponible en este momento. "
+        "Podes seguir escribiendo codigo y consultando al tutor."
+    )
+
     # Habilitacion progresiva / apagado (9.2 y 9.3). Va ANTES que la cuota: si
     # el lenguaje no esta habilitado para esta comision, no se consume nada.
     #
-    # El staff no pasa por el filtro por comision (ver `_ROLES_STAFF`), pero SI
-    # por el interruptor general: con `EXECUTION_ENABLED=false` no ejecuta nadie,
-    # que es el procedimiento de apagado y no admite excepciones.
-    es_staff = bool(user.roles & _ROLES_STAFF)
-    if not settings.execution_enabled or (
-        not es_staff
-        and not settings.comision_habilitada(str(req.comision_id) if req.comision_id else None)
-    ):
+    # Sin excepcion por rol. Antes el personal docente se salteaba el filtro por
+    # comision, y se lo reconocia por el rol `docente`: con Clerk ese rol lo trae
+    # TODA cuenta, asi que el filtro no se le aplicaba a nadie. Con la lista
+    # configurada pasan solo las comisiones listadas, para cualquiera; el panel
+    # de prueba del docente tiene que mandar `comision_id` mientras dure.
+    if not settings.comision_habilitada(str(req.comision_id) if req.comision_id else None):
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=(
@@ -355,42 +425,99 @@ async def request_execution(
             ),
         )
 
-    # Cuota PRIMERO: si no hay, no se toca el sandbox ni se lee el ejercicio.
-    #
-    # La correccion con IA (rol interno `correccion_ia`, que solo agrega el
-    # evaluation-service) gasta su propio contador, no el de 30 (HU-108). Falla
-    # cerrado igual: el `except` de abajo vale para los dos.
-    try:
-        decision = await check_and_consume(
-            tenant_id=user.tenant_id,
-            user_id=user.id,
-            correccion=ROL_CORRECCION_IA in user.roles,
-        )
-    except QuotaUnavailableError as exc:
-        # Fallo CERRADO (D5). 503 y no 429: no es que el alumno se paso, es que
-        # no podemos garantizar el techo de costo.
-        logger.error("quota_unavailable user=%s: %s", user.id, exc)
-        metrics.record_quota_rejection(reason="counter_unavailable")
+    # Cola acotada: pasado el tope no se encola. No consume cuota ni turno.
+    if _en_curso >= settings.execution_max_in_flight:
+        metrics.record_quota_rejection(reason="queue_full")
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=(
-                "El servicio de ejecucion no esta disponible en este momento. "
+                "Hay muchas ejecuciones en curso. Espera unos segundos y volve a intentar. "
                 "Podes seguir escribiendo codigo y consultando al tutor."
             ),
+        )
+
+    # La correccion con IA (rol interno `correccion_ia`, que solo agrega el
+    # evaluation-service) tiene su propio cupo y su propio tope de corridas a la
+    # vez (HU-108). Los dos fallan cerrado: el `except` vale para ambos.
+    correccion = ROL_CORRECCION_IA in user.roles
+
+    # Una corrida a la vez por usuario (tres para la correccion). Va antes de
+    # leer el ejercicio y de cobrar: la que sobra no consume nada.
+    try:
+        con_turno = await tomar_turno(
+            tenant_id=user.tenant_id, user_id=user.id, correccion=correccion
+        )
+    except QuotaUnavailableError as exc:
+        logger.error("quota_unavailable user=%s: %s", user.id, exc)
+        metrics.record_quota_rejection(reason="counter_unavailable")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=no_disponible
         ) from exc
+    if not con_turno:
+        metrics.record_quota_rejection(reason="concurrent_limit")
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=(
+                "La correccion con IA ya tiene el maximo de ejecuciones en curso."
+                if correccion
+                else "Ya tenes una ejecucion en curso. Espera a que termine."
+            ),
+        )
 
-    if not decision.allowed:
-        metrics.record_quota_rejection(reason="limit_reached")
-        raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=decision.reason)
+    # Desde aca el turno esta tomado: cualquier salida que no encole lo suelta.
+    try:
+        # El ejercicio se lee ANTES de cobrar: la cuota es por caso, y sin el
+        # ejercicio no se sabe cuantos casos va a ejecutar el pedido.
+        try:
+            ejercicio = await AcademicClient().get_ejercicio(req.ejercicio_id, user.tenant_id)
+        except AcademicUnavailableError as exc:
+            logger.warning("execution_academic_unavailable user=%s: %s", user.id, exc)
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=no_disponible
+            ) from exc
 
-    execution_id = uuid4()
-    await execution_store.put(
+        try:
+            decision = await check_and_consume(
+                tenant_id=user.tenant_id,
+                user_id=user.id,
+                correccion=correccion,
+                unidades=unidades_de_cuota(req, ejercicio),
+            )
+        except QuotaUnavailableError as exc:
+            # Fallo CERRADO (D5). 503 y no 429: no es que el alumno se paso, es
+            # que no podemos garantizar el techo de costo.
+            logger.error("quota_unavailable user=%s: %s", user.id, exc)
+            metrics.record_quota_rejection(reason="counter_unavailable")
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=no_disponible
+            ) from exc
+
+        if not decision.allowed:
+            metrics.record_quota_rejection(reason="limit_reached")
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=decision.reason
+            )
+
+        execution_id = uuid4()
+        await execution_store.put(
+            execution_id,
+            state=ExecutionState.QUEUED,
+            owner_id=user.id,
+            tenant_id=user.tenant_id,
+        )
+    except BaseException:
+        await soltar_turno(tenant_id=user.tenant_id, user_id=user.id, correccion=correccion)
+        raise
+
+    _en_curso += 1
+    background.add_task(
+        _correr_y_liberar,
         execution_id,
-        state=ExecutionState.QUEUED,
-        owner_id=user.id,
-        tenant_id=user.tenant_id,
+        req=req,
+        user=user,
+        ejercicio=ejercicio,
+        correccion=correccion,
     )
-    background.add_task(_run_and_store, execution_id, req=req, user=user)
 
     return ExecutionAccepted(
         execution_id=execution_id,
