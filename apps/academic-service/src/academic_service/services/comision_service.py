@@ -505,6 +505,55 @@ class ComisionService:
         await self.session.flush()
         return obj
 
+    async def rotar_invite_code(self, comision_id: UUID, user: User) -> Comision:
+        """Reemplaza el código de invitación de la comisión por uno nuevo.
+
+        El anterior deja de servir en el acto: es la forma de cortar un código
+        que se difundió de más. Quien ya está inscripto no se ve afectado.
+
+        Mismo gate que la bienvenida: membresía ANTES de tocar nada (staff de
+        ESTA comisión o supervisión; un docente ajeno o un estudiante reciben
+        403 sin confirmar que la comisión existe).
+        """
+        await assert_comision_member(self.session, user, comision_id)
+        obj = await self.repo.get_or_404(comision_id)
+        obj.invite_code = await self._codigo_libre()
+
+        self.session.add(
+            AuditLog(
+                tenant_id=obj.tenant_id,
+                user_id=user.id,
+                action="comision.invite_code_rotated",
+                resource_type="comision",
+                resource_id=comision_id,
+                # Sin los códigos: el registro de auditoría lo lee más gente que
+                # la que puede ver el código.
+                changes={"invite_code_rotated": True},
+            )
+        )
+        await self.session.flush()
+        return obj
+
+    async def _codigo_libre(self) -> str:
+        """Un código que no usa ninguna comisión del tenant.
+
+        `invite_code` es UNIQUE: se comprueba antes para no dejar la sesión
+        rota por un choque (improbable: ~887 millones de combinaciones).
+        """
+        for _ in range(5):
+            codigo = _generate_invite_code()
+            en_uso = (
+                await self.session.execute(
+                    select(Comision.id).where(Comision.invite_code == codigo)
+                )
+            ).scalar_one_or_none()
+            if en_uso is None:
+                return codigo
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="No se pudo generar un código nuevo. Probá de nuevo.",
+        )
+
     async def list(
         self,
         limit: int = 50,

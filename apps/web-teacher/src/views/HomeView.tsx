@@ -15,7 +15,7 @@
  *   (insufficient_data por k-anonymity, RN-131); UI muestra "—".
  */
 import { HelpButton } from "@platform/ui"
-import { useQueries, useQuery } from "@tanstack/react-query"
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query"
 import { Link } from "@tanstack/react-router"
 import {
   ArrowRight,
@@ -51,6 +51,7 @@ interface ComisionWithKpis {
 export function HomeView({ getToken }: Props) {
   // Lista de comisiones del docente. Query key estable → se cachea y comparte
   // con cualquier otra vista que liste "mis comisiones".
+  const queryClient = useQueryClient()
   const comisionesQuery = useQuery({
     queryKey: ["comisiones-mias"],
     queryFn: () => comisionesApi.listMine(getToken),
@@ -219,6 +220,12 @@ export function HomeView({ getToken }: Props) {
                   comision={entry.comision}
                   displayName={entry.displayName}
                   kpis={entry.kpis}
+                  onRotarCodigo={async () => {
+                    const rotada = await comisionesApi.rotarCodigo(entry.comision.id, getToken)
+                    // La lista cacheada sigue teniendo el código viejo.
+                    await queryClient.invalidateQueries({ queryKey: ["comisiones-mias"] })
+                    return rotada.invite_code ?? ""
+                  }}
                 />
               </li>
             ))}

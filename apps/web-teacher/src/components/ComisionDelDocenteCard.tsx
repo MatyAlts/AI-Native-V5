@@ -8,9 +8,14 @@
  * Honestidad técnica: cuando el cohort tiene N=0 episodios o N<3 estudiantes
  * con datos, los KPIs muestran "—" en color muted (PRODUCT.md auditabilidad).
  */
+import { Modal } from "@platform/ui"
 import { Link } from "@tanstack/react-router"
-import { ArrowRight, ClipboardCheck, LifeBuoy, Users } from "lucide-react"
+import { ArrowRight, ClipboardCheck, LifeBuoy, RefreshCw, Users } from "lucide-react"
+import { useEffect, useState } from "react"
 import type { CohortAlertsSummary, Comision } from "../lib/api"
+
+/** Cuánto queda a la vista el aviso de «Código nuevo» antes de irse solo. */
+const AVISO_CODIGO_NUEVO_MS = 8000
 
 export interface ComisionKpis {
   alumnos: number | null
@@ -33,13 +38,49 @@ export interface ComisionDelDocenteCardProps {
   comision: Comision
   displayName: string
   kpis: ComisionKpis
+  /**
+   * Genera un código de invitación nuevo y lo devuelve. Con esta prop, y si la
+   * tarjeta muestra un código, aparece el botón «Generar código nuevo».
+   */
+  onRotarCodigo?: () => Promise<string>
 }
+
+type Rotacion =
+  | { fase: "reposo" }
+  | { fase: "confirmando" }
+  | { fase: "generando" }
+  | { fase: "listo"; codigo: string }
+  | { fase: "error" }
 
 export function ComisionDelDocenteCard({
   comision,
   displayName,
   kpis,
+  onRotarCodigo,
 }: ComisionDelDocenteCardProps) {
+  const [rotacion, setRotacion] = useState<Rotacion>({ fase: "reposo" })
+  // El código que se muestra: el recién generado, si lo hay, hasta que la lista
+  // de comisiones traiga el nuevo.
+  const codigo = rotacion.fase === "listo" ? rotacion.codigo : (comision.invite_code ?? null)
+  const recien = rotacion.fase === "listo"
+  const modalAbierto = rotacion.fase === "confirmando" || rotacion.fase === "generando"
+
+  useEffect(() => {
+    if (rotacion.fase !== "listo") return
+    const t = setTimeout(() => setRotacion({ fase: "reposo" }), AVISO_CODIGO_NUEVO_MS)
+    return () => clearTimeout(t)
+  }, [rotacion])
+
+  const generar = async () => {
+    if (!onRotarCodigo) return
+    setRotacion({ fase: "generando" })
+    try {
+      setRotacion({ fase: "listo", codigo: await onRotarCodigo() })
+    } catch {
+      setRotacion({ fase: "error" })
+    }
+  }
+
   const horarioStr = (() => {
     const horario = comision.horario as Record<string, unknown>
     if (typeof horario?.resumen === "string") return horario.resumen
@@ -72,12 +113,38 @@ export function ComisionDelDocenteCard({
             </span>
             {horarioStr && <span className="text-[11px] text-muted truncate">{horarioStr}</span>}
           </div>
-          {(comision as { invite_code?: string }).invite_code && (
+          {codigo && (
             <span
-              className="font-mono text-xs font-semibold text-accent-brand bg-accent-brand/10 px-2 py-1 rounded border border-accent-brand/20"
-              title="Código de invitación para alumnos"
+              data-testid="comision-card-invitacion"
+              className={`inline-flex items-stretch rounded-md border ${
+                recien
+                  ? "border-success/35 bg-success-soft text-success"
+                  : "border-accent-brand/20 bg-accent-brand/10 text-accent-brand"
+              }`}
             >
-              {(comision as { invite_code?: string }).invite_code}
+              <span
+                className="font-mono text-xs font-semibold px-2 py-1"
+                title="Código de invitación para alumnos"
+                data-testid="comision-card-codigo"
+              >
+                {codigo}
+              </span>
+              {onRotarCodigo && (
+                <button
+                  type="button"
+                  onClick={() => setRotacion({ fase: "confirmando" })}
+                  aria-label="Generar código nuevo"
+                  title="Generar código nuevo"
+                  data-testid="comision-card-rotar-codigo"
+                  className={`press-shrink grid w-7 place-items-center rounded-r-[5px] border-l transition-colors duration-150 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-brand focus-visible:ring-offset-2 focus-visible:ring-offset-surface ${
+                    recien
+                      ? "border-success/35 hover:bg-success/10"
+                      : "border-accent-brand/20 hover:bg-accent-brand/15"
+                  }`}
+                >
+                  <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                </button>
+              )}
             </span>
           )}
           {/* Indicador de estado (puntito) */}
@@ -91,6 +158,24 @@ export function ComisionDelDocenteCard({
             {hasActividad ? "activa" : "sin actividad"}
           </span>
         </div>
+
+        {rotacion.fase === "listo" && (
+          <output
+            data-testid="comision-card-codigo-nuevo"
+            className="mb-4 block rounded-md border border-success/30 bg-success-soft px-2.5 py-2 text-[12.5px] leading-normal text-success"
+          >
+            Código nuevo: <b>{rotacion.codigo}</b>. El anterior ya no sirve.
+          </output>
+        )}
+        {rotacion.fase === "error" && (
+          <p
+            role="alert"
+            data-testid="comision-card-codigo-error"
+            className="mb-4 rounded-md border border-danger/30 bg-danger-soft px-2.5 py-2 text-[12.5px] leading-normal text-danger"
+          >
+            No se pudo generar el código nuevo. El código sigue siendo {codigo}. Probá de nuevo.
+          </p>
+        )}
 
         {/* ═══ Headline ═══ */}
         <h3 className="text-lg font-semibold text-ink leading-snug tracking-tight mb-6">
@@ -161,6 +246,50 @@ export function ComisionDelDocenteCard({
           Corregir
         </Link>
       </footer>
+
+      <Modal
+        isOpen={modalAbierto}
+        onClose={() => {
+          // Mientras se genera no se puede cerrar: el pedido ya salió.
+          if (rotacion.fase === "confirmando") setRotacion({ fase: "reposo" })
+        }}
+        title="¿Generar un código nuevo?"
+        size="sm"
+      >
+        <div className="space-y-2.5 text-sm leading-relaxed text-body">
+          <p>
+            El código{" "}
+            <code className="rounded bg-accent-brand/10 px-1.5 py-px font-mono text-[13px] font-semibold text-accent-brand">
+              {codigo}
+            </code>{" "}
+            deja de servir: nadie más va a poder inscribirse con él.
+          </p>
+          <p>
+            Los alumnos que ya están en la comisión no se ven afectados. A quienes todavía no
+            entraron les vas a tener que pasar el código nuevo.
+          </p>
+        </div>
+        <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+          <button
+            type="button"
+            onClick={() => setRotacion({ fase: "reposo" })}
+            disabled={rotacion.fase === "generando"}
+            data-testid="rotar-codigo-cancelar"
+            className="press-shrink rounded-lg border border-border bg-surface px-3.5 py-2 text-sm font-medium text-ink hover:bg-surface-alt disabled:cursor-progress disabled:opacity-55"
+          >
+            Cancelar
+          </button>
+          <button
+            type="button"
+            onClick={generar}
+            disabled={rotacion.fase === "generando"}
+            data-testid="rotar-codigo-confirmar"
+            className="press-shrink rounded-lg bg-accent-brand px-3.5 py-2 text-sm font-medium text-white hover:bg-accent-brand-deep disabled:cursor-progress disabled:opacity-55"
+          >
+            {rotacion.fase === "generando" ? "Generando…" : "Generar código nuevo"}
+          </button>
+        </div>
+      </Modal>
     </article>
   )
 }
