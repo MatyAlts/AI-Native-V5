@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup · La auditoría muestra los huecos registrados</title>
+<link rel="stylesheet" href="../../../../design-system/tokens.css">
+<script src="../../../../design-system/brand.js" defer></script>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: var(--font-sans); background: var(--color-surface-alt); color: var(--color-ink); }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 32px 20px 64px; display: grid; gap: 36px; }
+  h1 { font-size: 22px; margin: 0; }
+  .lead { color: var(--color-muted); font-size: 14px; margin: 6px 0 0; line-height: 1.5; max-width: 76ch; }
+  section > h2 { font-size: 15px; margin: 0 0 4px; }
+  section > .nota { font-size: 13px; color: var(--color-muted); margin: 0 0 14px; line-height: 1.5; max-width: 84ch; }
+  .nuevo-tag { display: inline-block; font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; padding: 1px 6px; border-radius: var(--radius-pill); background: var(--color-accent-brand); color: #fff; margin-left: 6px; vertical-align: 1px; }
+  .estado-lbl { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--color-muted); margin: 0 0 6px; }
+  .grilla { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; align-items: start; }
+  @media (max-width: 860px) { .grilla { grid-template-columns: 1fr; } }
+  .grilla > *, .grilla > * > *, .res, .res dl > div { min-width: 0; }
+
+  /* ── Tarjeta de resultado (AuditoriaPage · VerificationResultCard) ── */
+  .res { border-radius: var(--radius-lg); border: 1px solid; padding: 20px; }
+  .res.ok { background: var(--color-success-soft); border-color: color-mix(in oklch, var(--color-success) 30%, transparent); color: var(--color-success); }
+  .res.mal { background: var(--color-danger-soft); border-color: color-mix(in oklch, var(--color-danger) 30%, transparent); color: var(--color-danger); }
+  .res.aviso { background: var(--color-warning-soft); border-color: color-mix(in oklch, var(--color-warning) 35%, transparent); color: var(--color-warning); }
+  .res .cab { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  .res .cab b { font-size: 24px; font-weight: 400; }
+  .res .cab span { font-weight: 500; }
+  .res > p { font-size: 14px; margin: 8px 0 0; line-height: 1.5; }
+  .res dl { margin: 16px 0 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 24px; font-size: 14px; }
+  .res dt { font-size: 12px; text-transform: uppercase; opacity: .6; }
+  .res dd { margin: 0; font-family: var(--font-mono); word-break: break-all; }
+  .res .ancho { grid-column: 1 / -1; }
+  .aclara { margin-top: 16px; border: 1px solid var(--color-border-soft); background: var(--color-surface); color: var(--color-body); border-radius: var(--radius-sm); padding: 8px 12px; font-size: 12px; line-height: 1.55; }
+  .huecos { margin-top: 16px; background: var(--color-surface); border: 1px solid var(--color-border-soft); border-radius: var(--radius-md); overflow-x: auto; color: var(--color-body); }
+  .huecos table { width: 100%; border-collapse: collapse; font-size: 12.5px; min-width: 420px; }
+  .huecos caption { text-align: left; padding: 8px 12px 0; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--color-muted); }
+  .huecos th, .huecos td { text-align: left; padding: 7px 12px; border-bottom: 1px solid var(--color-border-soft); white-space: nowrap; }
+  .huecos th { font-size: 11px; font-weight: 600; color: var(--color-muted); }
+  .huecos tr:last-child td { border-bottom: 0; }
+  .huecos td.m { font-family: var(--font-mono); }
+
+  /* ── Línea de verificación (panel docente · EpisodeTimelineView) ── */
+  .linea { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-lg); padding: 12px 14px; }
+  .btn { font: inherit; font-size: 13px; font-weight: 500; border-radius: var(--radius-lg); padding: 7px 12px; border: 1px solid var(--color-border); background: var(--color-surface); color: var(--color-ink); }
+  .linea .r { font-size: 12px; font-weight: 500; }
+  .linea .r.ok { color: var(--color-success); }
+  .linea .r.aviso { color: var(--color-warning); }
+  .linea .r.mal { color: var(--color-danger); }
+  .linea small { flex-basis: 100%; font-size: 12px; color: var(--color-muted); line-height: 1.5; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>La auditoría muestra los huecos registrados</h1>
+    <p class="lead">Change <code>auditoria-muestra-huecos-registrados</code>. La verificación de la cadena de un episodio ya devuelve tres estados: íntegra, con huecos registrados e inválida. Las dos pantallas que la muestran solo conocen dos, y hoy un episodio con un evento descartado por la ingesta aparece como «Cadena rota», igual que una adulteración. Se suma el tercer estado. Los otros dos no cambian.</p>
+  </header>
+
+  <section>
+    <h2>1. Auditoría (panel de administración) <span class="nuevo-tag">nuevo</span></h2>
+    <p class="nota">La tarjeta de resultado suma un estado ámbar, «Cadena con huecos registrados», con la lista de los rangos que faltan y la causa que quedó registrada. Los textos de esta pantalla van sin tildes, como el resto de la página. Se agrega la fila «Estado de la cadena» en los tres estados.</p>
+    <div class="grilla">
+      <div>
+        <p class="estado-lbl">Con huecos registrados (nuevo)</p>
+        <div class="res aviso">
+          <div class="cab"><b>HUECOS</b><span>Cadena con huecos registrados</span></div>
+          <p>Los eventos guardados encadenan bien, pero faltan 2 eventos que la ingesta descarto. Cada faltante tiene su registro.</p>
+          <dl>
+            <div><dt>Episode ID</dt><dd>7c1f0a52-3b1e-4a8d-9f0e-2d6a41c0b9e3</dd></div>
+            <div><dt>Eventos guardados</dt><dd>41</dd></div>
+            <div><dt>Estado de la cadena</dt><dd>con_huecos_registrados</dd></div>
+            <div><dt>Eventos que faltan</dt><dd>2</dd></div>
+            <div class="ancho"><dt>integrity_compromised (flag persistente)</dt><dd>true</dd></div>
+          </dl>
+          <div class="huecos">
+            <table>
+              <caption>Huecos registrados</caption>
+              <thead><tr><th>Seq</th><th>Causa</th><th>Descartado</th><th>Registro</th></tr></thead>
+              <tbody>
+                <tr><td class="m">17</td><td class="m">seq_fuera_de_orden</td><td>12/12/2026 18:42</td><td class="m">dead_letters #318</td></tr>
+                <tr><td class="m">29</td><td class="m">payload_invalido</td><td>12/12/2026 18:57</td><td class="m">dead_letters #321</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="aclara"><strong>Que significa.</strong> Que la traza esta incompleta, no que alguien la haya adulterado. Un evento no entro en la cadena por una falla de la plataforma y quedo anotado con su causa. Los eventos que si estan no fueron modificados. Un episodio asi se cierra sin constancia externa.</p>
+        </div>
+      </div>
+
+      <div style="display:grid; gap:20px;">
+        <div>
+          <p class="estado-lbl">Íntegra (como hoy, con la fila nueva)</p>
+          <div class="res ok">
+            <div class="cab"><b>OK</b><span>Cadena integra</span></div>
+            <dl>
+              <div><dt>Episode ID</dt><dd>0b9d4e11-5a2c-4c7f-8e31-9a7f2c0d4b10</dd></div>
+              <div><dt>Eventos guardados</dt><dd>38</dd></div>
+              <div><dt>Estado de la cadena</dt><dd>integra</dd></div>
+              <div><dt>Failing seq</dt><dd>—</dd></div>
+            </dl>
+          </div>
+        </div>
+        <div>
+          <p class="estado-lbl">Inválida (como hoy, con la fila nueva)</p>
+          <div class="res mal">
+            <div class="cab"><b>FAIL</b><span>Cadena rota</span></div>
+            <p>Falta el evento 12 y no hay registro que lo explique.</p>
+            <dl>
+              <div><dt>Episode ID</dt><dd>e4a81c07-9d35-4b62-a1f8-6c3b7e5d2a94</dd></div>
+              <div><dt>Eventos guardados</dt><dd>25</dd></div>
+              <div><dt>Estado de la cadena</dt><dd>invalida</dd></div>
+              <div><dt>Failing seq</dt><dd>12</dd></div>
+            </dl>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>2. Línea de tiempo del episodio (panel docente) <span class="nuevo-tag">nuevo</span></h2>
+    <p class="nota">El botón «Verificar cadena criptográfica» responde con una línea. Se suma la del medio, en ámbar, con una aclaración debajo para que el docente no la lea como una acusación al alumno.</p>
+    <div class="grilla">
+      <div>
+        <p class="estado-lbl">Con huecos registrados (nuevo)</p>
+        <div class="linea">
+          <span class="btn">Verificar cadena criptográfica</span>
+          <span class="r aviso">Cadena con huecos registrados · 41 eventos · faltan 2</span>
+          <small>Faltan eventos que la plataforma no pudo guardar. No es una adulteración: los que están no fueron modificados.</small>
+        </div>
+      </div>
+      <div style="display:grid; gap:12px;">
+        <div>
+          <p class="estado-lbl">Íntegra (como hoy)</p>
+          <div class="linea"><span class="btn">Verificar cadena criptográfica</span><span class="r ok">Cadena íntegra · 38 eventos</span></div>
+        </div>
+        <div>
+          <p class="estado-lbl">Inválida (como hoy)</p>
+          <div class="linea"><span class="btn">Verificar cadena criptográfica</span><span class="r mal">Cadena rota en el evento #12 · 25 eventos</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+</body>
+</html>
