@@ -1,217 +1,295 @@
 """Ejecuta el derecho al olvido de un alumno del piloto (incidente I06).
 
-POR QUE EXISTE ESTE SCRIPT
---------------------------
+Procedimiento completo, paso a paso: `docs/pilot/runbook.md`, seccion I06.
 
-El runbook I06 decia, textual:
+UNA CONEXION POR BASE
+---------------------
 
-    report = anonymize_student(student_pseudonym=UUID("..."),
-                               data_source=academic_data_source)
+Los datos de un alumno estan en bases distintas y entre bases no hay joins ni
+transaccion comun. Cada paso corre contra la base donde vive su tabla:
 
-**`academic_data_source` no existe en ningun lado del repo.** El protocolo
-`_DataSource` de `platform_ops.privacy` solo lo implementan archivos de test.
-O sea que el unico procedimiento documentado para cumplir un compromiso del
-consentimiento firmado no era ejecutable: quien lo intentara se comia un
-`NameError` — y en el mejor caso, si armaba una fuente a mano sin los metodos
-de la correccion asistida, `_olvidar_correccion_asistida` caia en su guard de
-`hasattr` y devolvia un informe EXITOSO con todo en cero, indistinguible del de
-un alumno que efectivamente no tenia correcciones. El codigo del alumno, los
-PDF con su nombre y la salida real de su programa seguian en la base.
+  academic_main   borra el perfil (nombre y email), rota el pseudonimo en
+                  inscripciones, declaraciones, instrumentos, pedidos de ayuda,
+                  entregas y auditoria, borra el codigo entregado y vacia las
+                  devoluciones (correcciones, calificaciones, PDF del storage).
+  ctr_store       rota el pseudonimo en `episodes`. `events` NO se toca: es
+                  append-only (ADR-010) y sus hashes quedan intactos.
+  classifier_db   solo lectura: cuenta las clasificaciones que quedan disociadas.
+  content_db      solo lectura: avisa si la cuenta subio materiales.
 
-Este script arma la fuente de verdad y la cablea al adaptador de la correccion
-asistida (`OlvidoCorreccionAdapter`), que hasta ahora solo se instanciaba en
-tests.
+El inventario tabla por tabla y las sentencias viven en
+`platform_ops.privacy` (`INVENTARIO_OLVIDO`, `PASOS_OLVIDO`).
 
-QUE BORRA Y QUE NO
-------------------
+CREDENCIALES (variables propias de este script, una por base)
+-------------------------------------------------------------
 
-Todo lo que MUTA vive en `academic_main` y lo cubre este script:
+  OLVIDO_ACADEMIC_DB_URL     obligatoria. Lee, actualiza y borra en academic_main.
+  OLVIDO_CTR_DB_URL          obligatoria. Lee `episodes`, `events` y
+                             `dead_letters`; actualiza `episodes`.
+  OLVIDO_CLASSIFIER_DB_URL   opcional. Solo lee `classifications`.
+  OLVIDO_CONTENT_DB_URL      opcional. Solo lee `materiales`.
 
-  - `episodes.student_pseudonym`      -> se ROTA (el CTR queda intacto: su hash
-                                        incluye el pseudonimo y tocarlo romperia
-                                        la cadena criptografica)
-  - `entrega_artefactos`              -> se BORRA (es el codigo que escribio)
-  - `entregas.artefacto_sha256`       -> se BORRA
-  - `correcciones_ia.tests_snapshot`  -> se VACIA (lleva la salida real de su
-                                        programa, hasta 2000 chars por caso)
-  - `correcciones_ia.desglose`        -> se VACIA (la devolucion sobre su trabajo)
-  - `correcciones_ia.artefacto_sha256`-> se VACIA
-  - el PDF de devolucion              -> se BORRA del storage
+Es una operacion administrativa: se corre con la credencial de quien opera la
+base (la de migracion de cada una), no con la de un servicio. El script fija
+`app.current_tenant` y ademas filtra por tenant en cada sentencia, asi que
+funciona igual con un rol sujeto a RLS que con uno que lo saltea.
 
-Lo que NO hace, y el informe lo dice en vez de callarlo:
-
-  - **No cuenta eventos del CTR ni clasificaciones.** Viven en `ctr_store` y
-    `classifier_db`, otras bases. `anonymize_student` solo los CUENTA para el
-    informe (pasos 3 y 4, de lectura), asi que no tocarlos no deja nada sin
-    borrar — pero los contadores salen en cero y eso hay que leerlo como "no
-    medido", no como "no habia".
-  - **No borra la copia que quedo en Active-IA.** Ellos todavia no exponen
-    borrado por alumno (pedido 3.6). El informe imprime los
-    `external_entrega_id` con los que se puede encontrar y borrar a mano desde
-    su panel. Mientras eso siga asi, el olvido de este sistema es INCOMPLETO y
-    el script lo dice con todas las letras.
+Para borrar los PDF de devolucion necesita ademas el entorno de storage del
+evaluation-service (`STORAGE` y las variables del bucket `S3_BUCKET_CORRECCIONES`).
 
 USO
 ---
 
-    ACADEMIC_DB_URL=postgresql+asyncpg://... \\
-        uv run python scripts/olvidar-alumno.py <student_pseudonym> <tenant_id>
+    # En seco (default): cuenta que haria, no escribe nada.
+    uv run python scripts/olvidar-alumno.py <student_pseudonym> <tenant_id>
 
-    # Ver que haria, sin escribir nada:
-    ... uv run python scripts/olvidar-alumno.py <pseudonym> <tenant_id> --dry-run
+    # De verdad:
+    uv run python scripts/olvidar-alumno.py <student_pseudonym> <tenant_id> --confirmar
 
-Verificar identidad del solicitante ANTES de correrlo (firma + DNI contra el
-consentimiento archivado). El script no lo puede hacer por vos.
+    # Retomar una corrida que fallo en una base, con el MISMO pseudonimo nuevo
+    # que imprimio la corrida anterior:
+    uv run python scripts/olvidar-alumno.py <student_pseudonym> <tenant_id> \\
+        --confirmar --nuevo-seudonimo <uuid>
+
+Codigos de salida: 0 completo (o corrida en seco sin errores), 1 incompleto
+(una base fallo o queda algo por cerrar a mano), 2 uso incorrecto, 3 falta
+configuracion o no se pudo conectar.
+
+Verificar la identidad del solicitante ANTES de correrlo. El script no puede.
 """
 
 from __future__ import annotations
 
+import argparse
 import asyncio
 import os
 import sys
-from uuid import UUID
+from collections.abc import Callable
+from typing import Any
+from uuid import UUID, uuid4
 
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
 
-sys.path.insert(
-    0, os.path.join(os.path.dirname(__file__), "..", "apps", "evaluation-service", "src")
+_RAIZ = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+sys.path.insert(0, os.path.join(_RAIZ, "apps", "evaluation-service", "src"))
+sys.path.insert(0, os.path.join(_RAIZ, "packages", "platform-ops", "src"))
+
+from platform_ops.privacy import (
+    BASE_ACADEMIC,
+    BASE_CLASSIFIER,
+    BASE_CONTENT,
+    BASE_CTR,
+    BASES_OBLIGATORIAS,
+    FUERA_DE_LAS_BASES,
+    ORDEN_BASES,
+    FuenteDeBase,
+    FuenteSQL,
+    InformeOlvido,
+    olvidar_alumno,
+    olvidar_correccion_asistida,
 )
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "packages", "platform-ops", "src"))
 
-from evaluation_service.services.olvido import OlvidoCorreccionAdapter
-from platform_ops.privacy import anonymize_student
+VARIABLES = {
+    BASE_ACADEMIC: "OLVIDO_ACADEMIC_DB_URL",
+    BASE_CTR: "OLVIDO_CTR_DB_URL",
+    BASE_CLASSIFIER: "OLVIDO_CLASSIFIER_DB_URL",
+    BASE_CONTENT: "OLVIDO_CONTENT_DB_URL",
+}
 
 
-class FuenteAcademica:
-    """La fuente de verdad de `anonymize_student` sobre `academic_main`.
+def paso_correccion(tenant_id: UUID) -> Callable[..., Any]:
+    """El paso de `academic_main` que no es SQL puro: la correccion asistida.
 
-    Delega en `OlvidoCorreccionAdapter` todo lo de la correccion asistida: ese
-    adaptador ya sabe la asimetria (el artefacto y el PDF se BORRAN, la fila de
-    la correccion se ROTA) y no tiene sentido reimplementarla acá.
+    Delega en `OlvidoCorreccionAdapter` (evaluation-service), que ya sabe la
+    asimetria: el codigo y el PDF se BORRAN, la fila de la correccion se vacia
+    y la entrega se rota. En seco solo lista: no toca el storage.
     """
 
-    def __init__(self, db: AsyncSession, tenant_id: UUID) -> None:
-        self._db = db
-        self._tenant_id = tenant_id
-        self._correccion = OlvidoCorreccionAdapter(db, tenant_id)
+    async def paso(
+        db: Any, original: UUID, nuevo: UUID, confirmar: bool
+    ) -> tuple[dict[str, int], list[str]]:
+        from evaluation_service.services.olvido import OlvidoCorreccionAdapter
 
-    # ── Episodios (lo unico que este script rota fuera de la correccion) ──
+        adaptador = OlvidoCorreccionAdapter(db, tenant_id)
+        if not confirmar:
+            correcciones = await adaptador.list_correcciones_by_student(original)
+            externos = [
+                str(c["external_entrega_id"]) for c in correcciones if c.get("external_entrega_id")
+            ]
+            con_pdf = sum(1 for c in correcciones if c.get("pdf_storage_key"))
+            return {"pdfs_borrados": con_pdf}, _pendientes_externos(externos, None)
 
-    async def list_episodes_by_student(self, pseudonym: UUID) -> list[dict]:
-        rows = await self._db.execute(
-            text("SELECT id FROM episodes WHERE tenant_id = :t AND student_pseudonym = :p"),
-            {"t": str(self._tenant_id), "p": str(pseudonym)},
+        out = await olvidar_correccion_asistida(original, nuevo, adaptador)
+        conteos = {
+            "artefactos_borrados": int(out["artefactos_borrados"]),
+            "entregas_rotadas": int(out["correcciones_rotadas"]),
+            "pdfs_borrados": int(out["pdfs_borrados"]),
+        }
+        pendientes = [f"PDF sin borrar del storage: {k}" for k in out["pdfs_con_error"]]
+        pendientes += _pendientes_externos(out["ids_externos_a_borrar"], out["borrado_externo_ok"])
+        return conteos, pendientes
+
+    return paso
+
+
+def _pendientes_externos(ids: list[str], borrado_ok: bool | None) -> list[str]:
+    """La copia que quedo en Active-IA: no exponen borrado por alumno."""
+    if not ids or borrado_ok is True:
+        return []
+    return [f"copia en Active-IA sin borrar, entrega {i}: borrarla desde su panel" for i in ids]
+
+
+def armar_fuentes(
+    tenant_id: UUID, urls: dict[str, str | None]
+) -> tuple[dict[str, FuenteDeBase | None], list[AsyncEngine]]:
+    """Una `FuenteSQL` por base con URL cargada. Las que faltan quedan en `None`."""
+    fuentes: dict[str, FuenteDeBase | None] = {}
+    engines: list[AsyncEngine] = []
+    for base in ORDEN_BASES:
+        url = urls.get(base)
+        if not url:
+            fuentes[base] = None
+            continue
+        engine = create_async_engine(url)
+        engines.append(engine)
+        fuentes[base] = FuenteSQL(
+            base,
+            async_sessionmaker(engine, expire_on_commit=False),
+            tenant_id,
+            extra=paso_correccion(tenant_id) if base == BASE_ACADEMIC else None,
         )
-        return [{"id": r[0]} for r in rows.all()]
+    return fuentes, engines
 
-    async def update_episodes_pseudonym(self, original: UUID, new: UUID) -> int:
-        res = await self._db.execute(
-            text(
-                "UPDATE episodes SET student_pseudonym = :n "
-                "WHERE tenant_id = :t AND student_pseudonym = :o"
-            ),
-            {"n": str(new), "t": str(self._tenant_id), "o": str(original)},
+
+async def probar_conexiones(engines: list[AsyncEngine]) -> list[str]:
+    """Bases a las que no se pudo entrar. Se prueba TODO antes de escribir algo."""
+    caidas: list[str] = []
+    for engine in engines:
+        try:
+            async with engine.connect() as conn:
+                await conn.execute(text("SELECT 1"))
+        except Exception as exc:
+            caidas.append(f"{engine.url.database}: {type(exc).__name__}")
+    return caidas
+
+
+def imprimir(informe: InformeOlvido) -> None:
+    """El informe, en ASCII (la consola de Windows no imprime otra cosa)."""
+    raya = "=" * 72
+    print(raya)
+    print(f"OLVIDO DE {informe.original}")
+    print(raya)
+    print(
+        f"  modo             : {'CONFIRMADO' if informe.confirmado else 'EN SECO (no se escribio nada)'}"
+    )
+    print(f"  pseudonimo nuevo : {informe.nuevo}")
+    print(f"  ejecutado        : {informe.performed_at.isoformat()}")
+
+    for base in informe.bases:
+        print(f"\n  [{base.base}] {base.estado.upper()}")
+        if base.estado == "sin_verificar":
+            print(f"      no se cargo {VARIABLES[base.base]}: en esta base no se escribe nada,")
+            print("      pero sus conteos no se verificaron.")
+        if base.error:
+            print(f"      ERROR: {base.error}")
+            print("      Esta base quedo como estaba (su transaccion se descarto).")
+        for clave, n in base.conteos.items():
+            print(f"      {clave:<42}: {n}")
+        for aviso in base.avisos:
+            print(f"      [AVISO] {aviso}")
+        for pendiente in base.pendientes:
+            print(f"      [PENDIENTE] {pendiente}")
+
+    print("\n  Lo que este procedimiento NO alcanza (cerrarlo por fuera):")
+    for limite in FUERA_DE_LAS_BASES:
+        print(f"    - {limite}")
+
+    print()
+    if informe.sin_datos:
+        print("  [AVISO] No se encontro nada para ese pseudonimo en ese tenant.")
+        print(
+            "          Revisar que los dos esten bien escritos antes de dar el pedido por cumplido."
         )
-        return int(getattr(res, "rowcount", 0) or 0)
-
-    # ── Solo se CUENTAN para el informe (pasos 3 y 4, de lectura) ─────────
-    #
-    # Viven en `ctr_store` y `classifier_db`. No tocarlos es correcto —el CTR
-    # es append-only por diseño— pero los contadores salen en cero, y eso se
-    # lee como "no medido" y no como "no habia". El script lo aclara al final.
-
-    async def list_events_by_episodes(self, episode_ids: list[UUID]) -> list[dict]:
-        return []
-
-    async def list_classifications_by_episodes(self, episode_ids: list[UUID]) -> list[dict]:
-        return []
-
-    async def list_materials_by_uploader(self, user_id: UUID) -> list[dict]:
-        return []
-
-    # ── Correccion asistida: delega en el adaptador del evaluation-service ─
-
-    async def list_correcciones_by_student(self, pseudonym: UUID) -> list[dict]:
-        return await self._correccion.list_correcciones_by_student(pseudonym)
-
-    async def delete_artefactos_by_student(self, pseudonym: UUID) -> int:
-        return await self._correccion.delete_artefactos_by_student(pseudonym)
-
-    async def update_correcciones_pseudonym(self, original: UUID, new: UUID) -> int:
-        return await self._correccion.update_correcciones_pseudonym(original, new)
-
-    async def delete_pdf(self, storage_key: str) -> bool:
-        return await self._correccion.delete_pdf(storage_key)
-
-    async def borrar_en_activeia(self, pseudonym: UUID) -> bool:
-        return await self._correccion.borrar_en_activeia(pseudonym)
+    if informe.bases_con_fallo:
+        print(f"  [FALLO] Bases que fallaron: {', '.join(informe.bases_con_fallo)}")
+        print("          Para retomar, volver a correr con el MISMO pseudonimo nuevo:")
+        print(f"            --nuevo-seudonimo {informe.nuevo}")
+    if not informe.confirmado:
+        print("  ESTADO: EN SECO. Para ejecutar, repetir con --confirmar")
+    else:
+        print("  ESTADO: " + ("completo" if informe.completo else "INCOMPLETO - leer arriba"))
+        print(f"  Guardar el pseudonimo nuevo en el acta del pedido: {informe.nuevo}")
+    print(raya)
 
 
-async def main() -> int:
-    args = [a for a in sys.argv[1:] if not a.startswith("--")]
-    dry_run = "--dry-run" in sys.argv
-    if len(args) != 2:
-        print(__doc__)
-        return 2
+def codigo_de_salida(informe: InformeOlvido) -> int:
+    if informe.bases_con_fallo:
+        return 1
+    if informe.confirmado and not informe.completo:
+        return 1
+    return 0
 
-    pseudonym, tenant_id = UUID(args[0]), UUID(args[1])
-    dsn = os.environ.get("ACADEMIC_DB_URL")
-    if not dsn:
-        print("ERROR: falta ACADEMIC_DB_URL", file=sys.stderr)
+
+def leer_argumentos(argv: list[str]) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        prog="olvidar-alumno.py",
+        description="Derecho al olvido de un alumno. Sin --confirmar no escribe nada.",
+    )
+    parser.add_argument("student_pseudonym", type=UUID)
+    parser.add_argument("tenant_id", type=UUID)
+    parser.add_argument("--confirmar", action="store_true", help="escribir de verdad")
+    parser.add_argument("--dry-run", action="store_true", help="en seco (es el default)")
+    parser.add_argument(
+        "--nuevo-seudonimo",
+        type=UUID,
+        default=None,
+        help="para retomar: el pseudonimo nuevo que imprimio la corrida anterior",
+    )
+    args = parser.parse_args(argv)
+    if args.confirmar and args.dry_run:
+        parser.error("--confirmar y --dry-run no van juntos")
+    if args.nuevo_seudonimo is not None and args.nuevo_seudonimo.version != 4:
+        # Los pseudonimos de alumnos reales son uuid5 (derivados de su cuenta);
+        # el que genera este script es uuid4. Uno que no es v4 es un error de tipeo
+        # o el pseudonimo de otra persona.
+        parser.error("--nuevo-seudonimo tiene que ser el uuid que imprimio una corrida anterior")
+    return args
+
+
+async def main(argv: list[str]) -> int:
+    try:
+        args = leer_argumentos(argv)
+    except SystemExit as salida:
+        return 0 if salida.code == 0 else 2
+
+    urls = {base: os.environ.get(var) for base, var in VARIABLES.items()}
+    faltan = sorted(VARIABLES[b] for b in BASES_OBLIGATORIAS if not urls[b])
+    if faltan:
+        print(f"ERROR: faltan variables de entorno: {', '.join(faltan)}", file=sys.stderr)
         return 3
 
-    engine = create_async_engine(dsn)
-    factory = async_sessionmaker(engine, expire_on_commit=False)
-    async with factory() as db:
-        await db.execute(
-            text("SELECT set_config('app.current_tenant', :t, true)"), {"t": str(tenant_id)}
+    fuentes, engines = armar_fuentes(args.tenant_id, urls)
+    try:
+        caidas = await probar_conexiones(engines)
+        if caidas:
+            print("ERROR: no se pudo entrar a una base. No se escribio nada.", file=sys.stderr)
+            for caida in caidas:
+                print(f"  - {caida}", file=sys.stderr)
+            return 3
+        informe = await olvidar_alumno(
+            args.student_pseudonym,
+            fuentes,
+            nuevo=args.nuevo_seudonimo or uuid4(),
+            confirmar=args.confirmar,
         )
-        fuente = FuenteAcademica(db, tenant_id)
-        report = await anonymize_student(pseudonym, fuente)
+    finally:
+        for engine in engines:
+            await engine.dispose()
 
-        if dry_run:
-            await db.rollback()
-            print("\n[DRY-RUN] nada se escribio.\n")
-        else:
-            await db.commit()
-    await engine.dispose()
-
-    print("=" * 68)
-    print(f"OLVIDO DE {pseudonym}")
-    print("=" * 68)
-    print(f"  pseudonimo nuevo        : {report.new_pseudonym}")
-    print(f"  episodios rotados       : {report.episodes_updated}")
-    print(f"  artefactos borrados     : {report.artefactos_borrados}")
-    print(f"  PDF borrados            : {report.pdfs_borrados}")
-    print(f"  correcciones disociadas : {report.correcciones_rotadas}")
-    print(f"  ejecutado               : {report.performed_at.isoformat()}")
-
-    if report.pdfs_con_error:
-        print("\n  [!] PDF que NO se pudieron borrar (siguen en el storage):")
-        for k in report.pdfs_con_error:
-            print(f"        {k}")
-
-    print("\n  Lo que este script NO cubre:")
-    print("    - eventos del CTR y clasificaciones: viven en otras bases y")
-    print("      `anonymize_student` solo los CUENTA. Los ceros de arriba son")
-    print("      'no medido', no 'no habia'. El CTR queda intacto a proposito:")
-    print("      su hash incluye el pseudonimo y tocarlo rompe la cadena.")
-    if report.borrado_externo_ok is None:
-        print("    - la copia en Active-IA: NO se intento (no exponen borrado")
-        print("      por alumno todavia). Hay que borrarla a mano desde su panel.")
-        if report.ids_externos_a_borrar:
-            print("      Buscar por estos id de entrega:")
-            for i in report.ids_externos_a_borrar:
-                print(f"        {i}")
-        else:
-            print("      (este alumno no tiene entregas subidas alla)")
-
-    incompleto = bool(report.pdfs_con_error) or report.borrado_externo_ok is None
-    print("\n  ESTADO: " + ("INCOMPLETO — leer arriba" if incompleto else "completo"))
-    print("=" * 68)
-    return 1 if incompleto and not dry_run else 0
+    imprimir(informe)
+    return codigo_de_salida(informe)
 
 
 if __name__ == "__main__":
-    raise SystemExit(asyncio.run(main()))
+    raise SystemExit(asyncio.run(main(sys.argv[1:])))

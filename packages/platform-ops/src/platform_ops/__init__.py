@@ -88,8 +88,10 @@ from platform_ops.longitudinal import (
 from platform_ops.privacy import (
     AnonymizationReport,
     ExportedData,
+    InformeOlvido,
     anonymize_student,
     export_student_data,
+    olvidar_alumno,
 )
 from platform_ops.real_datasources import (
     RealCohortDataSource,
@@ -138,6 +140,7 @@ __all__ = [
     "FeatureFlags",
     "FeatureNotDeclaredError",
     "FlagsSnapshot",
+    "InformeOlvido",
     "JobStatus",
     "KappaRating",
     "KappaResult",
@@ -179,6 +182,7 @@ __all__ = [
     "format_report",
     "get_resolver",
     "languages_present",
+    "olvidar_alumno",
     "ordinal_progreso",
     "pasiva_por_sobreuso",
     "position_in_quartiles",

@@ -132,7 +132,7 @@ Fuera de `Settings` (se leen con `os.environ` en `platform_ops.storage`: tener l
 - **El rol `correccion_ia` lo agrega este servicio** al pedirle la ejecución al execution-service. No viene del usuario: el api-gateway pisa `X-User-Roles`.
 - **Qué nota viaja a Moodle** (HU-115): solo la de una entrega `graded` con calificación no borrada. Una reentrega `submitted` o una `returned` van vacías, nunca 0.
 - **Entregas fuera del CTR**: `tp_entregada`/`tp_calificada` son audit log de structlog y están en `_EXCLUDED_FROM_FEATURES` del classifier.
-- **Derecho al olvido**: [`services/olvido.py`](../../apps/evaluation-service/src/evaluation_service/services/olvido.py) borra artefactos y PDF y rota el identificador de la corrección.
+- **Derecho al olvido**: [`services/olvido.py`](../../apps/evaluation-service/src/evaluation_service/services/olvido.py) borra artefactos y PDF y rota el identificador de la corrección. Lo usa `scripts/olvidar-alumno.py` como paso de `academic_main`; el procedimiento completo, base por base, está en el [runbook del piloto, I06](../pilot/runbook.md#i06).
 - **Errores 422 sin `input`**: un handler en `main.py` quita el valor que causó el error, para no devolver el body (con código del alumno) en la respuesta.
 
 ## 7. Correr y testear

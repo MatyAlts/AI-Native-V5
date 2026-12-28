@@ -393,7 +393,7 @@ const section6 = [
   Bullet("Explicación de qué datos se recogen, cómo se almacenan y cuánto tiempo."),
   Bullet("Derecho a retirarse en cualquier momento sin consecuencias académicas."),
   Bullet("Derecho a acceder a sus propios datos (export individual mediante platform_ops.privacy.export_student_data)."),
-  Bullet("Derecho al olvido (anonimización mediante platform_ops.privacy.anonymize_student, que preserva la cadena criptográfica rotando el pseudónimo)."),
+  Bullet("Derecho al olvido (runbook I06, scripts/olvidar-alumno.py): se borran el nombre, el email y el código entregado, y el pseudónimo se reemplaza por uno nuevo en el resto de los registros. Los eventos del CTR no se modifican, para preservar la cadena criptográfica; el consentimiento declara los límites de esa disociación."),
   Bullet("Contactos del investigador principal y del comité de ética para consultas o quejas."),
 
   H2("6.2. Minimización y protección de datos"),
@@ -495,7 +495,8 @@ const annexes = [
   H3("¿Cuáles son mis derechos?"),
   Bullet([Bold("Retirarte del estudio en cualquier momento "), new TextRun("sin necesidad de justificar motivos y sin consecuencias académicas. Tu calificación final no se verá afectada por tu decisión.")]),
   Bullet([Bold("Acceder a tus datos "), new TextRun("en cualquier momento. Podés solicitar al investigador una descarga completa de todos tus registros.")]),
-  Bullet([Bold("Solicitar la anonimización "), new TextRun("(\"derecho al olvido\"). Tu identidad se desvincula de tus datos; los datos agregados quedan en el estudio porque su eliminación rompería la trazabilidad del CTR exigida por la arquitectura. Quedás imposibilitado de re-ligarte a esos datos.")]),
+  Bullet([Bold("Solicitar la anonimización "), new TextRun("(\"derecho al olvido\"). Se borran tu nombre, tu email, el código que entregaste y las devoluciones escritas sobre tu trabajo, y el identificador de tus demás registros se reemplaza por uno nuevo. Los datos agregados quedan en el estudio porque su eliminación rompería la trazabilidad del CTR exigida por la arquitectura.")]),
+  Bullet([Bold("Límites de la anonimización que debés conocer. "), new TextRun("El registro de trabajo no se puede modificar: el evento que abre cada sesión conserva tu identificador original y los demás conservan lo que escribiste. Ese identificador se calcula a partir del identificador de tu cuenta de acceso, de modo que quien tuviera a la vez ese dato y acceso de lectura a la base del registro podría volver a asociar esas sesiones con tu cuenta. Por eso el procedimiento incluye borrar tu cuenta de acceso y el acceso a esa base está restringido al equipo técnico del estudio. Las copias de respaldo conservan tus datos hasta que vence su plazo de retención.")]),
   Bullet([Bold("Presentar una queja "), new TextRun("ante el Comité de Ética de UTN (cei@utn.edu.ar) o ante la Agencia de Acceso a la Información Pública.")]),
 
   H3("¿Qué pasa si no quiero participar?"),

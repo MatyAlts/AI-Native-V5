@@ -261,36 +261,192 @@ los casos, documentar.
 
 ## I06. Un alumno pide el borrado de sus datos <a id="i06"></a>
 
-Derecho garantizado en el consentimiento.
+Derecho garantizado en el consentimiento. El procedimiento es
+`scripts/olvidar-alumno.py`. Trabaja con una conexión por base, porque los
+datos del alumno están repartidos y entre bases no hay joins ni transacción
+común. Sin `--confirmar` no escribe nada.
+
+### Antes de correrlo
 
 1. Verificar la identidad del solicitante contra el consentimiento archivado.
    El script no lo puede hacer.
 
-2. Correr el olvido, primero en seco:
+2. Conseguir el `student_pseudonym` y el `tenant_id`. Con el email del alumno,
+   en `academic_main`:
 
-   ```bash
-   ACADEMIC_DB_URL=postgresql+asyncpg://... \
-       uv run python scripts/olvidar-alumno.py <student_pseudonym> <tenant_id> --dry-run
-
-   ACADEMIC_DB_URL=postgresql+asyncpg://... \
-       uv run python scripts/olvidar-alumno.py <student_pseudonym> <tenant_id>
+   ```sql
+   SELECT tenant_id, student_pseudonym, full_name
+   FROM student_profiles WHERE email = '<email del alumno>';
    ```
 
-   En `academic_main` rota el pseudónimo de sus episodios y borra o vacía su
-   código entregado, el hash del conjunto, el `tests_snapshot`, el `desglose`
-   de las devoluciones y los PDF de devolución del storage. Sale con código 1
-   si el olvido quedó incompleto.
+   Con la credencial administrativa (un rol sujeto a RLS no ve filas sin
+   fijar antes el tenant). Anotarlos en el acta del pedido: después de la
+   corrida esa fila ya no existe.
 
-3. La cadena del CTR se conserva: los eventos quedan con sus hashes y el
-   pseudónimo nuevo no se liga a la persona.
+3. Esperar a que el alumno no tenga un episodio abierto (45 minutos sin
+   actividad lo dan por abandonado). Un episodio en curso sigue emitiendo
+   eventos mientras su sesión viva.
 
-4. Si el informe dice `ESTADO: INCOMPLETO`, cerrar lo pendiente antes de
-   comunicar: PDF que el storage no pudo borrar (los lista por clave) y, si se
-   usó Active-IA, la copia del lado de ellos, que no expone borrado por alumno
-   (el script imprime los `external_entrega_id` para buscarla).
+4. Cargar las credenciales. Son variables **propias del script**, una por base
+   (no usa las URLs de los servicios):
 
-5. Comunicar al alumno por escrito la fecha, la confirmación y que los datos
-   agregados ya publicados no se retiran porque no son atribuibles.
+   | Variable | Base | Permiso que necesita |
+   |---|---|---|
+   | `OLVIDO_ACADEMIC_DB_URL` | `academic_main` | Obligatoria. `SELECT`, `UPDATE` y `DELETE` sobre las tablas del inventario de abajo |
+   | `OLVIDO_CTR_DB_URL` | `ctr_store` | Obligatoria. `SELECT` y `UPDATE` sobre `episodes`; `SELECT` sobre `events` y `dead_letters` |
+   | `OLVIDO_CLASSIFIER_DB_URL` | `classifier_db` | Opcional. `SELECT` sobre `classifications` |
+   | `OLVIDO_CONTENT_DB_URL` | `content_db` | Opcional. `SELECT` sobre `materiales` |
+
+   Es una operación administrativa: se corre con la credencial de quien opera
+   cada base (la misma que migra, ver
+   [roles de base por servicio](../runbooks/roles-de-base-por-servicio.md)), no
+   con la de un servicio, y a los roles `svc_*` no se les agrega ningún permiso
+   para esto. El script fija `app.current_tenant` y además filtra por tenant en
+   cada sentencia: funciona igual con un rol sujeto a RLS que con uno que lo
+   saltea. Sobre `events` solo lee.
+
+   Las dos opcionales son de solo lectura. Si faltan, el informe marca esa
+   base como `SIN_VERIFICAR` y el olvido sigue siendo válido.
+
+   Para borrar los PDF de devolución hace falta además el entorno de storage
+   del evaluation-service (`STORAGE` y las variables del bucket
+   `S3_BUCKET_CORRECCIONES`).
+
+### Correrlo
+
+5. En seco. Cuenta qué tocaría en cada base y no escribe:
+
+   ```bash
+   uv run python scripts/olvidar-alumno.py <student_pseudonym> <tenant_id>
+   ```
+
+   Si el informe dice que no encontró nada, el pseudónimo o el tenant están mal
+   escritos: no seguir.
+
+6. De verdad:
+
+   ```bash
+   uv run python scripts/olvidar-alumno.py <student_pseudonym> <tenant_id> --confirmar
+   ```
+
+   Antes de escribir prueba la conexión a todas las bases cargadas; si una no
+   responde, sale con código 3 sin tocar nada. Después va en este orden, con
+   una transacción por base: `academic_main`, `ctr_store`, `classifier_db`,
+   `content_db`.
+
+7. Leer el informe, base por base, y **guardar el pseudónimo nuevo** que
+   imprime en el acta del pedido.
+
+   | Código de salida | Significa |
+   |---|---|
+   | 0 | Completo (o corrida en seco sin errores) |
+   | 1 | Incompleto: una base falló o queda algo por cerrar a mano |
+   | 2 | Argumentos incorrectos |
+   | 3 | Falta una variable obligatoria o no se pudo entrar a una base |
+
+### Si una base falla
+
+No hay transacción entre bases. Cada base queda hecha entera o intacta (su
+transacción se descarta), y el informe dice cuál falló. Para retomar, volver a
+correr con el **mismo** pseudónimo nuevo que imprimió la corrida anterior:
+
+```bash
+uv run python scripts/olvidar-alumno.py <student_pseudonym> <tenant_id> \
+    --confirmar --nuevo-seudonimo <pseudónimo nuevo>
+```
+
+Las bases ya hechas no encuentran nada para el pseudónimo original y la que
+falló se completa. Correrlo de más no cambia nada. Si se retoma **sin**
+`--nuevo-seudonimo`, las bases quedan con pseudónimos nuevos distintos: el
+olvido se cumple igual, pero los registros de una base ya no se pueden cruzar
+con los de la otra.
+
+### Cerrar lo que el script no alcanza
+
+8. Lo que el informe marca `[PENDIENTE]`: PDF que el storage no pudo borrar
+   (los lista por clave) y, si se usó Active-IA, la copia del lado de ellos,
+   que no expone borrado por alumno (lista los id de entrega para buscarla en
+   su panel).
+
+9. **Borrar la cuenta del alumno en el proveedor de identidad (Clerk).** Sin
+   esto, al volver a entrar recibe el mismo pseudónimo (ver "Límites").
+
+10. Lo que el informe marca `[AVISO]` y dice "revisar a mano": la cuenta
+    también actuó como docente (asignaciones, materiales subidos) o hay dead
+    letters que la nombran. El olvido de alumno no toca esos registros.
+
+11. Los backups conservan los datos hasta que vence su retención. Dejar
+    asentada en el acta la fecha en que vence el último backup anterior a la
+    corrida. Si se restaura un backup anterior, hay que volver a correr el
+    olvido.
+
+12. Comunicar al alumno por escrito la fecha, la confirmación, los límites de
+    abajo y que los datos agregados ya publicados no se retiran porque no son
+    atribuibles.
+
+### Qué hace con cada tabla
+
+La fuente de verdad es `INVENTARIO_OLVIDO` y `PASOS_OLVIDO` en
+`packages/platform-ops/src/platform_ops/privacy.py`. El test
+`packages/platform-ops/tests/test_inventario_olvido.py` falla si aparece una
+tabla con `student_pseudonym` (o con otra columna que identifica a una persona)
+que el inventario no conoce.
+
+| Base | Tabla | Qué se hace |
+|---|---|---|
+| `academic_main` | `student_profiles` | Se **borra** la fila (nombre real y email) |
+| `academic_main` | `inscripciones` | Se rota el pseudónimo y queda dada de baja (`deleted_at`) |
+| `academic_main` | `declaraciones_unidad` | Se rota el pseudónimo |
+| `academic_main` | `respuestas_cuestionario_ia`, `respuestas_pretest_autoeficacia`, `respuestas_test_transferencia` | Se rota el pseudónimo; las respuestas quedan, disociadas |
+| `academic_main` | `pedidos_ayuda` | Se rota el pseudónimo y se vacían `mensaje` y `contexto` |
+| `academic_main` | `entregas` | Se rota el pseudónimo y se borra `artefacto_sha256` |
+| `academic_main` | `entrega_artefactos` | Se **borra** el código entregado |
+| `academic_main` | `correcciones_ia` | Se vacían `tests_snapshot`, `desglose`, `artefacto_sha256` y `pdf_storage_key`; se borra el PDF del storage |
+| `academic_main` | `calificaciones` | Se vacían `feedback_general` y `detalle_criterios`; la nota queda, disociada |
+| `academic_main` | `audit_log` | Se rota el pseudónimo en `user_id`, `resource_id` y dentro de `changes`; se borra la IP de sus acciones |
+| `ctr_store` | `episodes` | Se rota el pseudónimo |
+| `ctr_store` | `events` | **No se toca** (append-only, ADR-010). El informe cuenta los eventos y cuántos conservan el pseudónimo original |
+| `ctr_store` | `dead_letters` | No se toca; el informe cuenta los que nombran al alumno |
+| `classifier_db` | `classifications` y el resto | No llevan pseudónimo: se llega por `episode_id`, que queda disociado al rotar `episodes` |
+| `content_db` | `materiales` | No es dato de alumno; el informe avisa si la cuenta subió materiales |
+
+Fuera de alcance, con el motivo en el inventario: las tablas que identifican a
+quien actúa como docente o administrador (`usuarios_comision`,
+`presencias_correccion`, `activeia_credenciales`, `byok_keys`, autoría de TPs,
+ejercicios, unidades y plantillas, y las del estudio de codificación).
+
+El pseudónimo nuevo es el mismo en todas las bases: los registros conservados
+siguen ligados entre sí (sirven al estudio), y ya no con la persona.
+
+### Límites
+
+Lo que el olvido **no** logra, y hay que decirlo al comunicar:
+
+- **El pseudónimo se deriva del identificador de la cuenta.** Es un `uuid5` con
+  un espacio de nombres fijo, así que quien tenga ese identificador puede
+  recalcular el pseudónimo original. Dos consecuencias:
+  - Si la cuenta sigue existiendo y el alumno vuelve a entrar, recibe el mismo
+    pseudónimo de antes. Por eso el paso 9.
+  - El evento `episodio_abierto` de cada episodio lleva el pseudónimo original
+    en su payload, y los eventos son inmutables. Quien tenga a la vez el
+    identificador de la cuenta (o el pseudónimo original) y acceso de lectura a
+    `ctr_store` puede volver a encontrar esos episodios. El informe dice
+    cuántos eventos están en ese caso.
+- **El contenido de los eventos queda.** Lo que el alumno escribió al tutor y
+  su código viven en payloads inmutables. Dejan de estar asociados a su nombre,
+  no dejan de existir.
+- **Backups, logs y sesiones en Redis** quedan hasta que vencen.
+- **La copia en Active-IA**, mientras no expongan borrado por alumno.
+
+Pasar a un mapeo con sal guardada cerraría el primer límite, y no está hecho.
+Haría falta: una tabla de identidad con acceso restringido que guarde, por
+cuenta, un pseudónimo al azar; que el api-gateway lo busque (o lo cree) al
+validar la sesión en vez de derivarlo, y que el frontend del alumno deje de
+calcularlo por su cuenta; una migración que cargue en esa tabla el pseudónimo
+actual de cada alumno, para no romper el vínculo con sus datos; y que el
+olvido borre esa fila, de modo que la cuenta reciba un pseudónimo nuevo. El
+pseudónimo dentro de `episodio_abierto` es un tema aparte: sacarlo de los
+eventos nuevos cambia el contrato del CTR y pide su propio ADR.
 
 ---
 
