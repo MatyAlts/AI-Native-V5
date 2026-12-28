@@ -30,6 +30,7 @@ from platform_contracts.academic.membresia import ASIGNACION_VIGENTE_SQL
 from platform_observability import (
     EMAIL_VERIFIED_HEADER,
     SIGNATURE_V2_HEADER,
+    headers_de_servicio,
     sign_headers,
     sign_headers_v2,
 )
@@ -127,6 +128,8 @@ async def es_duenio_del_episodio(user: User, episode_id: UUID) -> bool:
             headers["X-User-Email"],
             False,
         )
+    # ANV5-AUTH-003: además el token interno, por si acá no está el secreto.
+    headers.update(headers_de_servicio(settings, "classifier"))
     try:
         async with httpx.AsyncClient(timeout=10.0) as client:
             r = await client.get(

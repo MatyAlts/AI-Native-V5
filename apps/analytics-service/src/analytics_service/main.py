@@ -48,7 +48,7 @@ app.add_middleware(
 # Routes
 # health NO lleva la verificación de firma (A0.1): debe responder a los probes
 # de liveness/readiness sin identidad. Los routers de DATOS sí la llevan detrás
-# del flag require_gateway_signature (default OFF = no-op). Corre ADEMÁS de la
+# del flag require_gateway_signature (sin exigir la firma = no-op). Corre ADEMÁS de la
 # validación de headers de cada endpoint (get_tenant_id / get_user_id), no la
 # reemplaza.
 app.include_router(health.router)

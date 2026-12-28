@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from uuid import UUID
 
 import httpx
+from platform_observability import headers_de_servicio
 
 from execution_service.auth import User
 from execution_service.config import settings
@@ -100,8 +101,7 @@ class AcademicClient:
                 "X-User-Email": como.email or "usuario@platform.internal",
                 "X-User-Roles": ",".join(roles),
             }
-        if settings.internal_service_token:
-            headers["X-Internal-Service-Token"] = settings.internal_service_token
+        headers.update(headers_de_servicio(settings, "execution"))
         return headers
 
     async def get_ejercicio(

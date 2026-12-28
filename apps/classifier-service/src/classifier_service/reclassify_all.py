@@ -54,7 +54,7 @@ import sys
 from uuid import UUID
 
 import httpx
-from platform_observability import service_token_headers
+from platform_observability import headers_de_servicio
 from sqlalchemy import text
 
 from classifier_service.config import settings
@@ -82,7 +82,7 @@ async def _run(tenant_id: UUID) -> int:
         "X-User-Email": "reclassify@platform.internal",
         "X-User-Roles": "classifier_worker",
         "content-type": "application/json",
-        **service_token_headers(settings.internal_service_token),
+        **headers_de_servicio(settings, "classifier"),
     }
 
     async with tenant_session(tenant_id) as session:

@@ -47,12 +47,14 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # No se aborta el arranque a proposito: ejecutar codigo es la funcion
     # principal y sigue siendo correcta sin esto. Pero tiene que gritar al
     # arrancar, no descubrirse contando episodios tres meses despues.
-    if not settings.internal_service_token:
+    # Sirve el token compartido o el propio del servicio (ANV5-AUTH-003).
+    if not (settings.internal_service_token or settings.internal_service_token_execution):
         logging.getLogger(__name__).error(
-            "INTERNAL_SERVICE_TOKEN vacio — los ejercicios con casos OCULTOS no van a "
-            "registrar `tests_ejecutados` en el CTR (el tutor-service los rechaza con "
-            "422 y la emision falla soft). Tiene que ser el MISMO valor que el del "
-            "tutor-service. Vigilar `execution_ctr_emissions_failed_total`."
+            "INTERNAL_SERVICE_TOKEN e INTERNAL_SERVICE_TOKEN_EXECUTION vacios — los ejercicios "
+            "con casos OCULTOS no van a registrar `tests_ejecutados` en el CTR (el "
+            "tutor-service los rechaza con 422 y la emision falla soft). El tutor-service "
+            "tiene que tener cargado el mismo valor. Vigilar "
+            "`execution_ctr_emissions_failed_total`."
         )
 
     yield

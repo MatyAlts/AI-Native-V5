@@ -4,6 +4,7 @@ from functools import lru_cache
 from typing import Self
 
 from platform_observability.arranque import exigir_configuracion
+from platform_observability.identidad_servicios import AjustesIdentidadServicios
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -14,7 +15,7 @@ SALTS_PUBLICAS = frozenset({SALT_DE_DESARROLLO, "dev_salt_change_in_production_m
 LARGO_MINIMO_SALT = 16
 
 
-class Settings(BaseSettings):
+class Settings(AjustesIdentidadServicios, BaseSettings):
     """Settings leídas de env + .env con validación."""
 
     model_config = SettingsConfigDict(
@@ -88,7 +89,12 @@ class Settings(BaseSettings):
     # configurar a los callers legítimos (gateway firmando + curls con el token)
     # y RECIÉN DESPUÉS prender este flag, o los comandos make y dashboards se
     # caen con 401.
-    require_gateway_signature: bool = Field(default=False)
+    # ANV5-AUTH-003: `require_gateway_signature` se hereda de
+    # `AjustesIdentidadServicios` y sin declarar es automatico: se exige la
+    # firma si hay `gateway_shared_secret` y el entorno no es de desarrollo.
+    # De ahi vienen tambien los tokens por servicio emisor
+    # (`internal_service_token_<emisor>`), `internal_token_solo_por_servicio`
+    # y `gateway_signature_strict_startup`.
     # Transición de la firma del gateway (ANV5-AUTH-002). El gateway firma con la
     # versión 2, que cubre también el email. Con True (default) se sigue
     # aceptando la firma vieja, para desplegar los servicios antes que el

@@ -29,7 +29,7 @@ Headers obligatorios: `X-Tenant-Id` (UUID) y `X-Caller` (nombre del servicio que
 | `POST` | `/api/v1/stream` | SSE. Pide la respuesta completa al proveedor (sin streaming, con reintentos) y recién entonces la reemite en chunks de 48 caracteres (`{"type":"token"}`), cerrando con `{"type":"done", "cost_usd", "estimated_cost_usd", "provider", "tokens_input", "tokens_output"}`: tokens y costo son los del `usage` del proveedor, y `estimated_cost_usd` repite `cost_usd`. Reserva el presupuesto antes de abrir el stream y suma uso BYOK igual que `/complete`. Si falla, emite `{"type":"error"}`. Una respuesta vacía del modelo se trata como error transitorio (HU-116). |
 | `GET` | `/api/v1/budget?feature=...` | Estado del budget del mes: `used_usd`, `limit_usd`, `remaining_usd`, `exceeded`. |
 
-**Solo entre servicios** ([`auth.require_service_token`](../../apps/ai-gateway/src/ai_gateway/auth.py)): las tres rutas exigen `X-Internal-Service-Token`; sin él o con uno equivocado responden 401. La firma del gateway no alcanza, y no depende de `REQUIRE_GATEWAY_SIGNATURE`. En desarrollo, y solo si `INTERNAL_SERVICE_TOKEN` está vacío, no se exige nada (stack local y smoke sin secretos).
+**Solo entre servicios** ([`auth.require_service_token`](../../apps/ai-gateway/src/ai_gateway/auth.py)): las tres rutas exigen `X-Internal-Service-Token`; sin él o con uno equivocado responden 401. Si el pedido trae `X-Internal-Service-Name` y el token de ese emisor está cargado, se compara contra ese token (403 si ese servicio no usa el proxy). La firma del gateway no alcanza, y no depende de `REQUIRE_GATEWAY_SIGNATURE`. En desarrollo, y solo si `INTERNAL_SERVICE_TOKEN` está vacío, no se exige nada (stack local y smoke sin secretos).
 
 `feature` es una lista cerrada: `tutor`, `correccion`, `devolucion`, `ejercicio_generator`, `tp_generator`, `episode_eje_fino`. Otro valor da 422. Es la clave del budget y la etiqueta de las métricas: al sumar un consumidor del proxy hay que sumar su feature en `routes/complete.py`.
 
@@ -90,11 +90,14 @@ Variables de [`config.py`](../../apps/ai-gateway/src/ai_gateway/config.py).
 | `BYOK_MASTER_KEY` | vacío | 32 bytes en base64 (`openssl rand -base64 32`). Sin ella el resolver salta a las keys de entorno. |
 | `BYOK_ENABLED` | `true` | En `false` el resolver usa solo las keys de entorno. |
 | `ACADEMIC_DB_URL` | `postgresql+asyncpg://academic_user:...@127.0.0.1:5432/academic_main` | Tablas BYOK. |
-| `ENVIRONMENT` | `production` | Sin declarar se asume producción. Fuera de desarrollo el servicio no arranca sin `INTERNAL_SERVICE_TOKEN`. |
-| `REQUIRE_GATEWAY_SIGNATURE` | `false` | Exige procedencia (firma del gateway o token de servicio) en BYOK. El proxy de LLM exige el token siempre. |
+| `ENVIRONMENT` | `production` | Sin declarar se asume producción. Fuera de desarrollo el servicio no arranca sin `INTERNAL_SERVICE_TOKEN` ni tokens por servicio. |
+| `REQUIRE_GATEWAY_SIGNATURE` | automático | Exige procedencia (firma del gateway o token de servicio) en BYOK. El proxy de LLM exige el token siempre. |
 | `GATEWAY_SHARED_SECRET` | vacío | Verificación de la firma HMAC del api-gateway. |
 | `GATEWAY_SIGNATURE_ACCEPT_LEGACY` | `true` | Transición de la firma del gateway (ANV5-AUTH-002). Si el pedido trae la firma versión 2 (`X-Gateway-Signature-V2`), manda ella. Si no la trae, con `true` se acepta la firma vieja, que no cubre el email, y con `false` se rechaza. Se apaga cuando gateway y servicios ya están desplegados (cierre en [api-gateway.md](api-gateway.md)). |
-| `INTERNAL_SERVICE_TOKEN` | vacío | Token que los callers directos mandan en `X-Internal-Service-Token`. Obligatorio fuera de desarrollo. |
+| `INTERNAL_SERVICE_TOKEN` | vacío | Token que los callers directos mandan en `X-Internal-Service-Token`. Obligatorio fuera de desarrollo, salvo que estén cargados los tokens por servicio. |
+| `INTERNAL_SERVICE_TOKEN_ACADEMIC`, `INTERNAL_SERVICE_TOKEN_CLASSIFIER`, `INTERNAL_SERVICE_TOKEN_EVALUATION`, `INTERNAL_SERVICE_TOKEN_TUTOR`, `INTERNAL_TOKEN_SOLO_POR_SERVICIO`, `GATEWAY_SIGNATURE_STRICT_STARTUP` | vacío, vacío, vacío, vacío, `false`, `false` | ANV5-AUTH-003. Acepta pedidos directos de academic (`INTERNAL_SERVICE_TOKEN_ACADEMIC`), classifier (`INTERNAL_SERVICE_TOKEN_CLASSIFIER`), evaluation (`INTERNAL_SERVICE_TOKEN_EVALUATION`), tutor (`INTERNAL_SERVICE_TOKEN_TUTOR`): con el token de ese emisor cargado acá, el pedido se compara contra ese token y solo puede declarar los roles de la tabla `EMISORES_ACEPTADOS` (403 si declara otro). `INTERNAL_TOKEN_SOLO_POR_SERVICIO=true` deja de aceptar el token compartido. `GATEWAY_SIGNATURE_STRICT_STARTUP=true` hace que no arranque fuera de desarrollo sin `GATEWAY_SHARED_SECRET` (por defecto arranca con un WARNING). Plan de activación en [`api-gateway.md`](api-gateway.md#identidad-entre-servicios-anv5-auth-003). |
+
+`REQUIRE_GATEWAY_SIGNATURE` sin declarar es automático (ANV5-AUTH-003): se exige la firma si el servicio tiene `GATEWAY_SHARED_SECRET` y `ENVIRONMENT` no es de desarrollo. Declarada (`true` o `false`), manda ella; `false` es la vía de escape.
 
 ## 6. Invariantes y gotchas
 
@@ -105,7 +108,7 @@ Variables de [`config.py`](../../apps/ai-gateway/src/ai_gateway/config.py).
 - **El presupuesto se reserva antes de llamar al proveedor** (`ReservaDePresupuesto`): cada pedido aparta una estimación (entrada por caracteres más `max_tokens` de salida, a USD 1 y 5 por millón) con un `INCRBYFLOAT`; si el total supera el límite, la devuelve y responde 429. Al terminar se ajusta al costo real, y si el proveedor falla se devuelve entera. Así pedidos simultáneos no pasan todos el límite. Un pedido puede pasarse del límite por la diferencia entre su costo real y lo estimado.
 - **Dos límites**: `DEFAULT_MONTHLY_BUDGET_USD` por tenant y feature, y `monthly_budget_usd` de la key si lo tiene (429 `Presupuesto mensual de la clave excedido`).
 - **Costo cobrado**: el que informa el proveedor. Si informa tokens y costo 0, se cobra por tokens a los precios por defecto. El proveedor `mock` no cuesta.
-- **La auth de procedencia de BYOK está apagada por default** (`REQUIRE_GATEWAY_SIGNATURE`). La del proxy de LLM no depende de ese flag: exige el token de servicio.
+- **La auth de procedencia de BYOK se exige por defecto con `GATEWAY_SHARED_SECRET` cargado y fuera de desarrollo** (`REQUIRE_GATEWAY_SIGNATURE` automático, ANV5-AUTH-003). La del proxy de LLM no depende de ese flag: exige el token de servicio.
 - **`max_tokens` llega a 65536** porque el generador de ejercicios necesita respuestas largas. El techo real de gasto es el budget.
 - La corrección con Active-IA no pasa por acá ([ADR-061](../adr/061-activeia-fuera-del-ai-gateway.md)).
 

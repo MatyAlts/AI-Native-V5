@@ -42,7 +42,7 @@ from ai_gateway.services.byok import (
 
 # Auth de procedencia a nivel router (A0.1): con `require_gateway_signature` ON
 # todos los endpoints BYOK exigen firma del gateway o token de service-account.
-# Con el flag OFF (default) es no-op y NO altera los checks de rol (_check_admin/
+# Cuando la firma no se exige es no-op y NO altera los checks de rol (_check_admin/
 # _check_read de F11) que siguen corriendo por debajo via las deps _get_actor*.
 router = APIRouter(
     prefix="/api/v1/byok",

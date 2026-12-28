@@ -14,18 +14,19 @@ from __future__ import annotations
 from uuid import UUID
 
 import httpx
-from platform_observability import service_token_headers
+from platform_observability import headers_de_servicio
 
 
 def _token_de_servicio() -> dict[str, str]:
     """`X-Internal-Service-Token` para las llamadas directas a otros servicios.
 
     Sin él, un servicio con `REQUIRE_GATEWAY_SIGNATURE` prendido rechaza la
-    llamada con 401 (no lleva la firma del gateway). Token vacío => `{}`.
+    llamada con 401 (no lleva la firma del gateway). Con el token propio del
+    servicio manda también su nombre (ANV5-AUTH-003). Sin token => `{}`.
     """
     from tutor_service.config import settings
 
-    return service_token_headers(settings.internal_service_token)
+    return headers_de_servicio(settings, "tutor")
 
 
 class EvaluationClient:

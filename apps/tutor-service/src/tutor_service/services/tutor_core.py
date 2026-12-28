@@ -23,7 +23,7 @@ from uuid import UUID, uuid4, uuid5
 import httpx
 from fastapi import HTTPException, status
 from platform_contracts.academic.ejercicio import DEFAULT_LANGUAGE
-from platform_observability import service_token_headers
+from platform_observability import headers_de_servicio
 
 from tutor_service.config import settings
 from tutor_service.metrics import (
@@ -2412,7 +2412,7 @@ class TutorCore:
                     "X-Tenant-Id": str(tenant_id),
                     "X-User-Email": "student@platform.internal",
                     "X-User-Roles": "estudiante",
-                    **service_token_headers(settings.internal_service_token),
+                    **headers_de_servicio(settings, "tutor"),
                 }
                 resp = await client.get(
                     f"{evaluation_url}/api/v1/entregas",

@@ -295,6 +295,14 @@ services:
       LOG_FORMAT: json
       OTEL_EXPORTER_OTLP_ENDPOINT: ""
       OTEL_SERVICE_NAME_PREFIX: platform
+      # ANV5-AUTH-003: identidad entre servicios. Sin cargar, todo sigue con
+      # el token compartido y el arranque no exige el secreto del gateway.
+      GATEWAY_SIGNATURE_STRICT_STARTUP: ${GATEWAY_SIGNATURE_STRICT_STARTUP:-false}
+      INTERNAL_TOKEN_SOLO_POR_SERVICIO: ${INTERNAL_TOKEN_SOLO_POR_SERVICIO:-false}
+      INTERNAL_SERVICE_TOKEN_ACADEMIC: ${INTERNAL_SERVICE_TOKEN_ACADEMIC:-}
+      INTERNAL_SERVICE_TOKEN_CONTENT: ${INTERNAL_SERVICE_TOKEN_CONTENT:-}
+      INTERNAL_SERVICE_TOKEN_EXECUTION: ${INTERNAL_SERVICE_TOKEN_EXECUTION:-}
+      INTERNAL_SERVICE_TOKEN_TUTOR: ${INTERNAL_SERVICE_TOKEN_TUTOR:-}
       ACADEMIC_DB_URL: postgresql+asyncpg://svc_academic:${SVC_ACADEMIC_DB_PASSWORD:?SVC_ACADEMIC_DB_PASSWORD requerido}@postgres:5432/academic_main
       # Credencial de quien migra (alembic al arrancar); el rol del servicio no
       # puede crear ni alterar tablas.
@@ -314,6 +322,12 @@ services:
       LOG_FORMAT: json
       OTEL_EXPORTER_OTLP_ENDPOINT: ""
       OTEL_SERVICE_NAME_PREFIX: platform
+      # ANV5-AUTH-003: identidad entre servicios. Sin cargar, todo sigue con
+      # el token compartido y el arranque no exige el secreto del gateway.
+      GATEWAY_SIGNATURE_STRICT_STARTUP: ${GATEWAY_SIGNATURE_STRICT_STARTUP:-false}
+      INTERNAL_TOKEN_SOLO_POR_SERVICIO: ${INTERNAL_TOKEN_SOLO_POR_SERVICIO:-false}
+      INTERNAL_SERVICE_TOKEN_EVALUATION: ${INTERNAL_SERVICE_TOKEN_EVALUATION:-}
+      INTERNAL_SERVICE_TOKEN_TUTOR: ${INTERNAL_SERVICE_TOKEN_TUTOR:-}
       ACADEMIC_DB_URL: postgresql+asyncpg://svc_evaluation:${SVC_EVALUATION_DB_PASSWORD:?SVC_EVALUATION_DB_PASSWORD requerido}@postgres:5432/academic_main
       # Su alembic (tabla alembic_version_evaluation) lee la misma variable que academic.
       ACADEMIC_MIGRATION_DB_URL: postgresql+asyncpg://postgres:${POSTGRES_PASSWORD}@postgres:5432/academic_main
@@ -341,6 +355,10 @@ services:
       LOG_FORMAT: json
       OTEL_EXPORTER_OTLP_ENDPOINT: ""
       OTEL_SERVICE_NAME_PREFIX: platform
+      # ANV5-AUTH-003: identidad entre servicios. Sin cargar, todo sigue con
+      # el token compartido y el arranque no exige el secreto del gateway.
+      GATEWAY_SIGNATURE_STRICT_STARTUP: ${GATEWAY_SIGNATURE_STRICT_STARTUP:-false}
+      INTERNAL_TOKEN_SOLO_POR_SERVICIO: ${INTERNAL_TOKEN_SOLO_POR_SERVICIO:-false}
       # Solo lee las tres bases y no migra ninguna.
       ACADEMIC_DB_URL: postgresql+asyncpg://svc_analytics:${SVC_ANALYTICS_DB_PASSWORD:?SVC_ANALYTICS_DB_PASSWORD requerido}@postgres:5432/academic_main
       CTR_STORE_URL: postgresql+asyncpg://svc_analytics:${SVC_ANALYTICS_DB_PASSWORD:?SVC_ANALYTICS_DB_PASSWORD requerido}@postgres:5432/ctr_store
@@ -362,6 +380,12 @@ services:
       LOG_FORMAT: json
       OTEL_EXPORTER_OTLP_ENDPOINT: ""
       OTEL_SERVICE_NAME_PREFIX: platform
+      # ANV5-AUTH-003: identidad entre servicios. Sin cargar, todo sigue con
+      # el token compartido y el arranque no exige el secreto del gateway.
+      GATEWAY_SIGNATURE_STRICT_STARTUP: ${GATEWAY_SIGNATURE_STRICT_STARTUP:-false}
+      INTERNAL_TOKEN_SOLO_POR_SERVICIO: ${INTERNAL_TOKEN_SOLO_POR_SERVICIO:-false}
+      INTERNAL_SERVICE_TOKEN_TUTOR: ${INTERNAL_SERVICE_TOKEN_TUTOR:-}
+      INTERNAL_SERVICE_TOKEN_EXECUTION: ${INTERNAL_SERVICE_TOKEN_EXECUTION:-}
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
       AI_GATEWAY_URL: http://ai-gateway:8011
       ACADEMIC_SERVICE_URL: http://academic-service:8002
@@ -387,6 +411,12 @@ services:
       LOG_FORMAT: json
       OTEL_EXPORTER_OTLP_ENDPOINT: ""
       OTEL_SERVICE_NAME_PREFIX: platform
+      # ANV5-AUTH-003: identidad entre servicios. Sin cargar, todo sigue con
+      # el token compartido y el arranque no exige el secreto del gateway.
+      GATEWAY_SIGNATURE_STRICT_STARTUP: ${GATEWAY_SIGNATURE_STRICT_STARTUP:-false}
+      INTERNAL_TOKEN_SOLO_POR_SERVICIO: ${INTERNAL_TOKEN_SOLO_POR_SERVICIO:-false}
+      INTERNAL_SERVICE_TOKEN_CLASSIFIER: ${INTERNAL_SERVICE_TOKEN_CLASSIFIER:-}
+      INTERNAL_SERVICE_TOKEN_TUTOR: ${INTERNAL_SERVICE_TOKEN_TUTOR:-}
       # El ctr-service lee CTR_DB_URL (config.py y alembic/env.py), no CTR_STORE_URL.
       CTR_DB_URL: postgresql+asyncpg://svc_ctr:${SVC_CTR_DB_PASSWORD:?SVC_CTR_DB_PASSWORD requerido}@postgres:5432/ctr_store
       CTR_MIGRATION_DB_URL: postgresql+asyncpg://postgres:${POSTGRES_PASSWORD}@postgres:5432/ctr_store
@@ -426,6 +456,12 @@ services:
       LOG_FORMAT: json
       OTEL_EXPORTER_OTLP_ENDPOINT: ""
       OTEL_SERVICE_NAME_PREFIX: platform
+      # ANV5-AUTH-003: identidad entre servicios. Sin cargar, todo sigue con
+      # el token compartido y el arranque no exige el secreto del gateway.
+      GATEWAY_SIGNATURE_STRICT_STARTUP: ${GATEWAY_SIGNATURE_STRICT_STARTUP:-false}
+      INTERNAL_TOKEN_SOLO_POR_SERVICIO: ${INTERNAL_TOKEN_SOLO_POR_SERVICIO:-false}
+      INTERNAL_SERVICE_TOKEN_CLASSIFIER: ${INTERNAL_SERVICE_TOKEN_CLASSIFIER:-}
+      INTERNAL_SERVICE_TOKEN_ACADEMIC: ${INTERNAL_SERVICE_TOKEN_ACADEMIC:-}
       CLASSIFIER_DB_URL: postgresql+asyncpg://svc_classifier:${SVC_CLASSIFIER_DB_PASSWORD:?SVC_CLASSIFIER_DB_PASSWORD requerido}@postgres:5432/classifier_db
       CLASSIFIER_MIGRATION_DB_URL: postgresql+asyncpg://postgres:${POSTGRES_PASSWORD}@postgres:5432/classifier_db
       REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/0
@@ -447,6 +483,13 @@ services:
       LOG_FORMAT: json
       OTEL_EXPORTER_OTLP_ENDPOINT: ""
       OTEL_SERVICE_NAME_PREFIX: platform
+      # ANV5-AUTH-003: identidad entre servicios. Sin cargar, todo sigue con
+      # el token compartido y el arranque no exige el secreto del gateway.
+      GATEWAY_SIGNATURE_STRICT_STARTUP: ${GATEWAY_SIGNATURE_STRICT_STARTUP:-false}
+      INTERNAL_TOKEN_SOLO_POR_SERVICIO: ${INTERNAL_TOKEN_SOLO_POR_SERVICIO:-false}
+      INTERNAL_SERVICE_TOKEN_CONTENT: ${INTERNAL_SERVICE_TOKEN_CONTENT:-}
+      INTERNAL_SERVICE_TOKEN_ACADEMIC: ${INTERNAL_SERVICE_TOKEN_ACADEMIC:-}
+      INTERNAL_SERVICE_TOKEN_TUTOR: ${INTERNAL_SERVICE_TOKEN_TUTOR:-}
       CONTENT_DB_URL: postgresql+asyncpg://svc_content:${SVC_CONTENT_DB_PASSWORD:?SVC_CONTENT_DB_PASSWORD requerido}@postgres:5432/content_db
       CONTENT_MIGRATION_DB_URL: postgresql+asyncpg://postgres:${POSTGRES_PASSWORD}@postgres:5432/content_db
       # platform_ops.storage.build_storage lee STORAGE y S3_*, no MINIO_*.
@@ -474,6 +517,13 @@ services:
       LOG_FORMAT: json
       OTEL_EXPORTER_OTLP_ENDPOINT: ""
       OTEL_SERVICE_NAME_PREFIX: platform
+      # ANV5-AUTH-003: identidad entre servicios. Sin cargar, todo sigue con
+      # el token compartido y el arranque no exige el secreto del gateway.
+      GATEWAY_SIGNATURE_STRICT_STARTUP: ${GATEWAY_SIGNATURE_STRICT_STARTUP:-false}
+      INTERNAL_TOKEN_SOLO_POR_SERVICIO: ${INTERNAL_TOKEN_SOLO_POR_SERVICIO:-false}
+      INTERNAL_SERVICE_TOKEN_ACADEMIC: ${INTERNAL_SERVICE_TOKEN_ACADEMIC:-}
+      INTERNAL_SERVICE_TOKEN_EVALUATION: ${INTERNAL_SERVICE_TOKEN_EVALUATION:-}
+      INTERNAL_SERVICE_TOKEN_TUTOR: ${INTERNAL_SERVICE_TOKEN_TUTOR:-}
       PROMPTS_REPO_PATH: /var/lib/platform/prompts
     volumes:
       - ./prompts:/var/lib/platform/prompts:ro
@@ -489,6 +539,14 @@ services:
       LOG_FORMAT: json
       OTEL_EXPORTER_OTLP_ENDPOINT: ""
       OTEL_SERVICE_NAME_PREFIX: platform
+      # ANV5-AUTH-003: identidad entre servicios. Sin cargar, todo sigue con
+      # el token compartido y el arranque no exige el secreto del gateway.
+      GATEWAY_SIGNATURE_STRICT_STARTUP: ${GATEWAY_SIGNATURE_STRICT_STARTUP:-false}
+      INTERNAL_TOKEN_SOLO_POR_SERVICIO: ${INTERNAL_TOKEN_SOLO_POR_SERVICIO:-false}
+      INTERNAL_SERVICE_TOKEN_ACADEMIC: ${INTERNAL_SERVICE_TOKEN_ACADEMIC:-}
+      INTERNAL_SERVICE_TOKEN_CLASSIFIER: ${INTERNAL_SERVICE_TOKEN_CLASSIFIER:-}
+      INTERNAL_SERVICE_TOKEN_EVALUATION: ${INTERNAL_SERVICE_TOKEN_EVALUATION:-}
+      INTERNAL_SERVICE_TOKEN_TUTOR: ${INTERNAL_SERVICE_TOKEN_TUTOR:-}
       # BYOK master key — encripta BYOKKey.encrypted_value (AES-256-GCM).
       # Generar con: openssl rand -base64 32. NUNCA loggear, NUNCA versionar.
       BYOK_MASTER_KEY: ${BYOK_MASTER_KEY:?BYOK_MASTER_KEY requerido (32 bytes base64)}

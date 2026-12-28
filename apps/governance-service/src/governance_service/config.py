@@ -2,11 +2,12 @@
 
 from functools import lru_cache
 
+from platform_observability.identidad_servicios import AjustesIdentidadServicios
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
-class Settings(BaseSettings):
+class Settings(AjustesIdentidadServicios, BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
     service_name: str = "governance-service"
@@ -49,7 +50,12 @@ class Settings(BaseSettings):
     # configurar a los callers legítimos (gateway firmando + tutor mandando el
     # token) y RECIÉN DESPUÉS prender este flag, o se cae el arranque de
     # episodios.
-    require_gateway_signature: bool = Field(default=False)
+    # ANV5-AUTH-003: `require_gateway_signature` se hereda de
+    # `AjustesIdentidadServicios` y sin declarar es automatico: se exige la
+    # firma si hay `gateway_shared_secret` y el entorno no es de desarrollo.
+    # De ahi vienen tambien los tokens por servicio emisor
+    # (`internal_service_token_<emisor>`), `internal_token_solo_por_servicio`
+    # y `gateway_signature_strict_startup`.
     # Transición de la firma del gateway (ANV5-AUTH-002). El gateway firma con la
     # versión 2, que cubre también el email. Con True (default) se sigue
     # aceptando la firma vieja, para desplegar los servicios antes que el
