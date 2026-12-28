@@ -46,14 +46,14 @@ Todas las rutas (salvo health) leen la identidad de los headers del [api-gateway
 | Método | Ruta | Permiso | Qué hace |
 |---|---|---|---|
 | `POST`, `GET` | `/api/v1/comisiones` | `comision:create/read` | Alta y listado (filtros `materia_id`, `periodo_id`). El listado general es para supervisión (`superadmin`, `docente_admin`); el resto recibe lista vacía y pide las suyas por `/comisiones/mis`. |
-| `POST` | `/api/v1/comisiones/join` | autenticado | Auto-inscripción con `invite_code`. Inscribe solo al caller y reactiva una inscripción borrada si existe. Rate limit por actor y por código (Redis). La respuesta no incluye el `invite_code`. |
+| `POST` | `/api/v1/comisiones/join` | autenticado | Auto-inscripción con `invite_code`. Inscribe solo al caller y reactiva una inscripción borrada si existe. El código solo no alcanza: 409 `{code: "periodo_cerrado"}` si el período de la comisión está cerrado o pasó su `fecha_fin` (hora de Argentina; antes de `fecha_inicio` se permite), 409 `{code: "comision_completa"}` si las inscripciones vivas llegaron a `cupo_maximo` (se cuenta con la fila de la comisión bloqueada), y 403 `{code: "baja_por_docente"}` si al alumno lo dio de baja el staff. Quien ya está inscripto recibe 200 sin pasar por esos controles. Rate limit por actor y por código (Redis). La respuesta no incluye el `invite_code`. |
 | `GET` | `/api/v1/comisiones/mis` | `comision:read` | Comisiones donde el caller está en `usuarios_comision` (docentes). No incluye inscripciones de alumnos: para eso, `GET /materias/mias`. |
 | `GET/PATCH/DELETE` | `/api/v1/comisiones/{id}` | `comision:*` | Detalle, edición, baja lógica. |
 | `GET` | `/api/v1/comisiones/{id}/config-hashes` | `comision:read` | Hashes de configuración vigentes (consulta al classifier). |
 | `GET`, `PUT` | `/api/v1/comisiones/{id}/bienvenida` | `GET`: `comision:read` + inscripción o membresía; `PUT`: `unidad:update` + membresía | HTML de bienvenida del campus (HU-033). |
 | `GET`, `POST`, `DELETE` | `/api/v1/comisiones/{id}/docentes[/{uc_id}]` | `usuario_comision:*` | Equipo docente. |
 | `DELETE` | `/api/v1/comisiones/{id}/inscripcion` | autenticado | El alumno sale de la comisión (HU-096): baja lógica de su propia inscripción, auditada como `inscripcion.self_delete`. |
-| `GET`, `POST`, `DELETE` | `/api/v1/comisiones/{id}/inscripciones[/{insc_id}]` | `inscripcion:*` | Inscripciones. Un no privilegiado solo ve la propia. |
+| `GET`, `POST`, `DELETE` | `/api/v1/comisiones/{id}/inscripciones[/{insc_id}]` | `inscripcion:*` | Inscripciones. Un no privilegiado solo ve la propia. El `DELETE` (baja por staff) deja además `estado="baja"`: esa inscripción no se reactiva con el código. El `POST` reactiva la fila borrada del alumno si existe, en vez de insertar otra. |
 | `GET` | `/api/v1/comisiones/{id}/students/profiles` | rol `docente`/`docente_admin`/`superadmin` | Nombre y email de los alumnos. |
 | `POST` | `/api/v1/users/me/profile` | autenticado | El alumno registra su nombre y email al loguearse. |
 

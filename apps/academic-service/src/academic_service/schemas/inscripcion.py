@@ -14,6 +14,9 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+# Estados que puede devolver el servicio: los que acepta un pedido más `baja`.
+EstadoDeSalida = Literal["activa", "cursando", "aprobado", "desaprobado", "abandono", "baja"]
+
 
 class InscripcionBase(BaseModel):
     rol: Literal["regular", "oyente", "reinscripcion"] = "regular"
@@ -60,6 +63,12 @@ class InscripcionOut(InscripcionBase):
     introduce error. Mismo patrón que `CalificacionOut.nota_final` (entregas,
     sprint 2026-05-17) — replicado acá para la nota de cursada.
     """
+
+    # Admite además `baja`: lo pone el servicio cuando el staff da de baja una
+    # inscripción (`remove_inscripcion`). No se puede cargar desde un pedido.
+    # mypy objeta ampliar el tipo del campo heredado; para Pydantic es válido,
+    # y es lo que se busca: la salida admite un valor que la entrada no.
+    estado: EstadoDeSalida = "activa"  # type: ignore[assignment]
 
     model_config = ConfigDict(from_attributes=True)
 
