@@ -361,6 +361,8 @@ def _try_instrument_redis() -> None:
 
 def _setup_sentry(config: ObservabilityConfig) -> None:
     """Captura errores críticos a Sentry."""
+    from platform_observability.sentry_filtro import limpiar_evento
+
     try:
         import sentry_sdk
     except ImportError:
@@ -386,6 +388,9 @@ def _setup_sentry(config: ObservabilityConfig) -> None:
         # Las variables locales de un stack trace pueden traer el código o el
         # prompt del alumno (send_default_pii no lo cubre).
         include_local_variables=False,
+        # El texto de una excepcion puede traer esos mismos datos.
+        before_send=limpiar_evento,
+        max_breadcrumbs=0,
     )
     # Tag para filtrar por servicio en el dashboard de Sentry (un proyecto,
     # 12 servicios).
