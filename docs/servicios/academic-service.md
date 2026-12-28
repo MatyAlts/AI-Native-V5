@@ -47,7 +47,7 @@ Todas las rutas (salvo health) leen la identidad de los headers del [api-gateway
 |---|---|---|---|
 | `POST`, `GET` | `/api/v1/comisiones` | `comision:create/read` | Alta y listado (filtros `materia_id`, `periodo_id`). El listado general es para supervisión (`superadmin`, `docente_admin`); el resto recibe lista vacía y pide las suyas por `/comisiones/mis`. |
 | `POST` | `/api/v1/comisiones/join` | autenticado | Auto-inscripción con `invite_code`. Inscribe solo al caller y reactiva una inscripción borrada si existe. Rate limit por actor y por código (Redis). La respuesta no incluye el `invite_code`. |
-| `GET` | `/api/v1/comisiones/mis` | `comision:read` | Comisiones donde el caller está en `usuarios_comision` (docentes). No incluye inscripciones de alumnos: para eso, `GET /materias/mias`. |
+| `GET` | `/api/v1/comisiones/mis` | `comision:read` | Comisiones donde el caller está en `usuarios_comision` (docentes) con la asignación **vigente**: no borrada y con `fecha_hasta` nula o no vencida. No incluye inscripciones de alumnos: para eso, `GET /materias/mias`. |
 | `GET/PATCH/DELETE` | `/api/v1/comisiones/{id}` | `comision:*` | Detalle, edición, baja lógica. |
 | `GET` | `/api/v1/comisiones/{id}/config-hashes` | `comision:read` | Hashes de configuración vigentes (consulta al classifier). |
 | `GET`, `PUT` | `/api/v1/comisiones/{id}/bienvenida` | `GET`: `comision:read` + inscripción o membresía; `PUT`: `unidad:update` + membresía | HTML de bienvenida del campus (HU-033). |

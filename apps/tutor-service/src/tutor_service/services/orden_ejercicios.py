@@ -13,6 +13,7 @@ de la entrega (dicts con `orden` y `completado`).
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
+from datetime import UTC, date, datetime
 from typing import Any
 
 
@@ -60,9 +61,43 @@ def es_admin(roles: Iterable[str]) -> bool:
     return any(r in ROLES_ADMIN for r in roles)
 
 
-def es_docente_de_la_comision(user_id: object, docentes: Iterable[Mapping[str, Any]]) -> bool:
+def _asignacion_vencida(docente: Mapping[str, Any], hoy: date) -> bool:
+    """True si la asignacion tiene `fecha_hasta` y ya paso.
+
+    El listado del academic-service trae tambien las asignaciones vencidas (es
+    el que usa el administrador para gestionarlas), asi que la vigencia se mira
+    aca. Una fecha que no se puede leer cuenta como vencida: ante la duda, no
+    es staff.
+    """
+    hasta = docente.get("fecha_hasta")
+    if hasta is None:
+        return False
+    try:
+        return date.fromisoformat(str(hasta)[:10]) < hoy
+    except ValueError:
+        return True
+
+
+def es_docente_de_la_comision(
+    user_id: object,
+    docentes: Iterable[Mapping[str, Any]],
+    *,
+    hoy: date | None = None,
+) -> bool:
     """True si `user_id` figura en `docentes` (la lista de `usuarios_comision`
-    de la comision, con la forma de `UsuarioComisionOut`). Un docente asignado
-    que todavia no se logueo viene con `user_id` None: no matchea a nadie."""
+    de la comision, con la forma de `UsuarioComisionOut`) con una asignacion
+    vigente. Un docente asignado que todavia no se logueo viene con `user_id`
+    None: no matchea a nadie. Una asignacion con `fecha_hasta` vencida tampoco:
+    es el mismo criterio que `platform_contracts.academic.membresia`.
+
+    `hoy` es la fecha de corte; por defecto, la de hoy en UTC, que es la que
+    usa la base (`CURRENT_DATE`) en el resto de los servicios.
+    """
     buscado = str(user_id)
-    return any(d.get("user_id") is not None and str(d.get("user_id")) == buscado for d in docentes)
+    corte = hoy or datetime.now(UTC).date()
+    return any(
+        d.get("user_id") is not None
+        and str(d.get("user_id")) == buscado
+        and not _asignacion_vencida(d, corte)
+        for d in docentes
+    )

@@ -32,6 +32,7 @@ from uuid import UUID
 import structlog
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from fastapi.concurrency import run_in_threadpool
+from platform_contracts.academic.membresia import ASIGNACION_VIGENTE_SQL
 from sqlalchemy import Table, and_, bindparam, exists, func, not_, select, text
 from sqlalchemy import update as sa_update
 from sqlalchemy.exc import IntegrityError
@@ -365,7 +366,7 @@ async def _condiciones_de_listado(
         rows_c = await db.execute(
             text(
                 "SELECT comision_id FROM usuarios_comision "
-                "WHERE user_id = :uid AND deleted_at IS NULL"
+                f"WHERE user_id = :uid AND {ASIGNACION_VIGENTE_SQL}"
             ),
             {"uid": str(user.id)},
         )
@@ -1690,8 +1691,7 @@ async def _assert_puede_empezar(
     staff = await db.execute(
         text(
             "SELECT 1 FROM usuarios_comision "
-            "WHERE user_id = :uid AND comision_id = :cid AND deleted_at IS NULL "
-            "AND (fecha_hasta IS NULL OR fecha_hasta >= CURRENT_DATE)"
+            f"WHERE user_id = :uid AND comision_id = :cid AND {ASIGNACION_VIGENTE_SQL}"
         ),
         params,
     )
@@ -1851,7 +1851,7 @@ async def _assert_comision_visible(db: AsyncSession, entrega: Entrega, user: Use
     rows = await db.execute(
         text(
             "SELECT 1 FROM usuarios_comision "
-            "WHERE user_id = :uid AND comision_id = :cid AND deleted_at IS NULL"
+            f"WHERE user_id = :uid AND comision_id = :cid AND {ASIGNACION_VIGENTE_SQL}"
         ),
         {"uid": str(user.id), "cid": str(entrega.comision_id)},
     )
@@ -1901,8 +1901,7 @@ async def _assert_docente_de_la_comision(db: AsyncSession, comision_id: UUID, us
     rows = await db.execute(
         text(
             "SELECT 1 FROM usuarios_comision "
-            "WHERE user_id = :uid AND comision_id = :cid AND deleted_at IS NULL "
-            "AND (fecha_hasta IS NULL OR fecha_hasta >= CURRENT_DATE)"
+            f"WHERE user_id = :uid AND comision_id = :cid AND {ASIGNACION_VIGENTE_SQL}"
         ),
         {"uid": str(user.id), "cid": str(comision_id)},
     )
