@@ -146,7 +146,7 @@ class Settings(BaseSettings):
     # de trabajo: una por episodio que se está clasificando en este proceso.
     # Es también el tope de clasificaciones simultáneas por proceso; las que
     # no entran esperan su turno y, pasado el plazo de arriba, van al barrido.
-    clasificacion_lock_conexiones: int = Field(default=6, gt=0)
+    clasificacion_lock_conexiones: int = Field(default=12, gt=0)
 
     # ── Barrido de pendientes (HU-051, `services/barrido.py`) ────────────────
     # Reintenta los episodios a los que el POST respondió 202 (el CTR no había
