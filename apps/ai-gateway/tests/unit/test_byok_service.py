@@ -25,6 +25,8 @@ from ai_gateway.services import byok as byok_module
 from ai_gateway.services.byok import (
     BYOKConflictError,
     BYOKKey,
+    _datos_asociados,
+    _descifrar_fila,
     _env_fallback_key,
     _get_master_key_bytes,
     _key_to_dict,
@@ -33,6 +35,7 @@ from ai_gateway.services.byok import (
     get_byok_key_usage,
     increment_env_fallback_usage,
     list_byok_keys,
+    recifrar_catalogo,
     resolve_byok_key,
     revoke_byok_key,
     rotate_byok_key,
@@ -514,6 +517,13 @@ async def test_create_happy_path_persiste_key(monkeypatch) -> None:
     assert row.scope_type == "tenant"
     assert row.scope_id is None
     assert row.fingerprint_last4 == "1234"
+    # ANV5-CRYPTO-001: lo nuevo se escribe en el formato con datos asociados,
+    # atado al tenant, al id y al proveedor de la fila.
+    from platform_ops.crypto import PREFIJO_V2
+
+    assert row.id is not None
+    assert row.encrypted_value.startswith(PREFIJO_V2)
+    assert _descifrar_fila(row, b"\x42" * 32) == "sk-ant-secretvalue1234"
 
 
 async def test_create_segunda_key_activa_raise_conflict(monkeypatch) -> None:
@@ -697,10 +707,168 @@ async def test_rotate_happy_path_actualiza_fingerprint(monkeypatch) -> None:
     assert row.encrypted_value != b"\x00" * 32
     assert row.fingerprint_last4 == "WXYZ"
 
-    # Roundtrip: el nuevo encrypted decifra al new_pt
-    from platform_ops.crypto import decrypt
+    # Roundtrip: el nuevo encrypted decifra al new_pt, en el formato con
+    # datos asociados de ESA fila (ANV5-CRYPTO-001). Antes este test
+    # descifraba sin datos asociados, que es justo lo que dejo de valer.
+    from platform_ops.crypto import FORMATO_CON_DATOS_ASOCIADOS, decrypt_con_formato
 
-    assert decrypt(row.encrypted_value, raw).decode() == new_pt
+    plaintext, formato = decrypt_con_formato(
+        row.encrypted_value, raw, _datos_asociados(tenant_id, row.id, row.provider)
+    )
+    assert plaintext.decode() == new_pt
+    assert formato == FORMATO_CON_DATOS_ASOCIADOS
+
+
+# ── Datos asociados del cifrado (ANV5-CRYPTO-001) ──────────────────────
+
+
+def _fila_cifrada_en_formato_nuevo(
+    raw_key: bytes, plaintext: str = "sk-atada-a-su-fila"
+) -> BYOKKey:
+    from platform_ops.crypto import encrypt
+
+    row = _make_byok_row(scope_type="tenant", scope_id=None, encrypted=b"")
+    row.encrypted_value = encrypt(
+        plaintext.encode(), raw_key, _datos_asociados(row.tenant_id, row.id, row.provider)
+    )
+    return row
+
+
+def test_descifrar_fila_en_formato_nuevo() -> None:
+    raw = b"\x42" * 32
+    row = _fila_cifrada_en_formato_nuevo(raw)
+    assert _descifrar_fila(row, raw) == "sk-atada-a-su-fila"
+
+
+@pytest.mark.parametrize("campo", ["id", "tenant_id", "provider"])
+def test_valor_movido_a_otra_fila_no_descifra(campo: str) -> None:
+    """Descifrar con otro `key_id`, otro tenant u otro proveedor falla."""
+    from platform_ops.crypto import CryptoError
+
+    raw = b"\x42" * 32
+    origen = _fila_cifrada_en_formato_nuevo(raw)
+    destino = _make_byok_row(scope_type="tenant", scope_id=None, encrypted=origen.encrypted_value)
+    destino.id = origen.id
+    destino.tenant_id = origen.tenant_id
+    destino.provider = origen.provider
+    assert _descifrar_fila(destino, raw) == "sk-atada-a-su-fila"
+
+    setattr(destino, campo, "openai" if campo == "provider" else uuid4())
+    with pytest.raises(CryptoError):
+        _descifrar_fila(destino, raw)
+
+
+async def test_resolve_no_usa_un_valor_copiado_de_otra_fila(monkeypatch) -> None:
+    """El resolver no entrega una key cuyo valor fue copiado desde otra fila."""
+    raw = _setup_master_key(monkeypatch)
+    monkeypatch.setattr(byok_module.settings, "anthropic_api_key", "sk-env-de-respaldo")
+    origen = _fila_cifrada_en_formato_nuevo(raw, "sk-de-otro-tenant")
+    destino = _make_byok_row(scope_type="tenant", scope_id=None, encrypted=origen.encrypted_value)
+    sm, _ = _build_mock_session([destino])
+    monkeypatch.setattr(byok_module, "_get_sessionmaker", lambda: sm)
+
+    result = await resolve_byok_key(destino.tenant_id, "anthropic")
+    assert result is not None
+    assert result.scope_resolved == "env_fallback"
+    assert result.plaintext == "sk-env-de-respaldo"
+
+
+def test_valor_en_formato_viejo_se_lee_y_queda_avisado(caplog) -> None:
+    """Lo cifrado antes del cambio (sin datos asociados) se sigue leyendo."""
+    from platform_ops.crypto import encrypt
+
+    raw = b"\x42" * 32
+    row = _make_byok_row(
+        scope_type="tenant", scope_id=None, encrypted=encrypt(b"sk-guardada-antes-WXYZ", raw)
+    )
+    with caplog.at_level("WARNING", logger=byok_module.logger.name):
+        assert _descifrar_fila(row, raw) == "sk-guardada-antes-WXYZ"
+    avisos = [r.getMessage() for r in caplog.records if "byok_formato_viejo" in r.getMessage()]
+    assert len(avisos) == 1
+    assert str(row.id) in avisos[0]
+    assert "sk-guardada" not in caplog.text
+
+
+def test_valor_en_formato_nuevo_no_avisa(caplog) -> None:
+    raw = b"\x42" * 32
+    row = _fila_cifrada_en_formato_nuevo(raw)
+    with caplog.at_level("WARNING", logger=byok_module.logger.name):
+        _descifrar_fila(row, raw)
+    assert "byok_formato_viejo" not in caplog.text
+
+
+# ── recifrar_catalogo ──────────────────────────────────────────────────
+
+
+def _sesion_con_filas(monkeypatch, rows: list[BYOKKey]) -> Any:
+    session_mock = AsyncMock()
+    result_mock = MagicMock()
+    result_mock.scalars = MagicMock(return_value=MagicMock(all=lambda: rows))
+    session_mock.execute = AsyncMock(return_value=result_mock)
+    session_mock.commit = AsyncMock()
+
+    @asynccontextmanager
+    async def _ctx():
+        yield session_mock
+
+    monkeypatch.setattr(byok_module, "_get_sessionmaker", lambda: MagicMock(side_effect=_ctx))
+    return session_mock
+
+
+def _filas_mezcladas(raw: bytes) -> tuple[BYOKKey, BYOKKey, BYOKKey, BYOKKey]:
+    from platform_ops.crypto import encrypt
+
+    vieja = _make_byok_row(
+        scope_type="tenant", scope_id=None, encrypted=encrypt(b"sk-vieja-12345", raw)
+    )
+    nueva = _fila_cifrada_en_formato_nuevo(raw)
+    sentinela = _make_byok_row(scope_type="tenant", scope_id=None, encrypted=b"")
+    rota = _make_byok_row(scope_type="tenant", scope_id=None, encrypted=b"\x00" * 40)
+    return vieja, nueva, sentinela, rota
+
+
+async def test_recifrar_dry_run_cuenta_y_no_escribe(monkeypatch) -> None:
+    raw = _setup_master_key(monkeypatch)
+    vieja, nueva, sentinela, rota = _filas_mezcladas(raw)
+    antes = [bytes(r.encrypted_value) for r in (vieja, nueva, sentinela, rota)]
+    session = _sesion_con_filas(monkeypatch, [vieja, nueva, sentinela, rota])
+
+    cuenta = await recifrar_catalogo(uuid4(), dry_run=True)
+
+    assert cuenta == {"ya_nuevas": 1, "recifradas": 1, "sin_valor": 1, "con_error": 1}
+    assert [bytes(r.encrypted_value) for r in (vieja, nueva, sentinela, rota)] == antes
+    session.commit.assert_not_awaited()
+
+
+async def test_recifrar_aplica_y_es_idempotente(monkeypatch) -> None:
+    from platform_ops.crypto import PREFIJO_V2
+
+    raw = _setup_master_key(monkeypatch)
+    vieja, nueva, sentinela, rota = _filas_mezcladas(raw)
+    valor_nueva = bytes(nueva.encrypted_value)
+    valor_rota = bytes(rota.encrypted_value)
+    session = _sesion_con_filas(monkeypatch, [vieja, nueva, sentinela, rota])
+
+    cuenta = await recifrar_catalogo(uuid4(), dry_run=False)
+    assert cuenta == {"ya_nuevas": 1, "recifradas": 1, "sin_valor": 1, "con_error": 1}
+    assert vieja.encrypted_value.startswith(PREFIJO_V2)
+    assert _descifrar_fila(vieja, raw) == "sk-vieja-12345"
+    assert bytes(nueva.encrypted_value) == valor_nueva
+    assert bytes(rota.encrypted_value) == valor_rota
+    assert sentinela.encrypted_value == b""
+    session.commit.assert_awaited_once()
+
+    valor_recifrado = bytes(vieja.encrypted_value)
+    segunda = await recifrar_catalogo(uuid4(), dry_run=False)
+    assert segunda == {"ya_nuevas": 2, "recifradas": 0, "sin_valor": 1, "con_error": 1}
+    assert bytes(vieja.encrypted_value) == valor_recifrado
+    session.commit.assert_awaited_once()
+
+
+async def test_recifrar_sin_master_key_raise(monkeypatch) -> None:
+    monkeypatch.setattr(byok_module.settings, "byok_master_key", "")
+    with pytest.raises(ValueError, match="BYOK_MASTER_KEY"):
+        await recifrar_catalogo(uuid4())
 
 
 # ── revoke_byok_key ────────────────────────────────────────────────────
