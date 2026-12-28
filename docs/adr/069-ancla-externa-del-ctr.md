@@ -56,7 +56,15 @@ despliegue actual ya la cumple: hay una institución, una clave y un journal.
 - Solo `episodio_cerrado` la dispara. Después de guardar el evento, el worker
   del CTR publica en el stream `attestation.requests` el `episode_id`, el
   `tenant_id`, el `final_chain_hash`, el `total_events` y el
-  `ts_episode_closed`.
+  `ts_episode_closed`. El pedido se arma con lo guardado, no con el mensaje:
+  el tenant sale de la fila del episodio y el hash final, de la cola de la
+  cadena releída de la base (ANV5-CTR-002).
+- El pedido lleva un HMAC del ctr-service (`ATTESTATION_REQUEST_HMAC_KEY`). Con
+  la clave cargada, el servicio de attestation no firma un pedido sin MAC o
+  con MAC inválido. Sin la clave firma como antes y avisa en el log.
+- Hay una attestation por episodio: un pedido repetido con los mismos datos no
+  agrega otra línea, y uno con datos distintos para un episodio ya atestado no
+  se firma.
 - El `integrity-attestation-service` firma el buffer canónico de la RN-128
   (`episode_id|tenant_id|final_chain_hash|total_events|ts_episode_closed|schema_version`)
   y agrega una línea a `attestations-YYYY-MM-DD.jsonl`, con el identificador
@@ -81,10 +89,12 @@ despliegue actual ya la cumple: hay una institución, una clave y un journal.
 
 ### 3. Qué no garantiza
 
-- **Nada sobre lo que pasó antes de la firma.** El servicio firma lo que le
-  piden: no coteja el hash contra la base ni contra un estado anterior. Un
-  episodio alterado antes de cerrarse, o un pedido falso puesto en el stream,
-  se firma igual (ANV5-CTR-004).
+- **Nada sobre lo que pasó antes de la firma.** El servicio de attestation no
+  lee la base del CTR: confía en que el pedido autenticado trae el hash
+  guardado. Un episodio alterado antes de cerrarse se firma igual, y quien
+  tenga la clave del MAC puede pedir la firma de un episodio que no existe
+  (ANV5-CTR-004). Sin `ATTESTATION_REQUEST_HMAC_KEY` cargada, cualquier proceso
+  con acceso al Redis puede hacerlo.
 - **Nada sobre episodios sin attestation.** Los abandonados no la piden, y un
   pedido perdido deja un episodio cerrado sin ancla. La ausencia no se detecta
   sola: falta el proceso que cruce base y journal.
@@ -119,8 +129,12 @@ Para sumar un segundo tenant:
 
 No depende del segundo tenant y va en cambios aparte:
 
-- Cotejar antes de firmar (que el hash pedido sea el de la base, leído por un
-  camino que el emisor del pedido no controle).
+- Cotejar contra la base antes de firmar, por un camino que el emisor del
+  pedido no controle. Hoy el cotejo es contra el propio journal (una
+  attestation por episodio) y el pedido viene autenticado, pero lo arma el
+  mismo servicio que escribe la base.
+- Cerrar la transición del MAC: cargar la clave en los dos servicios y poner
+  `ATTESTATION_REQUIRE_REQUEST_MAC=true`.
 - Encadenar el journal, para que borrar una línea se note.
 - Un proceso periódico que cruce el journal con la base en los dos sentidos:
   episodios cerrados sin attestation y attestations cuyo hash ya no coincide.

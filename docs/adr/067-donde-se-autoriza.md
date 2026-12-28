@@ -170,8 +170,8 @@ Contradice el punto 4 y hay que cambiarlo junto con la policy
 | tutor-service | `tutor:session:`, `tutor:seq:`, `tutor:seen:`, `tutor:abandono:`, `tutor:distraction:`, `tutor:overuse:` + `episode_id` | No | El `episode_id` es un UUID al azar; el estado de sesión guarda `tenant_id` y dueño, y cada emisión comprueba el dueño | **No se cambia**: son sesiones y contadores de `seq` vivos. Cambiar el formato al desplegar deja episodios abiertos sin sesión y sin contador, y un `seq` repetido marca el episodio `integrity_compromised` |
 | tutor-service | `tutor:msg_rate:<user_id>` | No | El `user_id` es de un solo tenant | Se deja. Revisar si un mismo `user_id` pudiera existir en dos tenants |
 | api-gateway, academic-service | `ratelimit:*` por usuario o IP | No | El `user_id` | Se deja |
-| ctr-service | Streams `ctr.p0` a `ctr.p7`, `ctr.dead`, `attestation.requests` | En el mensaje | El worker toma el tenant del mensaje | Pendiente aparte (ANV5-CTR-002, ADR-068) |
-| ai-gateway | Caché de respuestas | No | Nada | Se le agrega el tenant en otro cambio (ANV5-CRYPTO-001) |
+| ctr-service | Streams `ctr.p0` a `ctr.p7`, `ctr.dead`, `attestation.requests` | En el mensaje | Para un episodio que ya existe manda el tenant guardado: un mensaje con otro tenant va a la DLQ sin tocar el episodio (ANV5-CTR-002). En el primer evento de un episodio, el tenant del mensaje es el que lo funda | Queda abierto el primer evento (ADR-068) |
+| ai-gateway | Caché de respuestas (`aigw:cache:...`) | Sí | La clave (ANV5-CRYPTO-001) | Nada que hacer |
 | governance-service | Prompts en memoria | No | Son globales por diseño: no hay prompts por tenant | Nada que hacer |
 
 ### Lista para dar de alta un segundo tenant

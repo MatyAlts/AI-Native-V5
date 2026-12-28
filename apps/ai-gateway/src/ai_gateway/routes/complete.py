@@ -571,7 +571,7 @@ async def complete(
     )
 
     # 3. Cache check
-    cached = await cache.get(internal_req)
+    cached = await cache.get(internal_req, caller.tenant_id)
     if cached:
         # Métrica: cache hit (numerador del cache hit rate).
         ai_gateway_cache_hits_total.add(1, {"feature": req.feature})
@@ -668,7 +668,7 @@ async def complete(
     )
 
     # 5. Cache + liquidación de la reserva + audit usage por key
-    await cache.set(internal_req, response)
+    await cache.set(internal_req, response, caller.tenant_id)
     costo = _costo_a_cobrar(response)
     new_total = await _liquidar_presupuesto(reservas, hechas, costo)
     await _registrar_uso_de_clave(caller, resolved, response, costo)

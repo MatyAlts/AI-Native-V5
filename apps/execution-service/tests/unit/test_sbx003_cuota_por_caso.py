@@ -61,7 +61,9 @@ class _Entorno:
         self.ejercicio = _ejercicio(1)
         self.academic_caido = False
 
-    async def get_ejercicio(self, ejercicio_id: UUID, tenant_id: UUID) -> Ejercicio:
+    async def get_ejercicio(
+        self, ejercicio_id: UUID, tenant_id: UUID, *, como: User | None = None
+    ) -> Ejercicio:
         if self.academic_caido:
             raise AcademicUnavailableError("academic no responde")
         return self.ejercicio
@@ -139,8 +141,13 @@ async def test_la_corrida_libre_consume_una_unidad(entorno: _Entorno) -> None:
     assert await entorno.usados(user) == 1
 
 
-async def test_lenguaje_de_navegador_en_episodio_consume_una_unidad(entorno: _Entorno) -> None:
+async def test_lenguaje_de_navegador_en_episodio_consume_una_unidad(
+    entorno: _Entorno, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Dentro de un episodio el servidor no corre Python ni PSeInt."""
+    # Aca se mide la cuota. Que el episodio sea del usuario y el ejercicio el
+    # del episodio lo cubre `test_sbx003_ejercicio_del_episodio.py`.
+    monkeypatch.setattr(ruta, "_comprobar_episodio", AsyncMock())
     entorno.ejercicio = _ejercicio(7, language="python")
     user = _usuario()
 

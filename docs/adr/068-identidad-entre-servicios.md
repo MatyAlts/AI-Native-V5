@@ -108,7 +108,7 @@ un valor por defecto.
 |---|---|
 | Un servicio dentro de un pedido de usuario | De la identidad de ese pedido (`user.tenant_id`) |
 | Workers del tutor (abandono, distracción) | Del estado de sesión del episodio, que lo guardó al abrirlo |
-| Worker de particiones del CTR | Del mensaje del stream |
+| Worker de particiones del CTR | Del episodio guardado. El tenant del mensaje solo vale para el primer evento, que funda el episodio; después, un mensaje con otro tenant se rechaza (ANV5-CTR-002) |
 | Worker de exports del analytics | Del job, que lo guardó al encolarlo |
 | Reconciliador del evaluation | De las filas `correcciones_ia` pendientes |
 | Barrido del classifier | De `BARRIDO_TENANT_IDS` y de los tenants que hicieron un pedido en el proceso |
@@ -154,8 +154,10 @@ En este orden, y cada paso con su propio cambio:
   identidad, cualquier rol interno y cualquier tenant (ANV5-AUTH-003). Con un
   tenant el daño queda dentro de la institución; con dos, cruza. Por eso el
   paso 1 del camino futuro es requisito del segundo tenant.
-- El worker del CTR toma el tenant del mensaje de Redis: quien escribe en el
-  bus elige el tenant (ANV5-CTR-002).
+- En el primer evento de un episodio el worker del CTR todavía toma el tenant
+  del mensaje de Redis: quien escribe en el bus elige en qué tenant nace un
+  episodio nuevo. Para un episodio que ya existe eso quedó cerrado
+  (ANV5-CTR-002).
 - La comprobación de la firma depende de `REQUIRE_GATEWAY_SIGNATURE`, que es
   una variable por servicio.
 - El barrido del classifier necesita que alguien agregue el tenant nuevo a

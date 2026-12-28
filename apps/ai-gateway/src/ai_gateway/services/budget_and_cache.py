@@ -5,7 +5,7 @@ se rechazan requests hasta el próximo mes (o hasta que docente_admin
 suba el límite).
 
 Caché: para requests con `temperature=0` (determinista), guardamos el
-resultado bajo `hash(input + model + params)`. En clasificación esto
+resultado bajo `tenant + hash(input + model + params)`. En clasificación esto
 ahorra ~40% de invocaciones.
 """
 
@@ -144,32 +144,45 @@ class ResponseCache:
     puede dar resultados distintos y cachear sería incorrecto.
     """
 
+    # Versión del formato de la clave. La "v1" implícita era
+    # `aigw:cache:{sha256}`, sin tenant.
+    VERSION_DE_CLAVE = "v2"
+
     def __init__(self, redis_client: redis.Redis, ttl_seconds: int = 7 * 24 * 3600) -> None:
         self.redis = redis_client
         self.ttl = ttl_seconds
 
-    def _key(self, request: CompletionRequest) -> str:
+    def _key(self, request: CompletionRequest, tenant_id: UUID) -> str:
+        """Clave de una respuesta: versión de formato, tenant y hash del pedido.
+
+        El tenant va en la clave para que dos tenants nunca compartan una
+        respuesta cacheada (ANV5-CRYPTO-001). `response_format` entra al hash
+        porque el mismo pedido con otro esquema de salida es otra respuesta.
+        Si cambia lo que entra al hash, subir `VERSION_DE_CLAVE`: las entradas
+        viejas dejan de leerse y vencen solas por TTL.
+        """
         canonical = json.dumps(
             {
                 "messages": request.messages,
                 "model": request.model,
                 "temperature": request.temperature,
                 "max_tokens": request.max_tokens,
+                "response_format": request.response_format,
             },
             sort_keys=True,
             ensure_ascii=False,
             separators=(",", ":"),
         )
         digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
-        return f"aigw:cache:{digest}"
+        return f"aigw:cache:{self.VERSION_DE_CLAVE}:{tenant_id}:{digest}"
 
     def _is_cacheable(self, request: CompletionRequest) -> bool:
         return request.temperature == 0.0 and not request.stream
 
-    async def get(self, request: CompletionRequest) -> CompletionResponse | None:
+    async def get(self, request: CompletionRequest, tenant_id: UUID) -> CompletionResponse | None:
         if not self._is_cacheable(request):
             return None
-        raw = await self.redis.get(self._key(request))
+        raw = await self.redis.get(self._key(request, tenant_id))
         if raw is None:
             return None
         try:
@@ -178,7 +191,9 @@ class ResponseCache:
         except Exception:
             return None
 
-    async def set(self, request: CompletionRequest, response: CompletionResponse) -> None:
+    async def set(
+        self, request: CompletionRequest, response: CompletionResponse, tenant_id: UUID
+    ) -> None:
         if not self._is_cacheable(request):
             return
         # No guardar cache_hit en el blob (se setea al leer)
@@ -191,7 +206,7 @@ class ResponseCache:
             "cost_usd": response.cost_usd,
         }
         await self.redis.setex(
-            self._key(request),
+            self._key(request, tenant_id),
             self.ttl,
             json.dumps(payload),
         )

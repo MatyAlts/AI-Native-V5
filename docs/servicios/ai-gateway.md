@@ -39,15 +39,15 @@ Elección de proveedor por nombre de modelo: con `/` (namespaced, `google/gemini
 
 ### BYOK (expuesto vía api-gateway, [`routes/byok.py`](../../apps/ai-gateway/src/ai_gateway/routes/byok.py))
 
-Roles leídos de `X-User-Roles`. Mutaciones: `superadmin` o `docente_admin`. Lectura: también `docente`.
+Roles leídos de `X-User-Roles`. Mutaciones y lectura: `superadmin` o `docente_admin`. El rol `docente` solo no lee el inventario (con Clerk lo trae toda cuenta, ANV5-CRYPTO-001): responde 403. La única pantalla que usa estos endpoints es la de claves del web-admin.
 
 | Método | Ruta | Rol | Qué hace |
 |---|---|---|---|
 | `POST` | `/api/v1/byok/keys` | admin | Crea una key (`scope_type` `tenant`/`facultad`/`materia`, `scope_id`, `provider` `anthropic`/`gemini`/`mistral`/`openai`/`openrouter`, `plaintext_value`, `monthly_budget_usd?`). 409 si ya hay una activa para el mismo scope y proveedor. |
-| `GET` | `/api/v1/byok/keys` | lectura | Lista las keys del tenant (sin plaintext; `fingerprint_last4`). |
-| `POST` | `/api/v1/byok/keys/{id}/rotate` | admin | Re-encripta un nuevo valor conservando el id. |
+| `GET` | `/api/v1/byok/keys` | admin | Lista las keys del tenant (sin plaintext; `fingerprint_last4`). |
+| `POST` | `/api/v1/byok/keys/{id}/rotate` | admin | Re-encripta un nuevo valor conservando el id. Siempre escribe el formato con datos asociados. |
 | `POST` | `/api/v1/byok/keys/{id}/revoke` | admin | `revoked_at = now()`; deja de resolverse. |
-| `GET` | `/api/v1/byok/keys/{id}/usage?yyyymm=` | lectura | Agregado mensual (default: mes actual). |
+| `GET` | `/api/v1/byok/keys/{id}/usage?yyyymm=` | admin | Agregado mensual (default: mes actual). |
 | `POST` | `/api/v1/byok/keys/{id}/test` | admin | No implementado: responde **501**. |
 
 ### Health
@@ -66,7 +66,7 @@ Roles leídos de `X-User-Roles`. Mutaciones: `superadmin` o `docente_admin`. Lec
 | `academic_main.byok_keys_usage` | PK `(key_id, yyyymm)`: tokens de entrada/salida, costo y cantidad de requests. Los usos con key de entorno se registran contra una key sentinela con UUID v5 determinista por `(tenant, provider)`. |
 | Redis `aigw:budget:{tenant}:{feature}:{YYYY-MM}` | Gasto acumulado del mes, TTL 35 días. Incluye lo apartado por pedidos en curso. |
 | Redis `aigw:budget:key:{key_id}:{YYYY-MM}` | Gasto del mes de una key con `monthly_budget_usd`. Si no existe se siembra con `byok_keys_usage.cost_usd_total`. |
-| Redis `aigw:cache:{sha256}` | Caché de `/complete` solo si `temperature == 0`. Key = SHA-256 del JSON canónico de `messages`, `model`, `temperature`, `max_tokens`. TTL 7 días. |
+| Redis `aigw:cache:v2:{tenant_id}:{sha256}` | Caché de `/complete` solo si `temperature == 0`. El hash es el SHA-256 del JSON canónico de `messages`, `model`, `temperature`, `max_tokens` y `response_format`. El tenant va en la clave: dos tenants no comparten respuestas. `v2` es `ResponseCache.VERSION_DE_CLAVE`; si cambia lo que entra al hash, se sube y las entradas viejas vencen solas. TTL 7 días. |
 
 Modelos SQLAlchemy locales en [`services/byok.py`](../../apps/ai-gateway/src/ai_gateway/services/byok.py); migraciones en `apps/academic-service/alembic/versions/20260504_0002_add_byok_keys.py` y `20260507_0001_force_rls_byok_entregas_calificaciones.py`.
 
@@ -99,6 +99,7 @@ Variables de [`config.py`](../../apps/ai-gateway/src/ai_gateway/config.py).
 
 - **Toda llamada a un LLM pasa por acá.** Un servicio nuevo que necesite un modelo llama a este, no al SDK del proveedor. Hoy el ai-gateway no expone un endpoint de embeddings.
 - **`BYOK_MASTER_KEY` nunca en disco ni en logs** ([ADR-038](../adr/038-byok-aes-gcm-master-key-env.md)). Si se pierde, todas las keys de `byok_keys` quedan inservibles y hay que rotarlas una por una. Cifrado en [`platform_ops/crypto.py`](../../packages/platform-ops/src/platform_ops/crypto.py).
+- **Cada key se cifra atada a su fila** (ANV5-CRYPTO-001). `encrypted_value` es `anv5:aead:v2:` + nonce + texto cifrado, con datos asociados `tenant_id|key_id|provider` (`services/byok.py::_datos_asociados`): un valor copiado a otra fila, otro tenant u otro proveedor no descifra y el resolver sigue como si esa key no estuviera. Alta y rotación escriben siempre este formato. Lo guardado antes (nonce + texto cifrado, sin datos asociados) se sigue leyendo y deja un `byok_formato_viejo key_id=...` en el log cada vez que se resuelve; se pasa al formato nuevo rotando la key o con `scripts/recifrar-byok.py --tenant-id <uuid>` (por defecto solo cuenta; `--aplicar` escribe; idempotente). Cambiar la fórmula de los datos asociados deja ilegibles las keys ya guardadas.
 - **Resolver jerárquico** ([ADR-039](../adr/039-byok-resolver-jerarquico.md)): materia → facultad → tenant → entorno. La rama facultad solo corre si el caller pasa `facultad_id`, y hoy ningún caller lo hace. Sin `materia_id`, arranca por tenant.
 - **El presupuesto se reserva antes de llamar al proveedor** (`ReservaDePresupuesto`): cada pedido aparta una estimación (entrada por caracteres más `max_tokens` de salida, a USD 1 y 5 por millón) con un `INCRBYFLOAT`; si el total supera el límite, la devuelve y responde 429. Al terminar se ajusta al costo real, y si el proveedor falla se devuelve entera. Así pedidos simultáneos no pasan todos el límite. Un pedido puede pasarse del límite por la diferencia entre su costo real y lo estimado.
 - **Dos límites**: `DEFAULT_MONTHLY_BUDGET_USD` por tenant y feature, y `monthly_budget_usd` de la key si lo tiene (429 `Presupuesto mensual de la clave excedido`).

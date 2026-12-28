@@ -30,7 +30,7 @@ from typing import Any, Literal, cast
 from uuid import UUID
 
 import structlog
-from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response, status
 from fastapi.concurrency import run_in_threadpool
 from platform_contracts.academic.membresia import ASIGNACION_VIGENTE_SQL
 from sqlalchemy import Table, and_, bindparam, exists, func, not_, select, text
@@ -41,6 +41,7 @@ from sqlalchemy.orm import selectinload
 from sqlalchemy.sql.elements import ColumnElement
 
 from evaluation_service.auth import User, get_db, require_permission
+from evaluation_service.config import settings
 from evaluation_service.models.entregas import Calificacion, Entrega, EntregaArtefacto
 from evaluation_service.schemas.entrega import (
     ArtefactoItem,
@@ -62,6 +63,16 @@ from evaluation_service.schemas.entrega import (
 from evaluation_service.services.correccion_ia import es_de_mi_comision
 from evaluation_service.services.estado_academico import cargar_estado_academico
 from evaluation_service.services.estado_academico_excel import armar_excel
+from evaluation_service.services.origen_pruebas import (
+    CLAVE_VERIFICACION,
+    MOTIVO_CODIGO_NO_ENTREGADO,
+    sin_verificar,
+)
+from evaluation_service.services.verificacion_servidor import (
+    headers_del_alumno,
+    marcar_pendientes,
+    verificar_entrega,
+)
 
 router = APIRouter(prefix="/api/v1/entregas", tags=["entregas"])
 
@@ -505,6 +516,9 @@ async def submit_entrega(
     body: EntregaSubmitBody | None = None,
     user: User = Depends(require_permission("entrega", "create")),
     db: AsyncSession = Depends(get_db),
+    # FastAPI lo inyecta por el tipo. El default `None` es para los llamadores
+    # directos (tests): sin `background` no se dispara la verificación.
+    background: BackgroundTasks = None,  # type: ignore[assignment]
 ) -> EntregaOut:
     """Transicion draft -> submitted.
 
@@ -619,6 +633,10 @@ async def submit_entrega(
     if items:
         await _persistir_artefactos(db, entrega, items, estados, user.tenant_id)
 
+    # ADR-066: se anota qué va a verificar el servidor; la corrida va después
+    # de responder.
+    pendientes = _anotar_verificacion_pendiente(entrega, estados)
+
     # La marca `reabierto_por_docente` NO se borra acá: la lista del docente la
     # lee para mostrar "Corrección pedida: ej. 2" sobre la re-entrega (D4). La
     # reescribe la próxima devolución (`_reabrir_ejercicios`), y sólo se consulta
@@ -648,7 +666,51 @@ async def submit_entrega(
         n_artefactos=n_artefactos,
     )
 
-    return EntregaOut.model_validate(entrega)
+    salida = EntregaOut.model_validate(entrega)
+    if pendientes and background is not None:
+        await _disparar_verificacion(db, background, entrega, user)
+    return salida
+
+
+def _anotar_verificacion_pendiente(entrega: Entrega, estados: list[dict[str, Any]]) -> bool:
+    """Deja en `ejercicio_estados` qué ejercicios va a verificar el servidor (ADR-066).
+
+    Devuelve si quedó alguno pendiente. Con el flag apagado no anota nada y el
+    ejercicio conserva el `sin_verificar` del cierre.
+
+    `deepcopy` y reasignar: `_persistir_artefactos` puede haber hecho flush con
+    `estados` ya asignado a la columna, y mutar ese mismo objeto no emite el
+    UPDATE.
+    """
+    if not settings.verificacion_servidor_enabled:
+        return False
+    nuevos = copy.deepcopy(estados)
+    pendientes = marcar_pendientes(nuevos, list(entrega.artefactos))
+    entrega.ejercicio_estados = nuevos
+    return bool(pendientes)
+
+
+async def _disparar_verificacion(
+    db: AsyncSession, background: BackgroundTasks, entrega: Entrega, user: User
+) -> None:
+    """Registra la verificación en segundo plano, con la entrega ya durable.
+
+    Commit ANTES de registrar la tarea: abre su propia sesión, y sin commit no
+    vería los artefactos y esperaría el lock de esta fila para siempre (misma
+    regla que `routes/correccion_ia.py`).
+    """
+    await db.commit()
+    background.add_task(
+        verificar_entrega,
+        tenant_id=entrega.tenant_id,
+        entrega_id=entrega.id,
+        # La identidad del alumno DUEÑO, no la de quien entrega.
+        headers=headers_del_alumno(
+            tenant_id=entrega.tenant_id,
+            student_pseudonym=entrega.student_pseudonym,
+            email=user.email,
+        ),
+    )
 
 
 @router.get("/{entrega_id}/artefacto", response_model=EntregaArtefactoOut)
@@ -715,6 +777,11 @@ async def mark_ejercicio_completado(
 
     Si el ejercicio ya existe en ejercicio_estados, lo actualiza.
     Si no existe y se marca completado, lo agrega.
+
+    `pruebas_pasadas`/`pruebas_total` son lo que declara el navegador. Al
+    marcar completado, `verificacion_servidor` queda `sin_verificar`: la
+    escribe solo el servidor, después del submit (ADR-066). Si el body trae
+    esa clave se ignora (el schema no la tiene).
     """
     entrega = await _get_or_404(db, entrega_id, para_escritura=True)
     _assert_can_write(entrega, user)
@@ -804,6 +871,10 @@ async def mark_ejercicio_completado(
             # conteo; des-marcar no lo toca.
             if completado:
                 est.update(pruebas)
+                # ADR-066: el conteo de arriba lo declaró el navegador. La
+                # verificación del servidor que hubiera era de otro intento, y
+                # el código de este todavía no llegó (llega en el submit).
+                est[CLAVE_VERIFICACION] = sin_verificar(MOTIVO_CODIGO_NO_ENTREGADO)
             # Backfill `ejercicio_id` si llegó por primera vez en esta llamada
             if ejercicio_id is not None and est.get("ejercicio_id") is None:
                 est["ejercicio_id"] = str(ejercicio_id)
@@ -823,6 +894,7 @@ async def mark_ejercicio_completado(
                 "completado": True,
                 "completed_at": datetime.now(UTC).isoformat(),
                 **pruebas,
+                CLAVE_VERIFICACION: sin_verificar(MOTIVO_CODIGO_NO_ENTREGADO),
             }
         )
 

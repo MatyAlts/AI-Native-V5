@@ -101,6 +101,14 @@ TUTOR_SEQ_TTL_SECONDS = 6 * 3600
 _XReadGroupMessages = list[tuple[str, list[tuple[str, dict[bytes, bytes]]]]]
 
 
+class TenantNoCoincideError(Exception):
+    """El mensaje declara un tenant distinto al del episodio persistido.
+
+    ANV5-CTR-002: el `tenant_id` del mensaje no es una fuente de verdad. Para un
+    episodio que ya existe manda el tenant con el que se persistio.
+    """
+
+
 @dataclass
 class PartitionConfig:
     partition: int
@@ -555,6 +563,19 @@ class PartitionWorker:
             if attestation_payload is not None and self.attestation_producer is not None:
                 await self.attestation_producer.publish(attestation_payload)
 
+        except TenantNoCoincideError as exc:
+            # No se reintenta (daria lo mismo) y NO se toca el episodio: un
+            # mensaje que miente sobre el tenant no puede marcar como
+            # comprometido un episodio ajeno ni mover su contador de seq.
+            logger.error(
+                "ctr_mensaje_rechazado causa=tenant_no_coincide mensaje=%s partition=%d: %s",
+                message_id,
+                self.cfg.partition,
+                exc,
+            )
+            await self._dlq_sin_tocar_episodio(message_id, fields, "tenant_no_coincide", str(exc))
+            await self._ack(message_id)
+
         except Exception as exc:
             # Contar intentos por mensaje usando XPENDING
             attempts = await self._get_attempts(message_id)
@@ -617,6 +638,17 @@ class PartitionWorker:
                     raise ValueError(
                         f"Evento {event_uuid} seq={seq} para episodio inexistente {episode_id}"
                     )
+
+            elif ep.tenant_id != tenant_id:
+                # ANV5-CTR-002. Con el rol de servicio y RLS esta fila ni se ve
+                # (cae en "episodio inexistente"); este chequeo cubre una
+                # conexion que saltea RLS. En el primer evento de un episodio
+                # todavia no hay nada contra que cotejar: ahi el tenant del
+                # mensaje es el que funda el episodio.
+                raise TenantNoCoincideError(
+                    f"evento {event_uuid} declara tenant {tenant_id} para el episodio "
+                    f"{episode_id}, que es de otro tenant"
+                )
 
             # 2. Validar seq esperado
             expected_seq = ep.events_count
@@ -689,16 +721,13 @@ class PartitionWorker:
                 ep.estado = "closed"
                 ep.closed_at = utc_now()
                 # ADR-021: capturar payload de attestation para emitir POST-COMMIT.
-                # `event["ts"]` es el timestamp del cierre desde el emisor (formato Z).
-                # `chain_hash` es el final_chain_hash de la cadena criptografica.
-                # `ep.events_count` ya esta incrementado al total final.
-                attestation_payload = {
-                    "episode_id": str(episode_id),
-                    "tenant_id": str(tenant_id),
-                    "final_chain_hash": chain_hash,
-                    "total_events": ep.events_count,
-                    "ts_episode_closed": event["ts"],
-                }
+                # ANV5-CTR-002: se arma con lo PERSISTIDO, no con el mensaje. El
+                # episodio y su tenant salen de la fila del episodio; el hash
+                # final y el total, de la cola de la cadena releida de la base
+                # en esta misma transaccion. `event["ts"]` se conserva como
+                # texto: es el del evento de cierre recien insertado y el
+                # formato que ya se firmaba.
+                attestation_payload = await self._pedido_de_attestation(session, ep, event["ts"])
             elif event["event_type"] == "episodio_reabierto":
                 # Reapertura docente (2026-06-19): revertia un episodio CERRADO a
                 # "open" para que el alumno lo retome. La feature de reapertura fue
@@ -730,6 +759,47 @@ class PartitionWorker:
         # Salir del context manager → tenant_session hace commit. Si hubo
         # excepcion, attestation_payload sigue siendo None (no se emite).
         return attestation_payload
+
+    @staticmethod
+    async def _pedido_de_attestation(
+        session: AsyncSession, ep: Episode, ts_del_mensaje: str
+    ) -> dict[str, Any] | None:
+        """Arma el pedido de attestation con los datos persistidos del episodio.
+
+        Relee el ultimo evento de la cadena y exige que sea el cierre que se
+        acaba de insertar (`seq == events_count - 1`, mismo `chain_hash` que el
+        episodio). Si no cuadra devuelve None con un log de error: el cierre se
+        persiste igual (la attestation es un side-channel y perder el evento
+        seria peor), pero no se pide firma para una cadena inconsistente.
+        """
+        await session.flush()
+        cola = (
+            await session.execute(
+                select(Event.seq, Event.chain_hash, Event.event_type)
+                .where(Event.tenant_id == ep.tenant_id, Event.episode_id == ep.id)
+                .order_by(Event.seq.desc())
+                .limit(1)
+            )
+        ).one_or_none()
+        if (
+            cola is None
+            or cola.seq != ep.events_count - 1
+            or cola.event_type != "episodio_cerrado"
+            or cola.chain_hash != ep.last_chain_hash
+        ):
+            logger.error(
+                "attestation_no_pedida episodio=%s: la cola persistida de la cadena no es "
+                "el cierre recien insertado; el episodio se cierra sin pedir attestation",
+                ep.id,
+            )
+            return None
+        return {
+            "episode_id": str(ep.id),
+            "tenant_id": str(ep.tenant_id),
+            "final_chain_hash": cola.chain_hash,
+            "total_events": ep.events_count,
+            "ts_episode_closed": ts_del_mensaje,
+        }
 
     async def _create_episode(self, session: AsyncSession, event: dict[str, Any]) -> Episode:
         """Crea el episodio al recibir el primer evento (episodio_abierto)."""
@@ -887,6 +957,27 @@ class PartitionWorker:
             except Exception:
                 logger.exception("Error guardando dead-letter en DB")
 
+    async def _dlq_sin_tocar_episodio(
+        self, message_id: str, fields: dict[bytes, bytes], causa: str, error: str
+    ) -> None:
+        """Archiva el mensaje en el stream DLQ sin escribir nada en la base.
+
+        Para mensajes cuyos `tenant_id`/`episode_id` no son confiables: no se
+        crea `dead_letter`, no se marca el episodio y no se repone su contador.
+        """
+        raw = fields.get(b"payload") or fields.get(b"event") or b"{}"
+        await self.redis.xadd(
+            self.cfg.dlq_stream,
+            {
+                "original_stream": self.stream_key,
+                "original_id": message_id,
+                "causa": causa,
+                "error": error,
+                "attempts": "1",
+                "payload": raw,
+            },
+        )
+
     async def _ack(self, message_id: str) -> None:
         """ACK al stream para que Redis lo quite del pending."""
         await self.redis.xack(self.stream_key, self.cfg.consumer_group, message_id)
@@ -918,7 +1009,15 @@ async def run_worker(partition: int) -> None:
     # ADR-021: producer del stream `attestation.requests`. Comparte el cliente
     # Redis del worker (misma DB). Si en algun ambiente este servicio no
     # quisiera attestation, simplemente no setea el producer (None default).
-    attestation_producer = AttestationProducer(redis_client)
+    if not settings.attestation_request_hmac_key:
+        logger.warning(
+            "ATTESTATION_REQUEST_HMAC_KEY no esta configurada: los pedidos de "
+            "attestation salen SIN MAC y el consumer no puede comprobar que los "
+            "emitio el ctr-service."
+        )
+    attestation_producer = AttestationProducer(
+        redis_client, hmac_key=settings.attestation_request_hmac_key
+    )
 
     worker = PartitionWorker(
         config=PartitionConfig(partition=partition),

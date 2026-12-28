@@ -37,6 +37,11 @@ uv run python -m integrity_attestation_service.workers.attestation_consumer
 
 Lee `attestation.requests` (consumer `worker-0`, lotes de 32, `block_ms=2000`), arma el buffer canónico, firma y agrega la línea al JSONL del día. Tras `MAX_ATTEMPTS = 3` fallos el mensaje va a `attestation.dead`. Corre en un proceso aparte del HTTP.
 
+Antes de firmar hace dos controles (ANV5-CTR-002). Un pedido que no los pasa va directo a `attestation.dead`, sin reintentos y sin firmarse, con el log `attestation_pedido_rechazado motivo=...`:
+
+1. **MAC del pedido** (`services/request_mac.py`). El ctr-service agrega al mensaje los campos `mac` (HMAC-SHA256 en hex) y `mac_version` (`v1`), calculados con `ATTESTATION_REQUEST_HMAC_KEY` sobre `json.dumps(["attestation-request","v1",episode_id,tenant_id,final_chain_hash,total_events,ts_episode_closed], separators=(",",":"))`. El consumer lo compara en tiempo constante. Motivos: `mac_ausente`, `mac_invalido` (incluye versión desconocida), `mac_no_verificable`. Sin la clave cargada el consumer firma como antes y avisa con un WARNING al arrancar y otro por pedido (`attestation_sin_verificar_mac`).
+2. **Una attestation por episodio** (`services/journal.py::IndiceDeJournal`). Un índice en memoria por episodio, armado con todos los JSONL al arrancar y actualizado con los bytes nuevos antes de cada cotejo. Pedido repetido con los mismos datos firmados (tenant, hash final, total, `ts` de cierre): no se firma ni se agrega otra línea. Pedido con datos distintos para un episodio ya atestado: motivo `episodio_ya_atestado`. El POST aplica el mismo control: devuelve la attestation existente si el pedido es el mismo y 409 si es distinto.
+
 ## 4. Formato
 
 Payload que llega del ctr-service: `episode_id`, `tenant_id`, `final_chain_hash` (64 hex), `total_events` (≥ 1), `ts_episode_closed` (ISO-8601 UTC con sufijo `Z`).
@@ -70,13 +75,25 @@ Variables de `src/integrity_attestation_service/config.py`:
 | `REQUIRE_GATEWAY_SIGNATURE` | `false` | Con `true`, el POST exige firma HMAC del gateway o el token de servicio; si no, 401. Los GET siguen abiertos. |
 | `GATEWAY_SHARED_SECRET` | vacío | Secreto de la firma HMAC. |
 | `INTERNAL_SERVICE_TOKEN` | vacío | Token esperado en el header `X-Internal-Service-Token`. |
+| `ATTESTATION_REQUEST_HMAC_KEY` | vacío | Clave del MAC de los pedidos del stream, la misma del ctr-service (mínimo 32 caracteres; `openssl rand -base64 32`). Vacía: el consumer firma sin verificar y lo avisa. Con una clave más corta el consumer no arranca. |
+| `ATTESTATION_REQUIRE_REQUEST_MAC` | `false` | Con `true` el consumer no arranca sin la clave. Pasarlo a `true` cuando los dos lados ya la tienen. |
+
+### Orden de despliegue del MAC
+
+1. Generar la clave y cargar `ATTESTATION_REQUEST_HMAC_KEY` en los `ctr-worker-*` (en `infrastructure/docker-compose.prod.yml` ya está declarada por nombre). Reiniciarlos. Desde acá los pedidos salen con MAC; el consumer, todavía sin clave, los firma igual.
+2. Desplegar esta versión del attestation-service en el host institucional con la misma `ATTESTATION_REQUEST_HMAC_KEY` y reiniciar el consumer. Desde acá un pedido sin MAC o con MAC inválido no se firma.
+3. Poner `ATTESTATION_REQUIRE_REQUEST_MAC=true` en el consumer.
+
+No invertir 1 y 2: con la clave solo en el consumer, los pedidos legítimos llegan sin MAC y van a `attestation.dead`. Los pedidos que hayan quedado en el stream de antes del paso 1 tampoco traen MAC: dejar que el consumer los drene antes del paso 2, o reenviarlos después desde la DLQ. Para rotar la clave: parar el consumer, cambiarla en los dos lados y volver a arrancarlo (lo publicado con la clave vieja y no consumido va a la DLQ).
 
 ## 6. Invariantes y gotchas
 
-- **Una clave y un journal por institución** (ADR-069): hoy hay una sola. El servicio firma el `tenant_id` que venga en el pedido y el `GET` de un día devuelve las líneas de todos los tenants; antes de un segundo tenant, cada institución necesita su instancia, y esa instancia tiene que rechazar pedidos de otro tenant. Qué garantiza y qué no la attestation está en ese ADR.
+- **Una clave y un journal por institución** (ADR-069): hoy hay una sola. El servicio firma el `tenant_id` de cualquier pedido autenticado y el `GET` de un día devuelve las líneas de todos los tenants; antes de un segundo tenant, cada institución necesita su instancia, y esa instancia tiene que rechazar pedidos de otro tenant. Qué garantiza y qué no la attestation está en ese ADR.
 - **Buffer canónico bit-exact** (ADR-021, RN-128): cambiar separador, orden, mayúsculas o el formato del `ts` (`Z`, no `+00:00`) rompe la verificación de todo lo firmado. Un cambio de formato exige nuevo `SCHEMA_VERSION`.
 - **Eventualmente consistente**: SLO de 24 h. Su ausencia no bloquea el cierre del episodio; el productor es fail-soft.
-- **Un solo consumer**: el journal agrega con `open("a")` sin lock de archivo. Con dos réplicas puede haber líneas duplicadas. Un duplicado no es un problema de seguridad (las dos firmas validan) y el verificador deduplica por `episode_id`.
+- **Un solo consumer**: el journal agrega con `open("a")` sin lock de archivo. El cotejo con el índice evita la línea duplicada de un mensaje reentregado, pero entre dos procesos (dos réplicas, o el consumer y el POST a la vez) queda una ventana entre cotejar y escribir. Sigue valiendo `replicas: 1`.
+- **Journal con duplicados previos**: si un episodio ya tiene en el journal dos attestations distintas (anteriores a este control), un pedido igual a cualquiera de las dos cuenta como repetido y uno distinto de ambas como conflicto. Una línea ilegible se saltea con el log `journal_linea_ilegible`.
+- **Qué no cubre el MAC**: un ctr-service comprometido tiene la clave y puede pedir attestations de datos falsos. La ACL de Redis por servicio está propuesta y sin aplicar en [`docs/runbooks/redis-acl-por-servicio.md`](../runbooks/redis-acl-por-servicio.md).
 - **Failsafe de clave**: `DEV_PUBKEY_ID = "26f7cf0749b5"` identifica la clave de desarrollo; con esa clave y un `ENVIRONMENT` distinto de `development`/`test`, el arranque falla con `DevKeyInProductionError`; si la publica no deriva de la privada, con `KeyPairMismatchError`. Lo cubre `tests/unit/test_signing.py`.
 - **Los GET son públicos a propósito**: la clave pública y los JSONL (hashes y firmas, sin contenido de los episodios) tienen que poder verificarse sin credenciales.
 - **Rotación de clave**: cada línea guarda su `signer_pubkey_id`, así que el registro viejo sigue verificable con la clave anterior.
@@ -112,7 +129,8 @@ La suite smoke chequea este servicio como precondición; en local, donde no est�
 - `apps/integrity-attestation-service/src/integrity_attestation_service/routes/attestations.py` — POST y GET.
 - `apps/integrity-attestation-service/src/integrity_attestation_service/auth.py` — `require_gateway_auth`.
 - `apps/integrity-attestation-service/src/integrity_attestation_service/services/signing.py` — buffer canónico, firma, failsafe.
-- `apps/integrity-attestation-service/src/integrity_attestation_service/services/journal.py` — modelo `Attestation` y escritura del JSONL.
+- `apps/integrity-attestation-service/src/integrity_attestation_service/services/journal.py` — modelo `Attestation`, escritura del JSONL e índice por episodio.
+- `apps/integrity-attestation-service/src/integrity_attestation_service/services/request_mac.py` — MAC de los pedidos del stream.
 - `apps/integrity-attestation-service/src/integrity_attestation_service/workers/attestation_consumer.py` — consumer del stream.
 - `apps/integrity-attestation-service/dev-keys/` — claves de desarrollo y `regenerate.py` ([README](../../apps/integrity-attestation-service/dev-keys/README.md)).
 - `apps/ctr-service/src/ctr_service/services/attestation_producer.py` — productor.

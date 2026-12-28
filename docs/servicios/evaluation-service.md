@@ -40,9 +40,9 @@ Autorización: este servicio **no tiene enforcer Casbin**. `require_permission` 
 | `GET` | `/conteos` | `entrega:read` | Cantidad por estado, con el mismo alcance que el listado. |
 | `GET` | `/estado-academico.xlsx?comision_id=` | `entrega:read` + docente de la comisión | Excel de notas para Moodle (HU-115). Solo viajan notas de entregas `graded`. |
 | `GET` | `/{id}` | `entrega:read` | Detalle. |
-| `POST` | `/{id}/submit` | `entrega:create` | `draft`/`returned` → `submitted`. |
+| `POST` | `/{id}/submit` | `entrega:create` | `draft`/`returned` → `submitted`. Después de responder, el servidor corre el código de cada ejercicio y guarda `verificacion_servidor` (ADR-066). |
 | `GET` | `/{id}/artefacto` | `entrega:read` | Código entregado. |
-| `PATCH` | `/{id}/ejercicio/{orden}` | `entrega:create` | Marca un ejercicio completado (con `episode_id`, y `pruebas_pasadas`/`pruebas_total` del último Probar). 409 si la entrega ya no está en `draft`/`returned`. |
+| `PATCH` | `/{id}/ejercicio/{orden}` | `entrega:create` | Marca un ejercicio completado (con `episode_id`, y `pruebas_pasadas`/`pruebas_total` del último Probar). 409 si la entrega ya no está en `draft`/`returned`. Ese conteo es el que declara el navegador; `verificacion_servidor` queda `sin_verificar` (motivo `codigo_no_entregado`) y el cliente no la puede escribir. |
 | `POST` | `/{id}/calificar` | `calificacion:create` + staff de la comisión | `submitted` → `graded`. Crea la calificación con `version=1` y `graded_by_email`. Si ya hay una: **409 `calificacion_existente`** con la vigente (se chequea antes que el estado). El alumno dueño no pasa (403). |
 | `PATCH` | `/{id}/calificacion` | `calificacion:update` + staff de la comisión | Recalifica en el lugar y sube `version`. Con `expected_version` distinta de la vigente: **409 `calificacion_modificada`** sin tocar la nota; sin `expected_version`, gana el último. El alumno dueño no pasa (403). |
 | `GET` | `/{id}/calificacion` | `calificacion:read` | Docente de la comisión o el alumno dueño. |
@@ -87,7 +87,7 @@ Modelos en [`models/`](../../apps/evaluation-service/src/evaluation_service/mode
 
 | Tabla | Contenido |
 |---|---|
-| `entregas` | Una por alumno y TP. Estado `draft` → `submitted` → `graded` → `returned` (CHECK `ck_entregas_estado`). `ejercicio_estados` JSONB. |
+| `entregas` | Una por alumno y TP. Estado `draft` → `submitted` → `graded` → `returned` (CHECK `ck_entregas_estado`). `ejercicio_estados` JSONB; cada estado puede llevar `verificacion_servidor` (`{estado, pasadas, total, compila, motivo, sha256, verificado_en}`, ADR-066). |
 | `entrega_artefactos` | Código entregado por ejercicio. |
 | `calificaciones` | Nota y detalle; `nota_final` es `Numeric(5,2)` y se serializa como `float`. `version` (1 al crear, +1 por recalificación) y `graded_by_email` (NULL en las anteriores al 14/12/2026) sostienen la concurrencia optimista entre docentes: los dos 409 traen `detail = {code, message, calificacion}`. |
 | `presencias_correccion` | Quién tiene abierta una entrega para corregir. UNIQUE `(entrega_id, user_id)`, RLS por tenant. Vence sola por `ultimo_aviso` (90 s); cada `PUT` borra las filas de esa entrega con más de 10 min. Aviso, no bloqueo. |
@@ -114,6 +114,8 @@ Variables de [`config.py`](../../apps/evaluation-service/src/evaluation_service/
 | `CORRECCION_MOTOR` | `activeia` | `nativa` enciende el motor propio (ai-gateway); `activeia`, la integración externa. |
 | `CORRECCION_MODEL` | `google/gemini-2.5-flash-lite` | Modelo del motor propio. |
 | `AI_GATEWAY_URL`, `GOVERNANCE_SERVICE_URL`, `EXECUTION_SERVICE_URL`, `ACADEMIC_SERVICE_URL` | `http://127.0.0.1:8011/8010/8013/8002` | Servicios llamados. |
+| `VERIFICACION_SERVIDOR_ENABLED` | `true` | Al entregar, corre el código de cada ejercicio en el execution-service y guarda el resultado (ADR-066). Con `false` no se corre nada y los ejercicios quedan `sin_verificar`. |
+| `VERIFICACION_SERVIDOR_CONCURRENCIA` | `2` | Entregas que se verifican a la vez en el proceso. |
 | `ACTIVEIA_ENABLED` | `false` | Habilita el camino de Active-IA y su reconciliador. |
 | `ACTIVEIA_URL`, `ACTIVEIA_TIMEOUT_SECONDS` | ver `config.py`, `90.0` | API externa. |
 | `ACTIVEIA_MASTER_KEY` | vacío | Cifrado de las credenciales del docente. |
@@ -130,6 +132,7 @@ Fuera de `Settings` (se leen con `os.environ` en `platform_ops.storage`: tener l
 - **Las cuotas de corrección fallan cerradas**: si no se puede contar, no se corrige.
 - **El código del alumno viaja al corrector entre marcas con sello** (`correccion_nativa.armar_mensaje_usuario`): `<<<CODIGO_DEL_ALUMNO sello>>>` y `<<<FIN_CODIGO_DEL_ALUMNO sello>>>`, con el aviso de que lo de adentro es dato. El sello son 16 hex del SHA-256 del código más los resultados de los tests: el alumno no puede escribirlo adentro y la misma entrega produce el mismo mensaje. La salida de su programa va dentro del JSON de resultados, escapada. No reemplazar las marcas por una cerca fija: un código que la cierre puede escribir su propia sección de «hechos».
 - **El rol `correccion_ia` lo agrega este servicio** al pedirle la ejecución al execution-service. No viene del usuario: el api-gateway pisa `X-User-Roles`.
+- **El conteo de pruebas tiene origen** (ADR-066): `pruebas_pasadas`/`pruebas_total` son lo que declaró el navegador; `verificacion_servidor` es lo que dio correr el código entregado contra todos los casos (públicos y ocultos) y la escribe solo el servidor, en segundo plano después del submit, con la identidad del alumno dueño y sin `episode_id` (no emite nada al CTR). Nunca bloquea: sandbox caído, cupo agotado o lenguaje sin runtime dejan `estado: "sin_verificar"` con su `motivo` y sin conteos, nunca pruebas falladas. El resultado se guarda solo si el `sha256` del código corrido sigue siendo el de la entrega, y el mismo código ya verificado no se vuelve a correr. Al leer, `EntregaOut.ejercicio_estados` suma `pruebas_origen` y `pruebas_vigentes` (`{pasadas, total, origen}`): gana el servidor si verificó (`verificado_por_servidor`), si no vale el declarado (`declarado_por_cliente`). La corrida se cobra del cupo de corrección del propio alumno en el execution-service, no del de su editor ni del de un docente.
 - **Qué nota viaja a Moodle** (HU-115): solo la de una entrega `graded` con calificación no borrada. Una reentrega `submitted` o una `returned` van vacías, nunca 0.
 - **Entregas fuera del CTR**: `tp_entregada`/`tp_calificada` son audit log de structlog y están en `_EXCLUDED_FROM_FEATURES` del classifier.
 - **Derecho al olvido**: [`services/olvido.py`](../../apps/evaluation-service/src/evaluation_service/services/olvido.py) borra artefactos y PDF y rota el identificador de la corrección.
@@ -157,6 +160,7 @@ Tests: [`tests/unit/`](../../apps/evaluation-service/tests/unit/) (máquina de e
 - [`apps/evaluation-service/src/evaluation_service/routes/correccion_ia.py`](../../apps/evaluation-service/src/evaluation_service/routes/correccion_ia.py): corrección asistida.
 - [`apps/evaluation-service/src/evaluation_service/services/correccion_nativa.py`](../../apps/evaluation-service/src/evaluation_service/services/correccion_nativa.py): motor propio.
 - [`apps/evaluation-service/src/evaluation_service/services/correccion_ejecutor.py`](../../apps/evaluation-service/src/evaluation_service/services/correccion_ejecutor.py) y [`correccion_cuota.py`](../../apps/evaluation-service/src/evaluation_service/services/correccion_cuota.py): ejecución y cupo.
+- [`apps/evaluation-service/src/evaluation_service/services/verificacion_servidor.py`](../../apps/evaluation-service/src/evaluation_service/services/verificacion_servidor.py) y [`origen_pruebas.py`](../../apps/evaluation-service/src/evaluation_service/services/origen_pruebas.py): verificación en el servidor de la entrega y origen del conteo de pruebas (ADR-066).
 - [`apps/evaluation-service/src/evaluation_service/services/estado_academico.py`](../../apps/evaluation-service/src/evaluation_service/services/estado_academico.py): Excel para Moodle.
 - [`apps/evaluation-service/src/evaluation_service/auth/dependencies.py`](../../apps/evaluation-service/src/evaluation_service/auth/dependencies.py): roles y gates.
 - [`apps/evaluation-service/src/evaluation_service/models/entregas.py`](../../apps/evaluation-service/src/evaluation_service/models/entregas.py): modelos.

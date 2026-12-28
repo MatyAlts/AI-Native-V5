@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import fakeredis.aioredis
 import pytest
@@ -71,6 +71,9 @@ async def test_budgets_separados_por_tenant(redis_client) -> None:
 # ── ResponseCache ──────────────────────────────────────────────────────
 
 
+TENANT = UUID("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")
+
+
 def _req(temp: float = 0.0) -> CompletionRequest:
     return CompletionRequest(
         messages=[{"role": "user", "content": "¿Qué es recursión?"}],
@@ -93,15 +96,15 @@ def _resp() -> CompletionResponse:
 
 async def test_cache_miss_primera_vez(redis_client) -> None:
     cache = ResponseCache(redis_client)
-    result = await cache.get(_req())
+    result = await cache.get(_req(), TENANT)
     assert result is None
 
 
 async def test_cache_hit_despues_de_set(redis_client) -> None:
     cache = ResponseCache(redis_client)
     req = _req()
-    await cache.set(req, _resp())
-    cached = await cache.get(req)
+    await cache.set(req, _resp(), TENANT)
+    cached = await cache.get(req, TENANT)
     assert cached is not None
     assert cached.content == "respuesta cacheable"
     assert cached.cache_hit is True
@@ -111,8 +114,8 @@ async def test_cache_no_guarda_si_temperature_no_cero(redis_client) -> None:
     """Con temperature > 0, el resultado no es determinista y no debe cachearse."""
     cache = ResponseCache(redis_client)
     req = _req(temp=0.7)
-    await cache.set(req, _resp())
-    cached = await cache.get(req)
+    await cache.set(req, _resp(), TENANT)
+    cached = await cache.get(req, TENANT)
     assert cached is None
 
 
@@ -120,7 +123,7 @@ async def test_cache_key_cambia_con_model(redis_client) -> None:
     """Cambiar el model cambia la key del cache."""
     cache = ResponseCache(redis_client)
     req_sonnet = _req()
-    await cache.set(req_sonnet, _resp())
+    await cache.set(req_sonnet, _resp(), TENANT)
 
     req_haiku = CompletionRequest(
         messages=req_sonnet.messages,
@@ -128,8 +131,8 @@ async def test_cache_key_cambia_con_model(redis_client) -> None:
         temperature=0.0,
         max_tokens=512,
     )
-    assert await cache.get(req_haiku) is None
-    assert await cache.get(req_sonnet) is not None
+    assert await cache.get(req_haiku, TENANT) is None
+    assert await cache.get(req_sonnet, TENANT) is not None
 
 
 async def test_cache_key_es_independiente_de_orden_de_keys(redis_client) -> None:
@@ -149,6 +152,41 @@ async def test_cache_key_es_independiente_de_orden_de_keys(redis_client) -> None
         temperature=0.0,
         max_tokens=1024,
     )
-    await cache.set(req1, _resp())
-    cached = await cache.get(req2)
+    await cache.set(req1, _resp(), TENANT)
+    cached = await cache.get(req2, TENANT)
     assert cached is not None
+
+
+async def test_cache_no_se_comparte_entre_tenants(redis_client) -> None:
+    """ANV5-CRYPTO-001: el mismo pedido de otro tenant no lee la respuesta cacheada."""
+    cache = ResponseCache(redis_client)
+    otro_tenant = uuid4()
+    req = _req()
+    await cache.set(req, _resp(), TENANT)
+
+    assert await cache.get(req, otro_tenant) is None
+    assert await cache.get(req, TENANT) is not None
+
+
+def test_cache_key_lleva_version_y_tenant(redis_client) -> None:
+    cache = ResponseCache(redis_client)
+    req = _req()
+    clave = cache._key(req, TENANT)
+    assert clave.startswith(f"aigw:cache:{ResponseCache.VERSION_DE_CLAVE}:{TENANT}:")
+    assert clave != cache._key(req, uuid4())
+
+
+async def test_cache_key_cambia_con_response_format(redis_client) -> None:
+    """El mismo pedido con otro formato de salida es otra respuesta."""
+    cache = ResponseCache(redis_client)
+    req = _req()
+    await cache.set(req, _resp(), TENANT)
+
+    con_formato = CompletionRequest(
+        messages=req.messages,
+        model=req.model,
+        temperature=0.0,
+        max_tokens=req.max_tokens,
+        response_format={"type": "json_object"},
+    )
+    assert await cache.get(con_formato, TENANT) is None
