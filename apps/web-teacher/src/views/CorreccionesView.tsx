@@ -17,6 +17,7 @@ import { Modal, PageContainer, useConfirm } from "@platform/ui"
 import { Link } from "@tanstack/react-router"
 import {
   AlertTriangle,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronLeft,
@@ -76,11 +77,99 @@ import {
   sugerirPuntajesDesdeCorrecciones,
 } from "../utils/correccionIA"
 import { studentShortLabel } from "../utils/docenteLabels"
-import { etiquetaEstadoEjercicio } from "../utils/estadoEjercicio"
+import {
+  type DetallePruebas,
+  type PastillaPruebas,
+  etiquetaEstadoEjercicio,
+  pruebasDeEjercicio,
+} from "../utils/estadoEjercicio"
 import { estadoEntrega } from "../utils/estadoEntrega"
 import { helpContent } from "../utils/helpContent"
 import { type Veredicto, veredictoDe } from "../utils/veredicto"
 import { ListaSecciones, type QueueItem } from "./correcciones/ListaSecciones"
+
+const TONO_PRUEBAS = {
+  ok: "text-success",
+  mal: "text-danger",
+  neutro: "text-body",
+} as const
+
+// Pastilla «x de y pruebas» de un ejercicio. Verificada por el servidor: verde
+// o rojo, con tilde. Declarada por el navegador del alumno: neutra, con borde
+// punteado; no afirma ni verde ni rojo (ADR-066).
+function PastillaDePruebas({ p }: { p: PastillaPruebas }) {
+  if (p.origen === "declarado") {
+    return (
+      <span
+        data-testid="pastilla-pruebas"
+        data-origen="declarado"
+        title={p.title}
+        className="rounded-full border border-dashed border-border-strong bg-surface px-2 py-px text-[11px] font-medium text-body"
+      >
+        {p.texto}
+      </span>
+    )
+  }
+  return (
+    <span
+      data-testid="pastilla-pruebas"
+      data-origen="verificado"
+      data-tono={p.tono}
+      title={p.title}
+      className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium ${
+        p.tono === "ok" ? "bg-success-soft text-success" : "bg-danger-soft text-danger"
+      }`}
+    >
+      <Check aria-hidden="true" className="h-[11px] w-[11px]" strokeWidth={3} />
+      <span className="sr-only">Verificado por el servidor: </span>
+      {p.texto}
+    </span>
+  )
+}
+
+// Los dos conteos de un ejercicio abierto. Que difieran es normal: el alumno
+// prueba con los casos públicos y el servidor corre también los ocultos.
+function RecuadroPruebas({ d }: { d: DetallePruebas }) {
+  return (
+    <div
+      data-testid="recuadro-pruebas"
+      className="rounded-lg border border-border-soft bg-surface-alt px-3.5 py-3"
+    >
+      <h4 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-muted">
+        Pruebas
+      </h4>
+      <dl className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1.5 text-[13px]">
+        <dt className="text-body">
+          En el servidor
+          {d.nota === null && (
+            <small className="mt-px block text-xs text-muted">
+              El código entregado, contra todos los casos (también los ocultos)
+            </small>
+          )}
+        </dt>
+        <dd
+          className={`text-right font-mono tabular-nums ${
+            d.servidor.tono === "neutro" ? "font-medium" : "font-semibold"
+          } ${TONO_PRUEBAS[d.servidor.tono]}`}
+        >
+          {d.servidor.texto}
+        </dd>
+        {d.alumno !== null && (
+          <>
+            <dt className="text-body">
+              En el navegador del alumno
+              <small className="mt-px block text-xs text-muted">
+                Su último «Probar», con los casos públicos
+              </small>
+            </dt>
+            <dd className="text-right font-mono font-medium tabular-nums text-body">{d.alumno}</dd>
+          </>
+        )}
+      </dl>
+      {d.nota !== null && <p className="mt-2.5 text-xs leading-normal text-muted">{d.nota}</p>}
+    </div>
+  )
+}
 
 interface Props {
   comisionId: string
@@ -405,8 +494,9 @@ interface EjercicioGrupo {
   completado: boolean
   // «Completado», «Pendiente» o (sin conteo de pruebas) la etiqueta de HU-063.
   etiquetaEstado: string
-  // Último Probar del alumno (HU-063). `null` si no hay conteo.
-  pruebas: { pasaron: number; total: number } | null
+  // Pastilla y recuadro de pruebas, con su origen (ADR-066). `null` si no hay
+  // ningún conteo.
+  pruebas: { pastilla: PastillaPruebas; detalle: DetallePruebas } | null
   resolvedEpisodeId: string | null
   rows: RubricaRow[]
 }
@@ -1243,16 +1333,12 @@ function GradingFormView({
         completado: ej.completado,
         // Con el conteo de pruebas a la vista (pastilla aparte), la etiqueta
         // dice solo si lo completó; sin conteo, la de siempre (HU-063).
-        etiquetaEstado:
-          ej.pruebas_pasadas != null && ej.pruebas_total != null && ej.pruebas_total > 0
-            ? ej.completado
-              ? "Completado"
-              : "Pendiente"
-            : etiquetaEstadoEjercicio(ej),
-        pruebas:
-          ej.pruebas_pasadas != null && ej.pruebas_total != null && ej.pruebas_total > 0
-            ? { pasaron: ej.pruebas_pasadas, total: ej.pruebas_total }
-            : null,
+        etiquetaEstado: pruebasDeEjercicio(ej)
+          ? ej.completado
+            ? "Completado"
+            : "Pendiente"
+          : etiquetaEstadoEjercicio(ej),
+        pruebas: pruebasDeEjercicio(ej),
         resolvedEpisodeId: resolvedEpisodeMap[ej.orden] ?? null,
         rows: rowsByKey.get(k) ?? [],
       })
@@ -2090,8 +2176,6 @@ function GradingFormView({
               const conPropuesta = tienePropuesta(grupo)
               const veredicto = veredictoDeGrupo(grupo)
               const desanimo = desanimoDeGrupo(grupo)
-              const pruebasOk =
-                grupo.pruebas !== null && grupo.pruebas.pasaron >= grupo.pruebas.total
               return (
                 <div
                   key={grupo.id}
@@ -2127,17 +2211,7 @@ function GradingFormView({
                         >
                           {grupo.etiquetaEstado}
                         </span>
-                        {grupo.pruebas && (
-                          <span
-                            className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
-                              pruebasOk
-                                ? "bg-success-soft text-success"
-                                : "bg-danger-soft text-danger"
-                            }`}
-                          >
-                            {grupo.pruebas.pasaron} de {grupo.pruebas.total} pruebas
-                          </span>
-                        )}
+                        {grupo.pruebas && <PastillaDePruebas p={grupo.pruebas.pastilla} />}
                         {veredicto && <ChipVeredicto v={veredicto} tamano="sm" />}
                         {desanimo.length > 0 && (
                           <span
@@ -2173,6 +2247,7 @@ function GradingFormView({
                       className="grid gap-5 border-t border-border-soft px-5 py-5 lg:grid-cols-2 lg:gap-6"
                     >
                       <div className="min-w-0 space-y-4">
+                        {grupo.pruebas && <RecuadroPruebas d={grupo.pruebas.detalle} />}
                         {desanimo.length > 0 && (
                           <p className="rounded-xl border border-warning/30 bg-warning-soft/60 px-3 py-2 text-xs text-ink">
                             <span className="font-semibold text-warning">Desánimo: </span>

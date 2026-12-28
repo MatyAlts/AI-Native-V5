@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mockup · La corrección dice de dónde sale el conteo de pruebas</title>
+<link rel="stylesheet" href="../../../../design-system/tokens.css">
+<script src="../../../../design-system/brand.js" defer></script>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: var(--font-sans); background: var(--color-surface-alt); color: var(--color-ink); }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 32px 20px 64px; display: grid; gap: 36px; }
+  h1 { font-size: 22px; margin: 0; }
+  .lead { color: var(--color-muted); font-size: 14px; margin: 6px 0 0; line-height: 1.5; max-width: 76ch; }
+  section > h2 { font-size: 15px; margin: 0 0 4px; }
+  section > .nota { font-size: 13px; color: var(--color-muted); margin: 0 0 14px; line-height: 1.5; max-width: 84ch; }
+  .nuevo-tag { display: inline-block; font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; padding: 1px 6px; border-radius: var(--radius-pill); background: var(--color-accent-brand); color: #fff; margin-left: 6px; vertical-align: 1px; }
+  .estado-lbl { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--color-muted); margin: 0 0 6px; }
+  .grilla { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+  @media (max-width: 860px) { .grilla { grid-template-columns: 1fr; } }
+  .grilla > *, .grilla > * > *, .res, .res dl > div { min-width: 0; }
+
+  /* ── Tarjeta de un ejercicio en la corrección (CorreccionesView) ── */
+  .ej { border: 1px solid var(--color-border); border-radius: 16px; background: var(--color-surface); box-shadow: var(--shadow-card); overflow: hidden; }
+  .ej-cab { display: flex; align-items: center; gap: 12px; padding: 16px 20px; }
+  .num { flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 600; background: var(--color-surface-alt); color: var(--color-muted); border: 1px solid var(--color-border-soft); }
+  .ej-txt { flex: 1; min-width: 0; }
+  .ej-tit { display: block; font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ej-meta { margin-top: 4px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .etq { font-size: 11px; color: var(--color-muted); }
+  .puntos { font-family: var(--font-mono); font-size: 14px; font-variant-numeric: tabular-nums; flex: none; }
+  .puntos i { font-style: normal; color: var(--color-muted-soft); }
+  .chev { width: 16px; height: 16px; color: var(--color-muted); flex: none; }
+  .chev.abierto { transform: rotate(180deg); }
+
+  /* ── La pastilla de pruebas ── */
+  .pill { display: inline-flex; align-items: center; gap: 4px; border-radius: var(--radius-pill); padding: 2px 8px; font-size: 11px; font-weight: 500; line-height: 1.45; }
+  .pill svg { width: 11px; height: 11px; flex: none; }
+  .pill.ok { background: var(--color-success-soft); color: var(--color-success); }
+  .pill.mal { background: var(--color-danger-soft); color: var(--color-danger); }
+  /* Sin verificar: neutra, con borde punteado. No afirma ni verde ni rojo. */
+  .pill.declarado { background: var(--color-surface); color: var(--color-body); border: 1px dashed var(--color-border-strong); padding: 1px 8px; }
+  .pill.espera { background: var(--color-surface-alt); color: var(--color-muted); }
+  .chip-ver { display: inline-flex; border-radius: var(--radius-pill); padding: 2px 8px; font-size: 11px; font-weight: 500; background: var(--color-accent-brand-soft); color: var(--color-accent-brand-deep); }
+
+  /* ── Detalle, dentro del ejercicio abierto ── */
+  .ej-panel { border-top: 1px solid var(--color-border-soft); padding: 20px; display: grid; gap: 14px; }
+  .detalle { border: 1px solid var(--color-border-soft); border-radius: var(--radius-lg); background: var(--color-surface-alt); padding: 12px 14px; }
+  .detalle h4 { margin: 0 0 8px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--color-muted); }
+  .detalle dl { margin: 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 16px; font-size: 13px; }
+  .detalle dt { color: var(--color-body); }
+  .detalle dt small { display: block; font-size: 12px; color: var(--color-muted); margin-top: 1px; }
+  .detalle dd { margin: 0; font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-weight: 600; text-align: right; }
+  .detalle dd.ok { color: var(--color-success); }
+  .detalle dd.mal { color: var(--color-danger); }
+  .detalle dd.neutro { color: var(--color-body); font-weight: 500; }
+  .detalle p { margin: 10px 0 0; font-size: 12px; line-height: 1.5; color: var(--color-muted); }
+  .codigo-falso { border: 1px solid var(--color-border-soft); border-radius: var(--radius-lg); background: var(--color-surface); padding: 12px 14px; font-family: var(--font-mono); font-size: 12px; color: var(--color-muted); line-height: 1.6; }
+  .tabla { width: 100%; border-collapse: collapse; font-size: 13px; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-lg); overflow: hidden; }
+  .tabla th, .tabla td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--color-border-soft); vertical-align: top; line-height: 1.45; }
+  .tabla th { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--color-muted); background: var(--color-surface-alt); }
+  .tabla tr:last-child td { border-bottom: 0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>La corrección dice de dónde sale el conteo de pruebas</h1>
+    <p class="lead">Change <code>correccion-muestra-pruebas-verificadas</code>. Panel docente, Correcciones: cada ejercicio de una entrega muestra una pastilla «x de y pruebas». Hoy ese número es el que informó el navegador del alumno. Desde que el servidor vuelve a correr el código entregado contra todos los casos, la pastilla pasa a mostrar ese resultado cuando existe, y dice con claridad cuando no. El resto de la tarjeta se copia de la pantalla actual y no cambia.</p>
+  </header>
+
+  <section>
+    <h2>1. La pastilla, según de dónde sale el número <span class="nuevo-tag">nuevo</span></h2>
+    <p class="nota">Con verificación del servidor la pastilla lleva un tilde y conserva los colores de siempre (verde si pasan todas, rojo si no). Sin verificación queda neutra, con borde punteado y la leyenda «sin verificar»: el número es el que vio el alumno y no se pinta ni de verde ni de rojo. Al pasar el mouse o con el foco, el <code>title</code> dice el motivo.</p>
+    <div class="grilla">
+      <div>
+        <p class="estado-lbl">Verificado · pasan todas</p>
+        <article class="ej"><div class="ej-cab">
+          <span class="num">1</span>
+          <span class="ej-txt"><span class="ej-tit">Promedio de tres notas</span>
+            <span class="ej-meta"><span class="etq">Completado</span>
+              <span class="pill ok" title="Corrido en el servidor con el código entregado, contra todos los casos."><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>5 de 5 pruebas</span>
+              <span class="chip-ver">Reflexiva</span></span></span>
+          <span class="puntos">—<i>/10</i></span>
+          <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </div></article>
+      </div>
+
+      <div>
+        <p class="estado-lbl">Verificado · fallan algunas</p>
+        <article class="ej"><div class="ej-cab">
+          <span class="num">2</span>
+          <span class="ej-txt"><span class="ej-tit">Contar vocales</span>
+            <span class="ej-meta"><span class="etq">Completado</span>
+              <span class="pill mal" title="Corrido en el servidor con el código entregado, contra todos los casos."><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>2 de 5 pruebas</span></span></span>
+          <span class="puntos">—<i>/10</i></span>
+          <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </div></article>
+      </div>
+
+      <div>
+        <p class="estado-lbl">Verificado · el código no compila</p>
+        <article class="ej"><div class="ej-cab">
+          <span class="num">3</span>
+          <span class="ej-txt"><span class="ej-tit">Clase Rectángulo</span>
+            <span class="ej-meta"><span class="etq">Completado</span>
+              <span class="pill mal" title="El servidor no pudo compilar el código entregado."><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>No compila</span></span></span>
+          <span class="puntos">—<i>/10</i></span>
+          <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </div></article>
+      </div>
+
+      <div>
+        <p class="estado-lbl">Sin verificar · el número es el del alumno</p>
+        <article class="ej"><div class="ej-cab">
+          <span class="num">4</span>
+          <span class="ej-txt"><span class="ej-tit">Tabla de multiplicar</span>
+            <span class="ej-meta"><span class="etq">Completado</span>
+              <span class="pill declarado" title="El servidor no pudo correr estas pruebas. El número es el que vio el alumno en su navegador.">3 de 3 pruebas · sin verificar</span></span></span>
+          <span class="puntos">—<i>/10</i></span>
+          <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </div></article>
+      </div>
+
+      <div>
+        <p class="estado-lbl">Recién entregado · el servidor todavía no terminó</p>
+        <article class="ej"><div class="ej-cab">
+          <span class="num">5</span>
+          <span class="ej-txt"><span class="ej-tit">Número primo</span>
+            <span class="ej-meta"><span class="etq">Completado</span>
+              <span class="pill declarado" title="El servidor está corriendo las pruebas. Mientras tanto, el número es el que vio el alumno.">4 de 4 pruebas · verificando</span></span></span>
+          <span class="puntos">—<i>/10</i></span>
+          <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </div></article>
+      </div>
+
+      <div>
+        <p class="estado-lbl">Sin ningún conteo (igual que hoy)</p>
+        <article class="ej"><div class="ej-cab">
+          <span class="num">6</span>
+          <span class="ej-txt"><span class="ej-tit">Ordenar una lista</span>
+            <span class="ej-meta"><span class="etq">Completado</span></span></span>
+          <span class="puntos">—<i>/10</i></span>
+          <svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </div></article>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>2. El detalle, con el ejercicio abierto <span class="nuevo-tag">nuevo</span></h2>
+    <p class="nota">Arriba de la columna izquierda (la de «lo que hizo el alumno»), un recuadro «Pruebas» con los dos números. Que no coincidan es normal: el alumno prueba con los casos públicos y el servidor corre también los ocultos. Solo aparece cuando hay algún conteo.</p>
+    <div class="grilla">
+      <div>
+        <p class="estado-lbl">Con verificación del servidor</p>
+        <article class="ej">
+          <div class="ej-cab">
+            <span class="num">2</span>
+            <span class="ej-txt"><span class="ej-tit">Contar vocales</span>
+              <span class="ej-meta"><span class="etq">Completado</span>
+                <span class="pill mal"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>2 de 5 pruebas</span></span></span>
+            <span class="puntos">—<i>/10</i></span>
+            <svg class="chev abierto" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+          </div>
+          <div class="ej-panel">
+            <div class="detalle">
+              <h4>Pruebas</h4>
+              <dl>
+                <dt>En el servidor<small>El código entregado, contra todos los casos (también los ocultos)</small></dt><dd class="mal">2 de 5</dd>
+                <dt>En el navegador del alumno<small>Su último «Probar», con los casos públicos</small></dt><dd class="neutro">2 de 2</dd>
+              </dl>
+            </div>
+            <div class="codigo-falso">(código entregado, como hoy)</div>
+          </div>
+        </article>
+      </div>
+      <div>
+        <p class="estado-lbl">Sin verificación</p>
+        <article class="ej">
+          <div class="ej-cab">
+            <span class="num">4</span>
+            <span class="ej-txt"><span class="ej-tit">Tabla de multiplicar</span>
+              <span class="ej-meta"><span class="etq">Completado</span>
+                <span class="pill declarado">3 de 3 pruebas · sin verificar</span></span></span>
+            <span class="puntos">—<i>/10</i></span>
+            <svg class="chev abierto" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+          </div>
+          <div class="ej-panel">
+            <div class="detalle">
+              <h4>Pruebas</h4>
+              <dl>
+                <dt>En el servidor</dt><dd class="neutro">Sin verificar</dd>
+                <dt>En el navegador del alumno<small>Su último «Probar», con los casos públicos</small></dt><dd class="neutro">3 de 3</dd>
+              </dl>
+              <p>El servidor no pudo correr las pruebas de este ejercicio. No dice nada sobre el código del alumno.</p>
+            </div>
+            <div class="codigo-falso">(código entregado, como hoy)</div>
+          </div>
+        </article>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>3. El texto de «sin verificar», según el motivo</h2>
+    <p class="nota">Es la última línea del recuadro «Pruebas» y el <code>title</code> de la pastilla. Ningún motivo cuenta como prueba fallada.</p>
+    <table class="tabla">
+      <thead><tr><th>Motivo que guarda el servidor</th><th>Lo que lee el docente</th></tr></thead>
+      <tbody>
+        <tr><td><code>pendiente</code></td><td>El servidor está corriendo las pruebas. (La pastilla dice «verificando».)</td></tr>
+        <tr><td><code>casos_no_ejecutados</code>, <code>sin_casos</code>, <code>sin_ejercicio</code></td><td>El servidor no tiene pruebas que pueda correr para este ejercicio.</td></tr>
+        <tr><td><code>cupo_agotado</code>, <code>ejecucion_no_disponible</code>, <code>falla_de_infraestructura</code></td><td>El servidor no pudo correr las pruebas de este ejercicio. No dice nada sobre el código del alumno.</td></tr>
+        <tr><td><code>codigo_no_entregado</code></td><td>El ejercicio se cerró, pero el trabajo todavía no se entregó. Las pruebas se verifican al entregar.</td></tr>
+      </tbody>
+    </table>
+  </section>
+</div>
+</body>
+</html>
