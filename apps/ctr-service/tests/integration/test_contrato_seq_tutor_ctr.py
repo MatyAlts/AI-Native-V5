@@ -13,10 +13,12 @@ produccion.
 El contrato bajo prueba:
 
     tutor:  seq = INCR tutor:seq:{episode_id} - 1
-    ctr:    persiste si y solo si seq == episodes.events_count
+    ctr:    persiste si y solo si seq == events_count + seq_perdidos
 
 Dos contadores distintos que deben coincidir siempre, sin que ninguno de
-los dos sepa del otro.
+los dos sepa del otro. Sin eventos descartados `seq_perdidos` es 0 y el
+esperado es `events_count`; un evento descartado deja su `seq` sin ocupar
+(ANV5-CTR-006) y el esperado avanza igual que el contador del tutor.
 """
 
 from __future__ import annotations
@@ -106,6 +108,18 @@ async def _events_count(session_factory, state) -> int:
         return int(ep.events_count) if ep else 0
 
 
+async def _proximo_seq(session_factory, state) -> int:
+    from ctr_service.models import Episode, proximo_seq
+
+    async with session_factory() as s:
+        await s.execute(
+            text("SELECT set_config('app.current_tenant', :t, true)"),
+            {"t": str(state.tenant_id)},
+        )
+        ep = (await s.execute(select(Episode).where(Episode.id == state.episode_id))).scalar_one()
+        return proximo_seq(ep)
+
+
 async def _seqs_persistidos(session_factory, state) -> list[int]:
     from ctr_service.models import Event
 
@@ -172,9 +186,12 @@ async def test_un_evento_perdido_desincroniza_los_contadores_y_el_heal_los_reali
     y nada se guarda.
 
     Al agotar los intentos el worker manda el evento a la DLQ, marca el
-    episodio e invalida la sesion del tutor. Reponer el contador desde
-    `events_count` — que es lo que hace `resume_episode` — realinea las dos
-    puntas y el episodio vuelve a aceptar eventos.
+    episodio y registra el hueco: los `seq` 1 (nunca llego) y 2 (descartado)
+    quedan sin ocupar y el esperado pasa a 3, que es donde ya esta el
+    contador del tutor. El episodio vuelve a aceptar eventos sin bajar el
+    contador y sin que otro evento ocupe el `seq` del perdido (ANV5-CTR-006;
+    antes el worker reponia el contador a `events_count` y el evento
+    siguiente reusaba el seq 1).
     """
     from tutor_service.services.session import SEQ_KEY_PREFIX
 
@@ -201,20 +218,19 @@ async def test_un_evento_perdido_desincroniza_los_contadores_y_el_heal_los_reali
     for _ in range(5):
         await worker._process_batch()
 
-    # No entro, y todo lo que el alumno escriba despues correria la misma
-    # suerte mientras los contadores sigan desalineados.
+    # No entro: quedo en la DLQ.
     assert await _seqs_persistidos(session_factory, state) == [0]
     assert await r.xlen(worker.cfg.dlq_stream) == 1
 
-    # El worker repuso el contador del tutor por su cuenta — no hay que
-    # reanudar a mano ni esperar a que el alumno recargue. Es el heal real:
-    # nadie del lado del tutor intervino en este bloque.
-    assert int(await r.get(f"{SEQ_KEY_PREFIX}{state.episode_id}")) == await _events_count(
-        session_factory, state
-    )
+    # El worker NO bajo el contador del tutor: registro el hueco y avanzo el
+    # seq esperado hasta donde el contador ya estaba. Nadie del lado del tutor
+    # intervino en este bloque.
+    assert await _events_count(session_factory, state) == 1
+    assert await _proximo_seq(session_factory, state) == 3
+    assert int(await r.get(f"{SEQ_KEY_PREFIX}{state.episode_id}")) == 3
 
     recuperado = await sessions.next_seq(state)
-    assert recuperado == 1, "el contador vuelve a producir el seq que la cadena espera"
+    assert recuperado == 3, "el contador produce el seq que la cadena espera, sin reusar 1 ni 2"
 
     await producer.publish(
         _evento(
@@ -223,8 +239,8 @@ async def test_un_evento_perdido_desincroniza_los_contadores_y_el_heal_los_reali
     )
     await worker._process_batch()
 
-    assert await _seqs_persistidos(session_factory, state) == [0, 1], (
-        "tras el heal el episodio vuelve a aceptar eventos"
+    assert await _seqs_persistidos(session_factory, state) == [0, 3], (
+        "el episodio vuelve a aceptar eventos y los seq perdidos quedan sin ocupar"
     )
     assert await r.exists(f"{SEQ_KEY_PREFIX}{state.episode_id}") == 1
 
@@ -239,8 +255,9 @@ async def test_contador_perdido_arranca_en_cero_y_la_cadena_lo_rechaza(
     sobre una key ausente devuelve 1 y `next_seq` entrega seq=0.
 
     Sobre un episodio con historia eso es un seq que la cadena ya uso. El
-    evento se rechaza — el append-only no se falsea para aceptarlo — y la
-    unica salida es reponer el contador desde `events_count`.
+    evento se rechaza — el append-only no se falsea para aceptarlo — y el
+    worker sube el contador al proximo seq de la cadena. Un seq ya ocupado no
+    deja hueco.
     """
     from tutor_service.services.session import SEQ_KEY_PREFIX
 
@@ -269,6 +286,8 @@ async def test_contador_perdido_arranca_en_cero_y_la_cadena_lo_rechaza(
 
     assert await _seqs_persistidos(session_factory, state) == [0, 1, 2]
     assert await r.xlen(worker.cfg.dlq_stream) == 1
+    assert await _proximo_seq(session_factory, state) == 3, "un seq ya ocupado no deja hueco"
+    assert int(await r.get(f"{SEQ_KEY_PREFIX}{state.episode_id}")) == 3
 
     await r.aclose()
     await sessions.redis.aclose()

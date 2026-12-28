@@ -24,6 +24,7 @@ from api_gateway.observability import setup_observability
 from api_gateway.routes import health, proxy
 from api_gateway.services import JWTValidator, JWTValidatorConfig
 from api_gateway.services.jwt_validator import ClerkJWTValidator
+from api_gateway.services.membresia_docente import MembresiaDocente, MembresiaDocenteConfig
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +47,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         yield
     finally:
         await app.state.http_client.aclose()
+        if _membresia_docente is not None:
+            await _membresia_docente.aclose()
 
 
 app = FastAPI(
@@ -72,6 +75,8 @@ app.add_middleware(
 # El validator se construye solo si hay issuer configurado. Si no, el
 # middleware corre en modo dev_trust_headers (acepta X-* tal cual vienen).
 _jwt_validator: JWTValidator | None = None
+# ANV5-AUTH-001: solo existe con `DOCENTE_POR_MEMBRESIA` prendida y Clerk.
+_membresia_docente: MembresiaDocente | None = None
 if settings.jwt_issuer:
     _validator_config = JWTValidatorConfig(
         issuer=settings.jwt_issuer,
@@ -90,7 +95,25 @@ if settings.jwt_issuer:
             "email verificado. Agregar el claim en el proveedor de identidad y prenderlo.",
             settings.jwt_email_verified_claim,
         )
+    if settings.docente_por_membresia and settings.auth_provider != "clerk":
+        logger.warning(
+            "DOCENTE_POR_MEMBRESIA prendida sin AUTH_PROVIDER=clerk: no tiene efecto, "
+            "los roles salen del token."
+        )
     if settings.auth_provider == "clerk":
+        if settings.docente_por_membresia:
+            _membresia_docente = MembresiaDocente(
+                MembresiaDocenteConfig(
+                    academic_service_url=settings.academic_service_url,
+                    internal_service_token=settings.internal_service_token,
+                    ttl_seconds=settings.docente_membresia_cache_ttl,
+                    stale_seconds=settings.docente_membresia_stale,
+                    max_entries=settings.docente_membresia_cache_max,
+                    timeout_seconds=settings.docente_membresia_timeout,
+                    pausa_tras_fallo_seconds=settings.docente_membresia_pausa_tras_fallo,
+                )
+            )
+            logger.info("DOCENTE_POR_MEMBRESIA prendida: el rol docente sale de la membresia")
         _jwt_validator = ClerkJWTValidator(
             config=_validator_config,
             fixed_tenant_id=settings.demo_tenant_id,
@@ -100,6 +123,7 @@ if settings.jwt_issuer:
             admin_emails=frozenset(
                 e.strip().lower() for e in settings.clerk_admin_emails.split(",") if e.strip()
             ),
+            membresia_docente=_membresia_docente,
         )
     else:
         _jwt_validator = JWTValidator(config=_validator_config)

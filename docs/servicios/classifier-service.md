@@ -28,7 +28,7 @@ El api-gateway expone los prefijos `/api/v1/classify_episode`, `/api/v1/classifi
 
 ## 3. Endpoints
 
-Todos los routers de datos dependen de `require_gateway_auth` (no-op salvo cuando la firma se exige: `REQUIRE_GATEWAY_SIGNATURE=true`, o sin declararla con `GATEWAY_SHARED_SECRET` cargado y fuera de desarrollo) y leen la identidad de los headers `X-Tenant-Id`, `X-User-Id`, `X-User-Email`, `X-User-Roles` que inyecta el api-gateway. Roles: `CLASSIFY_ROLES = (docente, docente_admin, superadmin, classifier_worker)`, `READ_ROLES = (docente, docente_admin, superadmin, estudiante)`. Con Clerk toda cuenta trae `docente`, así que el rol no alcanza: el acceso real se decide por membresía de comisión o propiedad del episodio (`auth/acceso.py`).
+Todos los routers de datos dependen de `require_gateway_auth` (no-op salvo cuando la firma se exige: `REQUIRE_GATEWAY_SIGNATURE=true`, o sin declararla con `GATEWAY_SHARED_SECRET` cargado y fuera de desarrollo) y leen la identidad de los headers `X-Tenant-Id`, `X-User-Id`, `X-User-Email`, `X-User-Roles` que inyecta el api-gateway. Roles: `CLASSIFY_ROLES = (docente, docente_admin, superadmin, classifier_worker, estudiante)` (`estudiante` porque la clasificación al cierre la pide el alumno, ANV5-AUTH-001), `READ_ROLES = (docente, docente_admin, superadmin, estudiante)`. Con Clerk toda cuenta trae `docente`, así que el rol no alcanza: el acceso real se decide por membresía de comisión o propiedad del episodio (`auth/acceso.py`).
 
 ### Clasificación (`routes/classify_ep.py`, prefijo `/api/v1`)
 

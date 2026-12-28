@@ -83,7 +83,7 @@ Validadores ([`services/jwt_validator.py`](../../apps/api-gateway/src/api_gatewa
 | `AUTH_PROVIDER` | Validador | Identidad resultante |
 |---|---|---|
 | `""` o `keycloak` | `JWTValidator` | Verifica `iss`, `aud`, `exp`, `iat`, firma RS256. `user_id = sub`, roles de `realm_access.roles`, `tenant_id` del claim custom (obligatorio). |
-| `clerk` | `ClerkJWTValidator` | No verifica `aud`. `user_id = uuid5(namespace fijo, sub)` (mismo namespace que `web-student/src/auth.ts`), `tenant_id = DEMO_TENANT_ID`, roles = `CLERK_BASE_ROLES` (+ `superadmin,docente_admin` si el email está en `CLERK_ADMIN_EMAILS` **y está verificado**). Exige claim `email`. |
+| `clerk` | `ClerkJWTValidator` | No verifica `aud`. `user_id = uuid5(namespace fijo, sub)` (mismo namespace que `web-student/src/auth.ts`), `tenant_id = DEMO_TENANT_ID`, roles = `CLERK_BASE_ROLES` (+ `superadmin,docente_admin` si el email está en `CLERK_ADMIN_EMAILS` **y está verificado**). Con `DOCENTE_POR_MEMBRESIA=true`, `docente` no es rol base: ver «Rol `docente` por membresía». Exige claim `email`. |
 
 El validador solo se construye si `JWT_ISSUER` no está vacío. JWKS en memoria con TTL `JWT_JWKS_CACHE_TTL`.
 
@@ -174,6 +174,63 @@ Vuelta atrás: `REQUIRE_GATEWAY_SIGNATURE=false` en el servicio afectado para la
 
 Qué no cubre: un servicio comprometido sigue pudiendo reenviar la identidad de cualquier usuario y elegir el tenant ante los receptores donde su emisor reenvía usuarios, y los servicios que tienen `GATEWAY_SHARED_SECRET` pueden firmar como el gateway. mTLS o un JWT de servicio de vida corta quedan como camino futuro (ADR-068).
 
+### Rol `docente` por membresía (ANV5-AUTH-001)
+
+Con `DOCENTE_POR_MEMBRESIA=false` (default) nada cambia: toda cuenta de Clerk recibe los roles de `CLERK_BASE_ROLES`.
+
+Con `DOCENTE_POR_MEMBRESIA=true`:
+
+- El gateway emite los roles de `CLERK_BASE_ROLES` **sin** `docente`, y agrega `docente` solo si la cuenta tiene al menos una asignación vigente en `usuarios_comision` (cualquier rol de staff: `titular`, `adjunto`, `jtp`, `ayudante`, `corrector`). El rol que viaja es siempre `docente`.
+- `superadmin` y `docente_admin` salen del allowlist `CLERK_ADMIN_EMAILS`, como siempre. Un admin sin asignación no recibe `docente` y no lo necesita: `docente_admin` tiene cada policy de `docente` (lo fija `test_docente_admin_cubre_todas_las_policies_de_docente` del academic-service) y ningún control de rol acepta `docente` sin aceptar a la supervisión.
+- La membresía se la pregunta al academic-service: `GET {ACADEMIC_SERVICE_URL}/api/v1/interno/staff-vigente?user_id=`, con `X-Tenant-Id` y `X-Internal-Service-Token`. Esa ruta no está en el `ROUTE_MAP` y exige el token interno.
+- La respuesta se guarda por usuario `DOCENTE_MEMBRESIA_CACHE_TTL` segundos (el «no» también). Varios pedidos a la vez del mismo usuario comparten una consulta.
+- **Falla cerrado**: si el academic-service no responde (error, timeout, respuesta rara), el pedido sigue pero sin `docente`. Si hay una respuesta guardada que venció hace menos de `DOCENTE_MEMBRESIA_STALE` segundos, se usa. Después de un fallo no se vuelve a preguntar durante `DOCENTE_MEMBRESIA_PAUSA_TRAS_FALLO` segundos. Cada caso deja un WARNING (`Membresia docente sin respuesta`).
+- Quien pierde su asignación deja de recibir `docente` cuando vence la caché (hasta 60 s). El control por comisión de cada servicio es inmediato igual.
+- **Docente recién invitado**: el admin lo asigna por email y la fila queda sin `user_id`. Los frontends hacen `POST /api/v1/users/me/profile` al cargar, antes de cualquier otra consulta; ese pedido llega sin `docente` (la ruta no pide rol) y el academic-service ata la asignación. Cuando ese `POST` responde bien, el gateway descarta lo guardado para el usuario, así que el pedido siguiente ya trae `docente`. Solo los pedidos lanzados en paralelo con ese primer `POST` pueden salir sin el rol. Si el email no es confiable (ANV5-AUTH-002) la asignación no se ata y la cuenta no recibe `docente`.
+- Con Keycloak el flag no tiene efecto (los roles salen del token) y deja un WARNING al arrancar.
+
+#### Plan de activación
+
+Se despliega apagado. Lo prende una persona, después de verificar.
+
+**1. Antes de prender**
+
+- Desplegados con este cambio: academic-service (ruta interna), classifier-service, ctr-service y analytics-service. Los tres últimos son los que un alumno deja de poder usar si llega solo con `estudiante` y la versión anterior:
+  - classifier-service: `POST /api/v1/classify_episode/{id}` (la clasificación al cerrar un episodio) pedía un rol que `estudiante` no tenía. Sin el cambio da 403 y el episodio queda sin clasificar.
+  - ctr-service: `GET /api/v1/episodes/{id}` y `/api/v1/audit/episodes/{id}[/verify]` cortaban al dueño por rol antes de mirar de quién es el episodio. El classifier reenvía la identidad del alumno a esa ruta.
+  - analytics-service: `GET /api/v1/analytics/student/{id}/alerts|episodes|cii-evolution-longitudinal` ahora exige, además de pedir el propio pseudónimo, estar inscripto en la comisión pedida. Sin el cambio un alumno podría leer las estadísticas de la cohorte de otra comisión.
+- `INTERNAL_SERVICE_TOKEN` cargado en el api-gateway, con el mismo valor que en el academic-service. Sin él el gateway no arranca con el flag prendido, y si el del academic-service está vacío o es otro, nadie recibe `docente`.
+- `ACADEMIC_SERVICE_URL` del gateway apunta al academic-service por la red interna.
+- Asignaciones sin atar: en `academic_main`, `SELECT count(*) FROM usuarios_comision WHERE user_id IS NULL AND deleted_at IS NULL`. Cada una es un docente que todavía no entró (o cuyo email no se pudo comprobar): va a recibir `docente` recién después de su primer ingreso.
+- Verificación de ctr-service, execution-service y los tres frontends con una cuenta que solo trae `estudiante` (la hace el otro carril).
+- Probar la ruta interna desde la red del gateway: con el token responde `{"es_staff": true}` para el `user_id` de un docente; sin el token, 401.
+
+**2. Qué cambia para cada quién**
+
+| Quién | Qué cambia |
+|---|---|
+| Alumno | Deja de traer `docente`. No pierde nada de lo que usa (con los tres servicios de arriba desplegados). Los rechazos a rutas docentes salen por rol antes que por membresía. |
+| Docente con asignación vigente | Nada. Recibe `docente` igual que hoy. |
+| Cuenta sin asignación vigente (vencida, borrada o nunca asignada) | Deja de ser docente por rol: es el objetivo. Pierde las lecturas que solo miran el rol (`GET /facultades`, `/planes`, `/periodos`), `/api/v1/activeia/credenciales` y las rutas viejas `/api/v1/interrater/sample`, `/ratings`, `/my-progress`. El panel docente ya la mandaba al inicio por no tener comisiones. |
+| Miembro de un estudio de codificación sin comisiones | Nada. El modo restringido del panel y las rutas `/api/v1/interrater/estudios/*` se deciden por membresía del estudio, no por rol. |
+| Admin del allowlist | Conserva `superadmin` y `docente_admin`. Solo recibe `docente` si además tiene una asignación. |
+| Docente recién invitado | Recibe `docente` a partir del pedido siguiente a su primer `POST /users/me/profile`. |
+
+**3. Prender**
+
+`DOCENTE_POR_MEMBRESIA=true` en el api-gateway y reiniciarlo. En el log de arranque: `DOCENTE_POR_MEMBRESIA prendida`.
+
+**4. Recorrido**
+
+- Docente real: entra al panel, ve sus comisiones, abre el selector de contexto (facultades, planes, períodos), edita un TP en borrador, abre una entrega y la corrige, edita el campus.
+- Alumno: entra, abre un TP, trabaja un ejercicio con el tutor, cierra el episodio y ve la pantalla de cierre con su clasificación, entrega, mira «Mi progreso» y «Mis notas».
+- Una cuenta sin asignación: una escritura docente (por ejemplo `POST /api/v1/ejercicios`) responde 403.
+- En el log del gateway no tiene que haber `Membresia docente sin respuesta` sostenido.
+
+**5. Volver atrás**
+
+`DOCENTE_POR_MEMBRESIA=false` y reiniciar el api-gateway. Los roles vuelven a salir de `CLERK_BASE_ROLES`. No hay datos que deshacer: los cambios de classifier, ctr y analytics valen con el flag en cualquier posición.
+
 ## 5. Rate limit
 
 Tres capas independientes. De afuera hacia adentro: por IP, validación del token, por usuario, por principal + path. Las dos últimas cuentan por el usuario del token y no ven los pedidos que terminan en 401.
@@ -224,6 +281,13 @@ Variables de [`config.py`](../../apps/api-gateway/src/api_gateway/config.py) (`p
 | `JWT_JWKS_UNKNOWN_KID_TTL`, `JWT_JWKS_UNKNOWN_KID_MAX` | `60`, `1024` | Cuánto se recuerda un `kid` confirmado ausente y cuántos se guardan. |
 | `AUTH_PROVIDER` | vacío | `clerk` activa `ClerkJWTValidator`; vacío o `keycloak`, el validador Keycloak. |
 | `CLERK_BASE_ROLES` | `estudiante,docente` | Roles que recibe toda cuenta Clerk. |
+| `DOCENTE_POR_MEMBRESIA` | `false` | ANV5-AUTH-001. `true`: `docente` deja de ser rol base y lo recibe solo quien tiene una asignación vigente en `usuarios_comision`. Solo con `AUTH_PROVIDER=clerk`. Prender siguiendo el plan de §4. |
+| `INTERNAL_SERVICE_TOKEN` | vacío | Token de plataforma con el que el gateway le pregunta la membresía al academic-service. El mismo valor que en el academic-service. Fuera de desarrollo, obligatorio si `DOCENTE_POR_MEMBRESIA=true` (el gateway no arranca sin él). |
+| `DOCENTE_MEMBRESIA_CACHE_TTL` | `60` | Segundos que vale la respuesta guardada por usuario. |
+| `DOCENTE_MEMBRESIA_STALE` | `120` | Segundos, pasado el vencimiento, en que una respuesta guardada se puede usar si el academic-service no contesta. `0`: nunca. |
+| `DOCENTE_MEMBRESIA_CACHE_MAX` | `20000` | Entradas de la caché (descarta la más vieja). |
+| `DOCENTE_MEMBRESIA_TIMEOUT` | `2.0` | Timeout del pedido al academic-service, en segundos. |
+| `DOCENTE_MEMBRESIA_PAUSA_TRAS_FALLO` | `5.0` | Segundos sin volver a preguntar después de un fallo. |
 | `CLERK_ADMIN_EMAILS` | vacío | CSV de emails que suman `superadmin,docente_admin`, si el email está verificado. |
 | `JWT_EMAIL_VERIFIED_CLAIM` | `email_verified` | Nombre del claim booleano que dice si el email del token está verificado. |
 | `EMAIL_VERIFIED_REQUIRED` | `false` | Qué pasa si el claim falta: `false`, el email vale como antes (con WARNING); `true`, cuenta como no verificado. Prender después de agregar el claim en Clerk. |
@@ -236,7 +300,7 @@ Variables de [`config.py`](../../apps/api-gateway/src/api_gateway/config.py) (`p
 ## 7. Invariantes y gotchas
 
 - **Único source of truth de identidad**: los servicios internos leen `X-Tenant-Id`, `X-User-Id`, `X-User-Roles` (plural) y no re-verifican el token. El `X-Tenant-Id` es el que cada servicio usa para `SET LOCAL app.current_tenant` (RLS, [ADR-001](../adr/001-multi-tenancy-rls.md)).
-- **Con Clerk toda cuenta trae `estudiante,docente`**: el rol no distingue alumno de docente. Esa distinción la hacen los servicios por membresía (`usuarios_comision`, `inscripciones`). No agregues permisos que dependan solo del rol `docente`.
+- **Con Clerk toda cuenta trae `estudiante,docente`**: el rol no distingue alumno de docente. Esa distinción la hacen los servicios por membresía (`usuarios_comision`, `inscripciones`). No agregues permisos que dependan solo del rol `docente`. Con `DOCENTE_POR_MEMBRESIA=true` el rol `docente` pasa a significar «tiene alguna asignación vigente»: sigue sin decir de qué comisión, así que la regla no cambia.
 - **`DEV_TRUST_HEADERS` viene apagado**: en dev local sin proveedor de identidad hay que prenderlo a mano o todo request sin Bearer da 401, incluida la suite smoke.
 - **`127.0.0.1` explícito** en las URLs de servicios (no `localhost`): en Windows `localhost` resuelve primero a IPv6 y puede caer en un contenedor ajeno.
 - **Sin circuit breaker ni retry**: si un servicio cae, el error se propaga tal cual.
@@ -261,5 +325,6 @@ Tests en [`tests/unit/`](../../apps/api-gateway/tests/unit/): validadores JWT (`
 - [`apps/api-gateway/src/api_gateway/routes/proxy.py`](../../apps/api-gateway/src/api_gateway/routes/proxy.py): `ROUTE_MAP`, `LONG_RUNNING_ROUTES`, proxy.
 - [`apps/api-gateway/src/api_gateway/middleware/jwt_auth.py`](../../apps/api-gateway/src/api_gateway/middleware/jwt_auth.py): reescritura y firma de headers.
 - [`apps/api-gateway/src/api_gateway/services/jwt_validator.py`](../../apps/api-gateway/src/api_gateway/services/jwt_validator.py): validadores Keycloak y Clerk.
+- [`apps/api-gateway/src/api_gateway/services/membresia_docente.py`](../../apps/api-gateway/src/api_gateway/services/membresia_docente.py): consulta y caché de la membresía docente (`DOCENTE_POR_MEMBRESIA`).
 - [`apps/api-gateway/src/api_gateway/services/rate_limit.py`](../../apps/api-gateway/src/api_gateway/services/rate_limit.py) y [`middleware/user_rate_limit.py`](../../apps/api-gateway/src/api_gateway/middleware/user_rate_limit.py): rate limit.
 - [`apps/api-gateway/src/api_gateway/routes/health.py`](../../apps/api-gateway/src/api_gateway/routes/health.py): health.

@@ -9,7 +9,7 @@ verificar integridad).
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -74,6 +74,13 @@ class EpisodeOut(BaseModel):
     prompt_system_hash: str
     classifier_config_hash: str
     curso_config_hash: str
+    # ANV5-CTR-006. `events_count` es la cantidad de eventos persistidos.
+    # `seq_perdidos` son los `seq` que quedaron sin ocupar por eventos
+    # descartados, y `proximo_seq` (= events_count + seq_perdidos) es el `seq`
+    # que la cadena espera para el proximo evento: quien emite al CTR usa este
+    # campo, no `events_count`.
+    seq_perdidos: int = 0
+    proximo_seq: int | None = None
 
 
 class EpisodeWithEvents(EpisodeOut):
@@ -111,7 +118,30 @@ class ClosedEpisodeMatch(BaseModel):
     ejercicio_id: UUID | None = None
 
 
+class HuecoRegistrado(BaseModel):
+    """Rango de `seq` sin evento persistido, explicado por un descarte a la DLQ."""
+
+    seq_desde: int
+    seq_hasta: int
+    # Datos de la fila de `dead_letters` que lo explica.
+    dead_letter_id: int
+    event_uuid: UUID
+    seq_del_evento: int
+    causa: str
+    descartado_en: datetime
+
+
 class ChainVerificationResult(BaseModel):
+    """Resultado de verificar la cadena de un episodio.
+
+    `valid` es True solo con la traza completa e intacta. ANV5-CTR-006: un
+    episodio al que le faltan `seq` por eventos descartados a la DLQ da
+    `valid=false` con `estado_cadena="con_huecos_registrados"`: los eventos
+    persistidos encadenan bien (`hashes_validos`, `conteo_coincide` y
+    `ancla_coincide` en true) pero la traza esta incompleta. Un `seq` que falta
+    sin registro en `dead_letters` da `estado_cadena="invalida"`.
+    """
+
     episode_id: UUID
     valid: bool
     events_count: int
@@ -122,3 +152,9 @@ class ChainVerificationResult(BaseModel):
     seq_contiguo: bool = True
     conteo_coincide: bool = True
     ancla_coincide: bool = True
+    estado_cadena: Literal["integra", "con_huecos_registrados", "invalida"] = "integra"
+    # Cantidad de `seq` sin evento persistido (registrados o no).
+    seqs_faltantes: int = 0
+    huecos_registrados: list[HuecoRegistrado] = Field(default_factory=list)
+    # Primeros `seq` que faltan sin registro (hasta 100).
+    seqs_sin_registro: list[int] = Field(default_factory=list)

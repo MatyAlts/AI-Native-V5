@@ -146,6 +146,25 @@ class Settings(BaseSettings):
     # docente_admin) además del base — para entrar al panel /admin/. Se setea por
     # env CLERK_ADMIN_EMAILS. Vacío = ningún admin (comportamiento actual).
     clerk_admin_emails: str = ""
+    # ANV5-AUTH-001: con True, `docente` deja de ser rol base. El gateway emite
+    # los roles de `CLERK_BASE_ROLES` sin `docente` y lo agrega solo a quien
+    # tiene una asignación vigente en `usuarios_comision`, que le pregunta al
+    # academic-service (`services/membresia_docente.py`). Default False: los
+    # roles salen igual que antes. Solo aplica con AUTH_PROVIDER=clerk. Antes
+    # de prenderlo, seguir el plan de `docs/servicios/api-gateway.md`.
+    docente_por_membresia: bool = False
+    # Token de plataforma para las llamadas directas a otros servicios. El
+    # gateway solo lo usa para preguntar la membresía docente; tiene que ser el
+    # mismo `INTERNAL_SERVICE_TOKEN` del academic-service.
+    internal_service_token: str = ""
+    # Caché de esa respuesta, por usuario: cuánto vale, cuánto más se puede
+    # usar vencida si el academic-service no contesta, y cuántas entradas.
+    docente_membresia_cache_ttl: float = Field(default=60.0, ge=0)
+    docente_membresia_stale: float = Field(default=120.0, ge=0)
+    docente_membresia_cache_max: int = Field(default=20000, ge=0)
+    # Timeout del pedido y pausa antes de reintentar después de un fallo.
+    docente_membresia_timeout: float = Field(default=2.0, gt=0)
+    docente_membresia_pausa_tras_fallo: float = Field(default=5.0, ge=0)
     # ANV5-AUTH-002: el email del token se usa para vincular asignaciones
     # docentes y membresías, y para el allowlist de admins. Solo sirve si está
     # verificado. `JWT_EMAIL_VERIFIED_CLAIM` es el nombre del claim (booleano)
@@ -205,6 +224,11 @@ class Settings(BaseSettings):
         if not self.gateway_shared_secret:
             problemas.append(
                 "GATEWAY_SHARED_SECRET: falta (los headers de identidad van sin firma)"
+            )
+        if self.docente_por_membresia and not self.internal_service_token:
+            problemas.append(
+                "INTERNAL_SERVICE_TOKEN: falta y DOCENTE_POR_MEMBRESIA esta prendida "
+                "(sin token no se puede preguntar la membresia: nadie recibiria el rol docente)"
             )
         exigir_configuracion("api-gateway", self.environment, problemas)
         return self

@@ -217,3 +217,28 @@ Contradice el punto 4 y hay que cambiarlo junto con la policy
 - `scripts/check-rls.py`, `scripts/test-aislamiento-cruzado.py`.
 - `packages/contracts/src/platform_contracts/academic/membresia.py`.
 - `docs/runbooks/roles-de-base-por-servicio.md`.
+
+## Update 2026-12-28 — el rol `docente` puede salir de la membresía (ANV5-AUTH-001)
+
+La decisión no cambia: el gateway autentica y cada servicio autoriza por
+membresía. Lo que cambia es de dónde sale el rol `docente` cuando el flag
+`DOCENTE_POR_MEMBRESIA` del api-gateway está prendido (default apagado): deja
+de ser un rol base de toda cuenta de Clerk y lo recibe solo quien tiene una
+asignación vigente en `usuarios_comision`.
+
+- El gateway no pasa a autorizar (no es la opción A). Le hace al
+  academic-service una sola pregunta por usuario, con caché: si tiene alguna
+  asignación vigente. No mira la ruta ni el recurso.
+- El punto 2 sigue igual: el rol `docente` solo no habilita nada sobre una
+  comisión. Con el flag prendido el rol dice «es staff de alguna comisión», no
+  de cuál.
+- Las rutas que usa el alumno aceptan `estudiante` en su control de rol y
+  deciden por dueño o inscripción: la clasificación al cierre (classifier), la
+  lectura del propio episodio (ctr) y el progreso propio (analytics, que suma
+  la inscripción en la comisión pedida).
+- Una suite por servicio
+  (`test_auth001_solo_estudiante_no_escribe_como_docente.py`, motor en
+  `platform_test_utils.solo_estudiante`) pide cada ruta de escritura con solo
+  `estudiante` y exige 403 o 404, salvo las declaradas como no docentes.
+
+El plan para prenderlo está en `docs/servicios/api-gateway.md`.

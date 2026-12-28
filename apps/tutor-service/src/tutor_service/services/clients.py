@@ -18,6 +18,8 @@ from uuid import UUID
 import httpx
 from platform_observability import headers_de_servicio
 
+from tutor_service.services.texto_seguro import limpiar_para_ctr
+
 logger = logging.getLogger(__name__)
 
 
@@ -308,6 +310,19 @@ class CTRClient:
         self._client = httpx.AsyncClient(timeout=timeout)
 
     async def publish_event(self, event: dict, tenant_id: UUID, caller_id: UUID) -> str:
+        # ANV5-CTR-006: unico punto por el que sale todo evento hacia el CTR.
+        # Un NUL o un sustituto suelto hace fallar el INSERT y manda el evento
+        # a la DLQ; se limpian aca, antes de que el CTR calcule los hashes.
+        limpio = limpiar_para_ctr(event)
+        if limpio != event:
+            logger.warning(
+                "evento_con_caracteres_no_guardables episode_id=%s event_type=%s seq=%s: "
+                "se quitaron antes de publicar",
+                event.get("episode_id"),
+                event.get("event_type"),
+                event.get("seq"),
+            )
+            event = limpio
         headers = {
             "X-User-Id": str(caller_id),
             "X-Tenant-Id": str(tenant_id),

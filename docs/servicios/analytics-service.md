@@ -24,7 +24,7 @@ Todos los routers (salvo health) corren detrás de `require_gateway_auth` ([`aut
 Control de acceso, en [`routes/analytics.py`](../../apps/analytics-service/src/analytics_service/routes/analytics.py):
 
 - **Comisión** (`require_comision_access` / `assert_comision_member`): el `X-User-Id` tiene que estar en `usuarios_comision` de esa comisión; si no, 403. Es por membresía, no por rol. Se apaga con `ENFORCE_COMISION_ACCESS=false` o si `ACADEMIC_DB_URL` está vacío.
-- **Progreso de un alumno** (`require_student_progress_access`): staff de la comisión o el propio alumno.
+- **Progreso de un alumno** (`require_student_progress_access`): staff de la comisión, o el propio alumno si está inscripto en la comisión pedida (ANV5-AUTH-001).
 - **Admin** (`require_admin`, en `pedagogia.py`): `X-User-Roles` con `superadmin` o `docente_admin`.
 
 ### `/api/v1/analytics`

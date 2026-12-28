@@ -21,6 +21,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PgUUID
@@ -65,10 +66,29 @@ class Episode(Base, TenantMixin):
     # del stream falló y fue al DLQ con `integrity_compromised=true`).
     integrity_compromised: Mapped[bool] = mapped_column(default=False, nullable=False)
 
+    # ANV5-CTR-006: cantidad de `seq` que el episodio consumió sin que quedara
+    # un evento persistido (el evento fue a la DLQ). `events_count` sigue
+    # siendo la cantidad de eventos persistidos; el próximo `seq` esperado es
+    # `events_count + seq_perdidos` (ver `proximo_seq`). Qué `seq` faltan y por
+    # qué queda en `dead_letters.hueco_desde` / `hueco_hasta`.
+    seq_perdidos: Mapped[int] = mapped_column(
+        Integer, default=0, server_default=text("0"), nullable=False
+    )
+
     # Metadata (cantidad de prompts enviados, tiempo activo, etc.)
     meta: Mapped[dict[str, Any]] = mapped_column(JSONB, default=dict)
 
     events: Mapped[list[Event]] = relationship(back_populates="episode", cascade="all")
+
+
+def proximo_seq(episodio: Any) -> int:
+    """`seq` que la cadena espera para el próximo evento del episodio.
+
+    Es `events_count` más los `seq` que quedaron sin ocupar por eventos
+    descartados (ANV5-CTR-006). Sin huecos coincide con `events_count`, que es
+    lo que valía antes. Tolera una fila sin `seq_perdidos` (None o ausente).
+    """
+    return int(episodio.events_count) + int(getattr(episodio, "seq_perdidos", 0) or 0)
 
 
 class Event(Base, TenantMixin):
@@ -158,3 +178,8 @@ class DeadLetter(Base, TenantMixin):
     moved_to_dlq_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, nullable=False
     )
+    # ANV5-CTR-006: rango de `seq` del episodio que quedó sin ocupar por este
+    # descarte (extremos incluidos). NULL si el descarte no dejó hueco: filas
+    # anteriores a este cambio, o un evento cuyo `seq` ya estaba ocupado.
+    hueco_desde: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    hueco_hasta: Mapped[int | None] = mapped_column(Integer, nullable=True)
