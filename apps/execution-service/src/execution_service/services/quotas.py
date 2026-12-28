@@ -32,6 +32,18 @@ lo daria a cualquier alumno. `correccion_ia` no puede venir de afuera porque el
 api-gateway pisa `X-User-Roles` con los roles del token.
 
 Los dos fallan cerrados igual: sin contador, tampoco corrige.
+
+La unidad es el CASO, no el pedido. Un POST corre todos los casos del ejercicio
+en serie, hasta `execution_wall_time_limit_seconds` cada uno: con una unidad
+por pedido, 30 pedidos contra un ejercicio de diez casos eran 300 corridas del
+sandbox. Ahora el pedido consume tantas unidades como casos va a ejecutar
+(`unidades`, minimo 1), y si no entran se devuelven: un pedido rechazado no le
+gasta el cupo a los siguientes.
+
+Aparte del cupo, cada usuario tiene un tope de corridas A LA VEZ
+(`tomar_turno` / `soltar_turno`): una para el editor y
+`execution_max_concurrent_correccion` para la correccion con IA. Sin ese tope
+una sola cuenta ocupaba los lugares del sandbox mandando sus pedidos juntos.
 """
 
 from __future__ import annotations
@@ -45,6 +57,13 @@ from execution_service.config import settings
 
 _KEY_PREFIX = "exec:quota"
 _KEY_PREFIX_CORRECCION = "exec:quota-correccion"
+_KEY_PREFIX_TURNO = "exec:activas"
+_KEY_PREFIX_TURNO_CORRECCION = "exec:activas-correccion"
+
+# Vencimiento del contador de corridas en curso. Es una red de seguridad por si
+# el proceso muere con un turno tomado: sin el, ese usuario no ejecutaria nunca
+# mas. Tiene que superar a la corrida mas larga razonable.
+_TURNO_TTL_SECONDS = 900
 
 # Rol interno que pide el cupo de la correccion con IA. Lo agrega SOLO el
 # evaluation-service (ver el docstring del modulo); no es un rol de staff y no
@@ -76,9 +95,12 @@ async def check_and_consume(
     tenant_id: UUID,
     user_id: UUID,
     correccion: bool = False,
+    unidades: int = 1,
     client: redis.Redis | None = None,
 ) -> QuotaDecision:
-    """Consume una unidad de cuota si queda disponible.
+    """Consume `unidades` de cuota (una por caso a ejecutar) si entran.
+
+    Si no entran, se devuelven: el contador queda como estaba.
 
     Ventana fija por clave con TTL: mas barata que una ventana deslizante y
     suficiente acá — el objetivo es acotar el costo, no repartir con precision.
@@ -99,17 +121,19 @@ async def check_and_consume(
     )
 
     try:
-        # INCR + EXPIRE en pipeline: si la clave es nueva, arranca la ventana.
+        # INCRBY + EXPIRE en pipeline: si la clave es nueva, arranca la ventana.
         async with r.pipeline(transaction=True) as pipe:
-            pipe.incr(key)
+            pipe.incrby(key, unidades)
             pipe.expire(key, settings.execution_quota_window_seconds, nx=True)
             usados, _ = await pipe.execute()
+        usados = int(usados)
+        if usados > limite:
+            await r.decrby(key, unidades)
     except Exception as exc:
         raise QuotaUnavailableError(
             f"contador de cuota no disponible: {type(exc).__name__}"
         ) from exc
 
-    usados = int(usados)
     if usados > limite:
         minutos = settings.execution_quota_window_seconds // 60
         reason = (
@@ -126,3 +150,64 @@ async def check_and_consume(
         return QuotaDecision(allowed=False, remaining=0, reason=reason)
 
     return QuotaDecision(allowed=True, remaining=max(0, limite - usados))
+
+
+def _key_turno(tenant_id: UUID, user_id: UUID, *, correccion: bool) -> str:
+    prefijo = _KEY_PREFIX_TURNO_CORRECCION if correccion else _KEY_PREFIX_TURNO
+    return f"{prefijo}:{tenant_id}:{user_id}"
+
+
+async def tomar_turno(
+    *,
+    tenant_id: UUID,
+    user_id: UUID,
+    correccion: bool = False,
+    client: redis.Redis | None = None,
+) -> bool:
+    """Reserva un lugar entre las corridas en curso del usuario.
+
+    Devuelve False si ya tiene el maximo. Quien recibe True TIENE que llamar a
+    `soltar_turno` al terminar la corrida.
+
+    Raises:
+        QuotaUnavailableError: Redis no respondio. **No se ejecuta nada.**
+    """
+    r = client or redis.from_url(settings.redis_url, decode_responses=True)
+    key = _key_turno(tenant_id, user_id, correccion=correccion)
+    maximo = (
+        settings.execution_max_concurrent_correccion
+        if correccion
+        else settings.execution_max_concurrent_per_user
+    )
+    try:
+        async with r.pipeline(transaction=True) as pipe:
+            pipe.incr(key)
+            pipe.expire(key, _TURNO_TTL_SECONDS)
+            en_curso, _ = await pipe.execute()
+        if int(en_curso) > maximo:
+            await r.decr(key)
+            return False
+    except Exception as exc:
+        raise QuotaUnavailableError(
+            f"contador de corridas en curso no disponible: {type(exc).__name__}"
+        ) from exc
+    return True
+
+
+async def soltar_turno(
+    *,
+    tenant_id: UUID,
+    user_id: UUID,
+    correccion: bool = False,
+    client: redis.Redis | None = None,
+) -> None:
+    """Libera el lugar tomado con `tomar_turno`. Nunca levanta: si Redis no
+    responde, el contador vence solo."""
+    r = client or redis.from_url(settings.redis_url, decode_responses=True)
+    key = _key_turno(tenant_id, user_id, correccion=correccion)
+    try:
+        if int(await r.decr(key)) <= 0:
+            # Cero, o negativo si la clave habia vencido con la corrida en curso.
+            await r.delete(key)
+    except Exception:
+        return

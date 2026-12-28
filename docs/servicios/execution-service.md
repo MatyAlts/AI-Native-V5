@@ -17,7 +17,7 @@ Plano: **pedagógico-evaluativo** (alimenta el CTR). El **execution-runner** viv
 
 | Dependencia | Para qué |
 |---|---|
-| Redis (`REDIS_URL`, DB 0) | Cuotas (`exec:quota:*`, `exec:quota-correccion:*`) y estado de cada ejecución (`exec:run:*`, TTL 600 s). |
+| Redis (`REDIS_URL`, DB 0) | Cuotas (`exec:quota:*`, `exec:quota-correccion:*`), corridas en curso por usuario (`exec:activas:*`, `exec:activas-correccion:*`, vencen a los 900 s) y estado de cada ejecución (`exec:run:*`, TTL 600 s). |
 | [academic-service](./academic-service.md) | `GET /api/v1/ejercicios/{id}` con la cuenta de servicio `execution_service` (rol en `FULL_CONTENT_ROLES`), para leer los casos ocultos. |
 | [tutor-service](./tutor-service.md) | `POST /api/v1/episodes/{id}/run-tests` para emitir `tests_ejecutados` con el `user_id` del alumno y un `Idempotency-Key` derivado del `execution_id`. |
 | execution-runner | `POST /run` con `X-Runner-Token`. |
@@ -39,7 +39,7 @@ Roles aceptados: `estudiante`, `docente`, `docente_admin`, `jtp`, `auxiliar`, `s
 | `GET` | `/health`, `/health/ready` | `redis` y `runner` (ambos críticos). `runner` consulta el `/health/live` del execution-runner. |
 | `GET` | `/health/live`, `/` | Liveness. |
 
-Orden en el `POST`: interruptor general y habilitación por comisión (el staff no pasa por el filtro de comisión, sí por el interruptor) → cuota → encolado. La corrida corre en un `BackgroundTask`.
+Orden en el `POST`: interruptor general y habilitación por comisión (sin excepción por rol: con lista configurada pasan solo las comisiones listadas) → cola del servicio (503 si hay `EXECUTION_MAX_IN_FLIGHT` corridas sin terminar) → turno del usuario (429 si ya tiene una corrida en curso; tres para la corrección con IA) → lectura del ejercicio → cuota por caso (429) → encolado. Lo que se rechaza no consume cuota ni turno. El turno se libera antes de publicar el resultado. La corrida corre en un `BackgroundTask`.
 
 ### execution-runner ([`runner_main.py`](../../apps/execution-service/src/execution_service/runner_main.py))
 
@@ -83,9 +83,12 @@ Variables de [`config.py`](../../apps/execution-service/src/execution_service/co
 | `EXECUTION_ENABLED` | `false` | Interruptor general. Apagado, nadie ejecuta. |
 | `EXECUTION_ENABLED_COMISIONES` | vacío | CSV de comisiones habilitadas para alumnos. Vacío = todas. |
 | `REDIS_URL` | `redis://127.0.0.1:6379/0` | Cuotas y estado. |
-| `EXECUTION_QUOTA_MAX_PER_WINDOW` | `30` | Corridas por usuario por ventana. |
+| `EXECUTION_QUOTA_MAX_PER_WINDOW` | `150` | Unidades por usuario por ventana. Una unidad es un caso ejecutado; un pedido consume tantas como casos va a correr (mínimo 1; la corrida libre, 1). |
 | `EXECUTION_QUOTA_WINDOW_SECONDS` | `600` | Ventana de la cuota. |
-| `EXECUTION_QUOTA_CORRECCION_MAX_PER_WINDOW` | `150` | Cupo propio de la corrección con IA (HU-108). |
+| `EXECUTION_QUOTA_CORRECCION_MAX_PER_WINDOW` | `750` | Cupo propio de la corrección con IA (HU-108), en la misma unidad. |
+| `EXECUTION_MAX_CONCURRENT_PER_USER` | `1` | Corridas a la vez por usuario. |
+| `EXECUTION_MAX_CONCURRENT_CORRECCION` | `3` | Corridas a la vez de la corrección con IA, por docente. |
+| `EXECUTION_MAX_IN_FLIGHT` | `24` | Corridas aceptadas y sin terminar en todo el servicio. El contador vive en memoria: el servicio corre con una réplica. |
 | `REQUIRE_GATEWAY_SIGNATURE`, `GATEWAY_SHARED_SECRET` | `false`, vacío | Con `true`, exige la firma HMAC del api-gateway o un `X-Internal-Service-Token` válido (llamadas directas de otros servicios); si no, 401. La corrección con IA del evaluation-service llega por el token. |
 | `INTERNAL_SERVICE_TOKEN` | vacío | Se manda al academic-service y al tutor-service, y se acepta de las llamadas directas del evaluation-service. Tiene que coincidir con el del tutor: sin él, los `tests_ejecutados` de ejercicios con casos ocultos se rechazan (el arranque lo loguea como error). |
 | `ACADEMIC_SERVICE_URL`, `TUTOR_SERVICE_URL` | `http://127.0.0.1:8002`, `http://127.0.0.1:8006` | Servicios llamados. |
