@@ -57,7 +57,11 @@ from classifier_service.services.juez_v2 import (
     clasificar_regimen_v2,
 )
 from classifier_service.services.juez_v3 import clasificar_regimen_v3
-from classifier_service.services.pendientes import anotar_pendiente, registrar_tenant
+from classifier_service.services.pendientes import (
+    anotar_pendiente,
+    marcar_clasificado,
+    registrar_tenant,
+)
 from classifier_service.services.regimen_llm import (
     REGIMEN_TO_APPROPRIATION,
     SUBGRUPOS_JUZGADOS_POR_JUEZ,
@@ -652,6 +656,16 @@ async def classify_episode(
         return JSONResponse(
             status_code=status.HTTP_202_ACCEPTED,
             content={"detail": CLASIFICACION_EN_CURSO if res.en_curso else TRAZA_INCOMPLETA},
+        )
+    # Si un 202 anterior lo dejo anotado, se cierra aca: si no, las filas ya
+    # clasificadas ocupan el lote del barrido. Si falla, el barrido la cierra.
+    try:
+        async with tenant_session(user.tenant_id) as session:
+            await marcar_clasificado(session, episode_id)
+    except Exception:
+        logger.exception(
+            "classify_episode_no_se_pudo_cerrar_pendiente",
+            extra={"episode_id": str(episode_id)},
         )
     if not res.nueva:
         response.status_code = status.HTTP_200_OK
