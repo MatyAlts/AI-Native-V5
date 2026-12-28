@@ -81,6 +81,7 @@ Variables de `src/ctr_service/config.py` (pydantic-settings, lee `.env` del CWD)
 | `KEYCLOAK_URL` / `KEYCLOAK_REALM` | `http://127.0.0.1:8180` / `demo_uni` | Heredados; el servicio no valida JWT. |
 | `REQUIRE_GATEWAY_SIGNATURE` | `false` | Con `true`, exige la firma HMAC del api-gateway o un `X-Internal-Service-Token` válido (llamadas directas de otros servicios); si no, 401. El tutor y el classifier llaman directo: sin el token, con el flag prendido no se escribe el CTR. |
 | `GATEWAY_SHARED_SECRET` | vacío | Secreto de esa firma. |
+| `GATEWAY_SIGNATURE_ACCEPT_LEGACY` | `true` | Transición de la firma del gateway (ANV5-AUTH-002). Con `true` se acepta también la firma vieja, que no cubre el email; con `false` solo la versión 2. Se apaga cuando el api-gateway ya emite la versión 2 (orden en [api-gateway.md](api-gateway.md)). |
 | `INTERNAL_SERVICE_TOKEN` | vacío | Token que aceptan las llamadas directas de otros servicios. Mismo valor en todos. |
 | `CTR_DB_URL` | `postgresql+asyncpg://ctr_user:…@127.0.0.1:5432/ctr_store` | Base del CTR. El entrypoint acepta también `CTR_STORE_URL` como alias. |
 | `DB_ECHO` | `false` | Log de SQL. |

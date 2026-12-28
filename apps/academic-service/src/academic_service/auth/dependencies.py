@@ -12,7 +12,12 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from fastapi import Depends, Header, HTTPException, status
-from platform_observability import valid_service_token, verify_gateway_signature
+from platform_observability import (
+    email_respaldado_por_firma,
+    valid_service_token,
+    verify_gateway_signature,
+)
+from platform_observability.arranque import es_desarrollo
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from academic_service.config import settings
@@ -26,6 +31,9 @@ def _enforce_gateway_signature(
     x_gateway_signature: str | None,
     x_gateway_ts: str | None,
     x_internal_service_token: str | None = None,
+    x_gateway_signature_version: str | None = None,
+    x_user_email: str | None = None,
+    x_user_email_verified: str | None = None,
 ) -> None:
     """Defensa en profundidad: exige firma HMAC del gateway si el flag está ON.
 
@@ -47,6 +55,10 @@ def _enforce_gateway_signature(
         x_user_roles or "",
         x_gateway_ts,  # type: ignore[arg-type]  # verify maneja None/no-int
         x_gateway_signature or "",
+        version=x_gateway_signature_version,
+        email=x_user_email or "",
+        email_verified=x_user_email_verified,
+        accept_legacy=settings.gateway_signature_accept_legacy,
     )
     if not ok:
         raise HTTPException(
@@ -65,6 +77,51 @@ class User:
     roles: frozenset[str]
     realm: str
     comisiones_activas: frozenset[UUID] = frozenset()
+    # ANV5-AUTH-002: el email solo sirve para VINCULAR una fila a este usuario
+    # si vino en una firma versión 2 del gateway y el gateway lo dio por
+    # verificado. Para mostrarlo o guardarlo como dato de contacto no hace
+    # falta. Default False: un User armado sin pasar por la firma no vincula.
+    email_confiable: bool = False
+
+    @property
+    def email_para_vincular(self) -> str:
+        """El email si sirve para vincular; vacío si no (se trata como ausente)."""
+        return (self.email or "").strip() if self.email_confiable else ""
+
+
+def _email_confiable(
+    x_user_id: str | None,
+    x_tenant_id: str | None,
+    x_user_roles: str | None,
+    x_user_email: str | None,
+    x_user_email_verified: str | None,
+    x_gateway_signature: str | None,
+    x_gateway_ts: str | None,
+    x_gateway_signature_version: str | None,
+) -> bool:
+    """True si `X-User-Email` sirve para vincular una fila a este usuario.
+
+    Hace falta una firma versión 2 del gateway (que cubre el email) con el
+    email verificado. La firma vieja, el token de servicio y la falta de firma
+    no alcanzan, esté o no prendido `require_gateway_signature`.
+
+    En desarrollo y sin exigir firma el email vale como siempre: el stack
+    local, los tests y el smoke autentican por headers X-* sin firma. Fuera de
+    desarrollo ese camino no existe.
+    """
+    if es_desarrollo(settings.environment) and not settings.require_gateway_signature:
+        return bool(x_user_email)
+    return email_respaldado_por_firma(
+        settings.gateway_shared_secret,
+        x_user_id or "",
+        x_tenant_id or "",
+        x_user_roles or "",
+        x_gateway_ts,
+        x_gateway_signature,
+        version=x_gateway_signature_version,
+        email=x_user_email or "",
+        email_verified=x_user_email_verified,
+    )
 
 
 async def get_current_user(
@@ -76,6 +133,8 @@ async def get_current_user(
     x_gateway_signature: str | None = Header(default=None),
     x_gateway_ts: str | None = Header(default=None),
     x_internal_service_token: str | None = Header(default=None),
+    x_gateway_signature_version: str | None = Header(default=None),
+    x_user_email_verified: str | None = Header(default=None),
 ) -> User:
     """Extrae el usuario del header Authorization (JWT Keycloak).
 
@@ -94,6 +153,9 @@ async def get_current_user(
         x_gateway_signature,
         x_gateway_ts,
         x_internal_service_token,
+        x_gateway_signature_version,
+        x_user_email,
+        x_user_email_verified,
     )
     # Path de desarrollo/test: headers X-* inyectados por el api-gateway
     # o por el cliente de tests
@@ -104,6 +166,16 @@ async def get_current_user(
             email=x_user_email,
             roles=frozenset((x_user_roles or "").split(",")) if x_user_roles else frozenset(),
             realm=x_tenant_id,  # por simplicidad
+            email_confiable=_email_confiable(
+                x_user_id,
+                x_tenant_id,
+                x_user_roles,
+                x_user_email,
+                x_user_email_verified,
+                x_gateway_signature,
+                x_gateway_ts,
+                x_gateway_signature_version,
+            ),
         )
 
     # DEFERRED F3: validar firma JWT contra Keycloak y extraer claims acá.

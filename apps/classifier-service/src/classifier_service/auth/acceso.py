@@ -27,7 +27,12 @@ from uuid import UUID
 import httpx
 from fastapi import HTTPException, status
 from platform_contracts.academic.membresia import ASIGNACION_VIGENTE_SQL
-from platform_observability import sign_headers
+from platform_observability import (
+    EMAIL_VERIFIED_HEADER,
+    SIGNATURE_VERSION_HEADER,
+    VERSION_FIRMA_VIGENTE,
+    sign_headers_v2,
+)
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
 
@@ -101,12 +106,18 @@ async def es_duenio_del_episodio(user: User, episode_id: UUID) -> bool:
     if settings.gateway_shared_secret:
         ts = int(time.time())
         headers["X-Gateway-Ts"] = str(ts)
-        headers["X-Gateway-Signature"] = sign_headers(
+        # Firma versión 2 (ANV5-AUTH-002). El email va como NO verificado: este
+        # pedido no pasó por el gateway, y nadie tiene que vincular por él.
+        headers[SIGNATURE_VERSION_HEADER] = VERSION_FIRMA_VIGENTE
+        headers[EMAIL_VERIFIED_HEADER] = "false"
+        headers["X-Gateway-Signature"] = sign_headers_v2(
             settings.gateway_shared_secret,
             headers["X-User-Id"],
             headers["X-Tenant-Id"],
             headers["X-User-Roles"],
             ts,
+            headers["X-User-Email"],
+            False,
         )
     try:
         async with httpx.AsyncClient(timeout=10.0) as client:

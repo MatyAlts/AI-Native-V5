@@ -40,6 +40,10 @@ class ValidatedPrincipal:
     roles: frozenset[str]
     realm: str
     raw_claims: dict[str, Any]
+    # ANV5-AUTH-002: si el email sirve para vincular o autorizar. Es el
+    # resultado ya resuelto (claim + `email_verified_required`), no el claim
+    # crudo. Viaja firmado a los servicios en `X-User-Email-Verified`.
+    email_verified: bool = False
 
 
 @dataclass
@@ -50,6 +54,10 @@ class JWTValidatorConfig:
     jwks_cache_ttl_seconds: int = 300  # 5 min default
     leeway_seconds: int = 10  # tolerancia de clock skew
     allow_insecure_debug: bool = False  # solo dev/CI
+    # ANV5-AUTH-002: claim que dice si el email del token está verificado, y si
+    # su ausencia cuenta como "no verificado" (ver `_email_verificado`).
+    email_verified_claim: str = "email_verified"
+    email_verified_required: bool = False
 
 
 class JWTValidationError(Exception):
@@ -183,6 +191,37 @@ class JWTValidator:
         # 4. Extraer claims custom
         return self._build_principal(claims)
 
+    # El aviso de "falta el claim de email verificado" sale una vez por proceso.
+    _aviso_claim_ausente: bool = False
+
+    def _email_verificado(self, claims: dict) -> bool:
+        """Resuelve si el email del token sirve para vincular o autorizar.
+
+        - claim presente y verdadero => sí.
+        - claim presente y falso => no.
+        - claim AUSENTE => lo decide `email_verified_required`: apagado (default)
+          se comporta como antes de ANV5-AUTH-002 (sí) y avisa una vez por
+          proceso; prendido, ausente equivale a no verificado.
+
+        El nombre del claim es configurable (`email_verified_claim`).
+        """
+        valor = claims.get(self.config.email_verified_claim)
+        if valor is None:
+            if self.config.email_verified_required:
+                return False
+            if not self._aviso_claim_ausente:
+                self._aviso_claim_ausente = True
+                logger.warning(
+                    "El token no trae el claim '%s': el email se toma como verificado. "
+                    "Agregar el claim en el proveedor de identidad y prender "
+                    "EMAIL_VERIFIED_REQUIRED.",
+                    self.config.email_verified_claim,
+                )
+            return True
+        if isinstance(valor, str):
+            return valor.strip().lower() == "true"
+        return valor is True
+
     def _build_principal(self, claims: dict) -> ValidatedPrincipal:
         # Keycloak pone los roles del realm en `realm_access.roles`
         realm_access = claims.get("realm_access") or {}
@@ -201,6 +240,7 @@ class JWTValidator:
             roles=roles,
             realm=claims.get("iss", "").rstrip("/").split("/")[-1],
             raw_claims=claims,
+            email_verified=self._email_verificado(claims),
         )
 
 
@@ -293,10 +333,22 @@ class ClerkJWTValidator(JWTValidator):
             )
         derived_user_id = str(uuid.uuid5(self.CLERK_PSEUDONYM_NAMESPACE, clerk_sub))
 
+        email_verified = self._email_verificado(claims)
+
         # Roles base + admin si el email está en el allowlist (panel /admin/).
+        # Un email sin verificar no recibe los roles de admin (ANV5-AUTH-002):
+        # el allowlist autoriza por email, y un email sin verificar lo puede
+        # haber escrito cualquiera.
         roles = self.base_roles
         if email.lower() in self.admin_emails:
-            roles = roles | {"superadmin", "docente_admin"}
+            if email_verified:
+                roles = roles | {"superadmin", "docente_admin"}
+            else:
+                logger.warning(
+                    "Email del allowlist de admins sin verificar: no recibe roles de admin "
+                    "(user_id=%s)",
+                    derived_user_id,
+                )
 
         return ValidatedPrincipal(
             user_id=derived_user_id,
@@ -305,6 +357,7 @@ class ClerkJWTValidator(JWTValidator):
             roles=roles,
             realm="clerk",
             raw_claims=claims,
+            email_verified=email_verified,
         )
 
 

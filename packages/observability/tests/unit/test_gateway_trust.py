@@ -5,7 +5,14 @@ from __future__ import annotations
 import time
 
 import pytest
-from platform_observability import sign_headers, verify_gateway_signature
+from platform_observability import (
+    FirmaGateway,
+    email_respaldado_por_firma,
+    sign_headers,
+    sign_headers_v2,
+    verificar_firma_gateway,
+    verify_gateway_signature,
+)
 from platform_observability.gateway_trust import _canonical_message
 
 SECRET = "test-shared-secret-do-not-use-in-prod"
@@ -161,3 +168,138 @@ def test_mensaje_canonico_orden_fijo() -> None:
     """El mensaje canónico respeta el orden y separador del contrato."""
     msg = _canonical_message(USER_ID, TENANT_ID, ROLES, 1718000000)
     assert msg == f"{USER_ID}\n{TENANT_ID}\n{ROLES}\n1718000000".encode()
+
+
+# ── Firma versión 2: cubre el email (ANV5-AUTH-002) ───────────────────────
+
+EMAIL = "docente@utn.edu.ar"
+
+
+def _firma_v2(ts: int, *, email: str = EMAIL, verificado: bool = True) -> str:
+    return sign_headers_v2(SECRET, USER_ID, TENANT_ID, ROLES, ts, email, verificado)
+
+
+def _verificar(ts: int, sig: str, **kw: object) -> FirmaGateway:
+    args: dict[str, object] = {"version": "2", "email": EMAIL, "email_verified": "true"}
+    args.update(kw)
+    return verificar_firma_gateway(SECRET, USER_ID, TENANT_ID, ROLES, ts, sig, **args)  # type: ignore[arg-type]
+
+
+def test_v2_valida_y_deja_el_email_cubierto_y_verificado() -> None:
+    ts = int(time.time())
+    firma = _verificar(ts, _firma_v2(ts))
+    assert firma == FirmaGateway(valida=True, version=2, email_cubierto=True, email_verificado=True)
+    assert firma.email_confiable
+
+
+def test_v2_cambiar_el_email_invalida_la_firma() -> None:
+    """El caso del hallazgo: con la firma v2, `X-User-Email` no se puede tocar."""
+    ts = int(time.time())
+    firma = _verificar(ts, _firma_v2(ts), email="otro@utn.edu.ar")
+    assert not firma.valida
+    assert not firma.email_confiable
+    assert not verify_gateway_signature(
+        SECRET,
+        USER_ID,
+        TENANT_ID,
+        ROLES,
+        ts,
+        _firma_v2(ts),
+        version="2",
+        email="otro@utn.edu.ar",
+        email_verified="true",
+    )
+
+
+def test_v2_cambiar_email_verificado_invalida_la_firma() -> None:
+    ts = int(time.time())
+    sig = _firma_v2(ts, verificado=False)
+    assert not _verificar(ts, sig, email_verified="true").valida
+    firma = _verificar(ts, sig, email_verified="false")
+    assert firma.valida and firma.email_cubierto
+    assert not firma.email_verificado
+    assert not firma.email_confiable
+
+
+def test_v2_sin_header_de_verificado_cuenta_como_no_verificado() -> None:
+    ts = int(time.time())
+    assert not _verificar(ts, _firma_v2(ts), email_verified=None).valida
+    assert _verificar(ts, _firma_v2(ts, verificado=False), email_verified=None).valida
+
+
+def test_firma_vieja_aceptada_en_transicion_pero_el_email_no_queda_cubierto() -> None:
+    ts = int(time.time())
+    sig = sign_headers(SECRET, USER_ID, TENANT_ID, ROLES, ts)
+    for version in (None, "", "1"):
+        firma = _verificar(ts, sig, version=version, accept_legacy=True)
+        assert firma.valida and firma.version == 1
+        assert not firma.email_cubierto
+        assert not firma.email_verificado
+        assert not firma.email_confiable
+
+
+def test_firma_vieja_rechazada_con_la_transicion_apagada() -> None:
+    ts = int(time.time())
+    sig = sign_headers(SECRET, USER_ID, TENANT_ID, ROLES, ts)
+    assert not _verificar(ts, sig, version=None, accept_legacy=False).valida
+    assert not verify_gateway_signature(
+        SECRET, USER_ID, TENANT_ID, ROLES, ts, sig, accept_legacy=False
+    )
+    # La v2 no depende de la transición.
+    assert _verificar(ts, _firma_v2(ts), accept_legacy=False).valida
+
+
+def test_la_version_declarada_decide_el_mensaje() -> None:
+    """Una firma no vale bajo otra versión: no hay camino para degradarla."""
+    ts = int(time.time())
+    assert not _verificar(ts, _firma_v2(ts), version=None).valida
+    assert not _verificar(ts, _firma_v2(ts), version="1").valida
+    assert not _verificar(ts, sign_headers(SECRET, USER_ID, TENANT_ID, ROLES, ts)).valida
+    assert not _verificar(ts, _firma_v2(ts), version="3").valida
+
+
+def test_v2_respeta_la_ventana_anti_replay() -> None:
+    viejo = int(time.time()) - 600
+    assert not _verificar(viejo, _firma_v2(viejo)).valida
+
+
+def test_v2_email_no_ascii_leido_como_latin1() -> None:
+    """El gateway escribe el header en UTF-8 y el servicio lo lee como latin-1."""
+    ts = int(time.time())
+    email = "josé@utn.edu.ar"
+    sig = _firma_v2(ts, email=email)
+    como_llega = email.encode("utf-8").decode("latin-1")
+    assert _verificar(ts, sig, email=como_llega).valida
+
+
+def test_entradas_raras_no_lanzan() -> None:
+    ts = int(time.time())
+    assert not _verificar(ts, _firma_v2(ts), version=object()).valida
+    assert not _verificar(ts, _firma_v2(ts), email=None).valida
+
+
+def test_email_respaldado_por_firma_solo_con_v2_verificada() -> None:
+    ts = int(time.time())
+
+    def respaldado(sig: str | None, **kw: object) -> bool:
+        args: dict[str, object] = {"version": "2", "email": EMAIL, "email_verified": "true"}
+        args.update(kw)
+        return email_respaldado_por_firma(SECRET, USER_ID, TENANT_ID, ROLES, str(ts), sig, **args)  # type: ignore[arg-type]
+
+    assert respaldado(_firma_v2(ts))
+    assert not respaldado(_firma_v2(ts), email="otro@utn.edu.ar")
+    assert not respaldado(_firma_v2(ts, verificado=False), email_verified="false")
+    assert not respaldado(sign_headers(SECRET, USER_ID, TENANT_ID, ROLES, ts), version=None)
+    assert not respaldado(None)
+    assert not respaldado(_firma_v2(ts, email=""), email="")
+    assert not email_respaldado_por_firma(
+        "",
+        USER_ID,
+        TENANT_ID,
+        ROLES,
+        ts,
+        _firma_v2(ts),
+        version="2",
+        email=EMAIL,
+        email_verified="true",
+    )

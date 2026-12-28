@@ -1,5 +1,6 @@
 """api-gateway: entrada única con JWT validation, rate limit y proxy."""
 
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
@@ -22,6 +23,8 @@ from api_gateway.observability import setup_observability
 from api_gateway.routes import health, proxy
 from api_gateway.services import JWTValidator, JWTValidatorConfig
 from api_gateway.services.jwt_validator import ClerkJWTValidator
+
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
@@ -74,7 +77,15 @@ if settings.jwt_issuer:
         audience=settings.jwt_audience,
         jwks_uri=settings.jwt_jwks_uri,
         jwks_cache_ttl_seconds=settings.jwt_jwks_cache_ttl,
+        email_verified_claim=settings.jwt_email_verified_claim,
+        email_verified_required=settings.email_verified_required,
     )
+    if not settings.email_verified_required:
+        logger.warning(
+            "EMAIL_VERIFIED_REQUIRED apagado: un token sin el claim '%s' se toma como "
+            "email verificado. Agregar el claim en el proveedor de identidad y prenderlo.",
+            settings.jwt_email_verified_claim,
+        )
     if settings.auth_provider == "clerk":
         _jwt_validator = ClerkJWTValidator(
             config=_validator_config,

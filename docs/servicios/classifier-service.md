@@ -72,7 +72,7 @@ Roles: `docente`, `docente_admin`, `superadmin`. El rol no alcanza (con Clerk lo
 
 ### Estudio de codificación ciega (`routes/estudio.py`, `routes/estudio_trabajo.py`, prefijo `/api/v1/interrater/estudios`)
 
-El acceso es por **membresía** del estudio (email asignado, atado al `X-User-Id` en el primer uso), no por rol. `superadmin`/`docente_admin` solo crean estudios y gestionan membresías.
+El acceso es por **membresía** del estudio (email asignado, atado al `X-User-Id` en el primer uso), no por rol. El primer uso ata solo si el email es confiable (ANV5-AUTH-002): vino en la firma versión 2 del api-gateway y el gateway lo dio por verificado (en desarrollo y sin exigir firma, vale como siempre); si no, responde 403 y la membresía queda sin atar. Una membresía ya atada no depende del email, y una atada a otro usuario no se vuelve a atar. Cada atadura queda en el log (`estudio_membresia_atada`). Fuera de desarrollo hace falta `GATEWAY_SHARED_SECRET`. Los pedidos directos al ctr-service van firmados con la versión 2 y el email como no verificado. `superadmin`/`docente_admin` solo crean estudios y gestionan membresías.
 
 | Método | Ruta (relativa al prefijo) | Qué hace | Quién |
 |---|---|---|---|
@@ -202,6 +202,7 @@ Después, en el handler, el juez LLM puede reemplazar la etiqueta (sección 6) y
 | `BARRIDO_TENANT_IDS` | `[]` | JSON con los tenants a barrer desde el arranque |
 | `REQUIRE_GATEWAY_SIGNATURE` | `false` | Exige firma HMAC del gateway o token interno en los routers de datos |
 | `GATEWAY_SHARED_SECRET` | vacío | Secreto de la firma HMAC |
+| `GATEWAY_SIGNATURE_ACCEPT_LEGACY` | `true` | Transición de la firma del gateway (ANV5-AUTH-002). Con `true` se acepta también la firma vieja, que no cubre el email; con `false` solo la versión 2. Se apaga cuando el api-gateway ya emite la versión 2 (orden en [api-gateway.md](api-gateway.md)). |
 | `INTERNAL_SERVICE_TOKEN` | vacío | Token de service-account (`X-Internal-Service-Token`) |
 
 Con `REQUIRE_GATEWAY_SIGNATURE=true`, primero hay que configurar a los callers directos (academic-service y `reclassify_all`) con el token, y recién después prender el flag.

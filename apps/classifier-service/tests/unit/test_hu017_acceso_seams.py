@@ -98,6 +98,11 @@ async def test_duenio_firma_el_pedido_si_hay_secreto(monkeypatch: pytest.MonkeyP
         h["X-User-Roles"],
         int(h["X-Gateway-Ts"]),
         h["X-Gateway-Signature"],
+        # ANV5-AUTH-002: firma versión 2, con el email adentro.
+        version=h["X-Gateway-Signature-Version"],
+        email=h["X-User-Email"],
+        email_verified=h["X-User-Email-Verified"],
+        accept_legacy=False,
     )
 
 

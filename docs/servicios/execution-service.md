@@ -91,6 +91,7 @@ Variables de [`config.py`](../../apps/execution-service/src/execution_service/co
 | `EXECUTION_MAX_CONCURRENT_CORRECCION` | `3` | Corridas a la vez de la corrección con IA, por docente. |
 | `EXECUTION_MAX_IN_FLIGHT` | `24` | Corridas aceptadas y sin terminar en todo el servicio. El contador vive en memoria: el servicio corre con una réplica. |
 | `REQUIRE_GATEWAY_SIGNATURE`, `GATEWAY_SHARED_SECRET` | `false`, vacío | Con `true`, exige la firma HMAC del api-gateway o un `X-Internal-Service-Token` válido (llamadas directas de otros servicios); si no, 401. La corrección con IA del evaluation-service llega por el token. |
+| `GATEWAY_SIGNATURE_ACCEPT_LEGACY` | `true` | Transición de la firma del gateway (ANV5-AUTH-002). Con `true` se acepta también la firma vieja, que no cubre el email; con `false` solo la versión 2. Se apaga cuando el api-gateway ya emite la versión 2 (orden en [api-gateway.md](api-gateway.md)). |
 | `INTERNAL_SERVICE_TOKEN` | vacío | Se manda al academic-service y al tutor-service, y se acepta de las llamadas directas del evaluation-service. Tiene que coincidir con el del tutor: sin él, los `tests_ejecutados` de ejercicios con casos ocultos se rechazan (el arranque lo loguea como error). |
 | `ACADEMIC_SERVICE_URL`, `TUTOR_SERVICE_URL` | `http://127.0.0.1:8002`, `http://127.0.0.1:8006` | Servicios llamados. |
 

@@ -56,7 +56,9 @@ Todas las rutas (salvo health) leen la identidad de los headers del [api-gateway
 | `DELETE` | `/api/v1/comisiones/{id}/inscripcion` | autenticado | El alumno sale de la comisión (HU-096): baja lógica de su propia inscripción, auditada como `inscripcion.self_delete`. |
 | `GET`, `POST`, `DELETE` | `/api/v1/comisiones/{id}/inscripciones[/{insc_id}]` | `inscripcion:*` | Inscripciones. Un no privilegiado solo ve la propia. El `DELETE` (baja por staff) deja además `estado="baja"`: esa inscripción no se reactiva con el código. El `POST` reactiva la fila borrada del alumno si existe, en vez de insertar otra. |
 | `GET` | `/api/v1/comisiones/{id}/students/profiles` | rol `docente`/`docente_admin`/`superadmin` | Nombre y email de los alumnos. |
-| `POST` | `/api/v1/users/me/profile` | autenticado | El alumno registra su nombre y email al loguearse. |
+| `POST` | `/api/v1/users/me/profile` | autenticado | El alumno registra su nombre y email al loguearse. También ata al usuario las asignaciones docentes cargadas con su email (ver abajo). |
+
+**Vínculo docente por email** (ANV5-AUTH-002): `POST /users/me/profile` ata a quien se loguea las filas de `usuarios_comision` cargadas con su email. Solo lo hace si el email es confiable: vino en la firma versión 2 del api-gateway y el gateway lo dio por verificado (`User.email_confiable`; en desarrollo y sin exigir firma, vale como siempre). Con firma vieja, sin firma, con token de servicio o con email sin verificar, el perfil se guarda y no se vincula nada. Solo se atan filas con `user_id IS NULL`: una fila ya atada a otro usuario no cambia de manos y deja el aviso `usuario_comision_email_ya_atado_a_otro_usuario` (sin el email). Cada vinculación queda en `audit_log` con la acción `usuario_comision.vincular_por_email`. Para que funcione fuera de desarrollo el servicio necesita `GATEWAY_SHARED_SECRET`.
 
 ### Trabajos prácticos (`routes/tareas_practicas.py`)
 
@@ -128,6 +130,7 @@ Variables de [`config.py`](../../apps/academic-service/src/academic_service/conf
 | `OTEL_ENDPOINT`, `SENTRY_DSN` | `http://127.0.0.1:4317`, vacío | Observabilidad. |
 | `KEYCLOAK_URL`, `KEYCLOAK_REALM` | `http://127.0.0.1:8180`, `demo_uni` | Declaradas; la identidad llega por headers del gateway. |
 | `REQUIRE_GATEWAY_SIGNATURE`, `GATEWAY_SHARED_SECRET` | `false`, vacío | Con `true`, exige la firma HMAC del api-gateway o un `X-Internal-Service-Token` válido (llamadas directas de otros servicios); si no, 401. |
+| `GATEWAY_SIGNATURE_ACCEPT_LEGACY` | `true` | Transición de la firma del gateway (ANV5-AUTH-002). Con `true` se acepta también la firma vieja, que no cubre el email; con `false` solo la versión 2. Se apaga cuando el api-gateway ya emite la versión 2 (orden en [api-gateway.md](api-gateway.md)). |
 | `INTERNAL_SERVICE_TOKEN` | vacío | Se envía como `X-Internal-Service-Token` al ai-gateway, al classifier, al content-service y al governance-service, y es el que este servicio acepta de las llamadas directas. |
 | `ACADEMIC_DB_URL` | `postgresql+asyncpg://academic_user:...@127.0.0.1:5432/academic_main` | Base. |
 | `DB_ECHO` | `false` | Log de SQL. |

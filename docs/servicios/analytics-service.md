@@ -179,6 +179,7 @@ Variables de [`config.py`](../../apps/analytics-service/src/analytics_service/co
 | `ACADEMIC_DB_URL` | vacío | Membresía por comisión. Vacío = el control de comisión no corre. |
 | `ENFORCE_COMISION_ACCESS` | `true` | Control de membresía por comisión (los tests unit lo apagan). |
 | `REQUIRE_GATEWAY_SIGNATURE`, `GATEWAY_SHARED_SECRET` | `false`, vacío | Exigir la firma HMAC del api-gateway. |
+| `GATEWAY_SIGNATURE_ACCEPT_LEGACY` | `true` | Transición de la firma del gateway (ANV5-AUTH-002). Con `true` se acepta también la firma vieja, que no cubre el email; con `false` solo la versión 2. Se apaga cuando el api-gateway ya emite la versión 2 (orden en [api-gateway.md](api-gateway.md)). |
 | `INTERNAL_SERVICE_TOKEN` | vacío | Camino alternativo (`X-Internal-Service-Token`) con la firma exigida. |
 
 ## 7. Invariantes y gotchas

@@ -69,6 +69,7 @@ Variables de `src/integrity_attestation_service/config.py`:
 | `ATTESTATION_LOG_DIR` | `./attestations` | Directorio de los JSONL. |
 | `REQUIRE_GATEWAY_SIGNATURE` | `false` | Con `true`, el POST exige firma HMAC del gateway o el token de servicio; si no, 401. Los GET siguen abiertos. |
 | `GATEWAY_SHARED_SECRET` | vacío | Secreto de la firma HMAC. |
+| `GATEWAY_SIGNATURE_ACCEPT_LEGACY` | `true` | Transición de la firma del gateway (ANV5-AUTH-002). Con `true` se acepta también la firma vieja, que no cubre el email; con `false` solo la versión 2. Se apaga cuando el api-gateway ya emite la versión 2 (orden en [api-gateway.md](api-gateway.md)). |
 | `INTERNAL_SERVICE_TOKEN` | vacío | Token esperado en el header `X-Internal-Service-Token`. |
 
 ## 6. Invariantes y gotchas

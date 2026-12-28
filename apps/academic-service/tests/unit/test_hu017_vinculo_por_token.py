@@ -44,6 +44,9 @@ def _user(email: str) -> User:
         email=email,
         roles=frozenset({"estudiante", "docente"}),
         realm=str(TENANT),
+        # ANV5-AUTH-002: "el email del token" hoy quiere decir firmado por el
+        # gateway y verificado. Sin eso no se vincula (test_auth002_*).
+        email_confiable=True,
     )
 
 

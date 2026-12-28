@@ -21,7 +21,7 @@ import uuid
 from collections.abc import Callable
 
 from fastapi import Request, Response
-from platform_observability import sign_headers
+from platform_observability import VERSION_FIRMA_VIGENTE, sign_headers_v2
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse
 
@@ -148,7 +148,8 @@ class JWTMiddleware(BaseHTTPMiddleware):
         # Reescribir headers X-* autoritativamente
         # (scope["headers"] es una lista de tuplas byte-encoded)
         # También se purgan los headers de firma que pudiera traer el cliente
-        # (x-gateway-signature/x-gateway-ts): solo el gateway los emite.
+        # (x-gateway-signature, su versión y x-gateway-ts) y el de email
+        # verificado: solo el gateway los emite.
         headers = [
             (k, v)
             for k, v in request.scope["headers"]
@@ -159,16 +160,21 @@ class JWTMiddleware(BaseHTTPMiddleware):
                 b"x-user-email",
                 b"x-user-roles",
                 b"x-user-realm",
+                b"x-user-email-verified",
                 b"x-gateway-signature",
+                b"x-gateway-signature-version",
                 b"x-gateway-ts",
             )
         ]
         roles_str = ",".join(sorted(principal.roles))
+        # Resultado ya resuelto por el validador (claim + EMAIL_VERIFIED_REQUIRED).
+        email_verificado = getattr(principal, "email_verified", False) is True
         headers.extend(
             [
                 (b"x-user-id", principal.user_id.encode()),
                 (b"x-tenant-id", principal.tenant_id.encode()),
                 (b"x-user-email", principal.email.encode()),
+                (b"x-user-email-verified", b"true" if email_verificado else b"false"),
                 (b"x-user-roles", roles_str.encode()),
                 (b"x-user-realm", principal.realm.encode()),
             ]
@@ -176,18 +182,24 @@ class JWTMiddleware(BaseHTTPMiddleware):
         # Defensa en profundidad: firmar los headers de identidad para que el
         # servicio downstream pueda probar que vienen del gateway. Solo si hay
         # secreto compartido configurado (default vacío => no firma).
+        # Firma versión 2 (ANV5-AUTH-002): cubre también el email y si está
+        # verificado, así un servicio puede vincular por email sabiendo que es
+        # el que validó el gateway. La versión viaja en su propio header.
         if self.gateway_shared_secret:
             ts = int(time.time())
-            signature = sign_headers(
+            signature = sign_headers_v2(
                 self.gateway_shared_secret,
                 principal.user_id,
                 principal.tenant_id,
                 roles_str,
                 ts,
+                principal.email,
+                email_verificado,
             )
             headers.extend(
                 [
                     (b"x-gateway-signature", signature.encode()),
+                    (b"x-gateway-signature-version", VERSION_FIRMA_VIGENTE.encode()),
                     (b"x-gateway-ts", str(ts).encode()),
                 ]
             )

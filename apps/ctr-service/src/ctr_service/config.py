@@ -33,6 +33,12 @@ class Settings(BaseSettings):
     # ORDEN DE ACTIVACIÓN: primero deployar el gateway firmando (con el secreto
     # compartido seteado) y RECIÉN DESPUÉS prender este flag, o se cae todo.
     require_gateway_signature: bool = False
+    # Transición de la firma del gateway (ANV5-AUTH-002). El gateway firma con la
+    # versión 2, que cubre también el email. Con True (default) se sigue
+    # aceptando la firma vieja, para desplegar los servicios antes que el
+    # gateway; con firma vieja el email no se considera confiable. Pasar a
+    # False cuando el gateway ya emite la versión 2.
+    gateway_signature_accept_legacy: bool = True
     gateway_shared_secret: str = ""
     # Token de service-account (`INTERNAL_SERVICE_TOKEN`, mismo valor en todos
     # los servicios). Con `require_gateway_signature` ON, las llamadas directas

@@ -119,6 +119,16 @@ class Settings(BaseSettings):
     # docente_admin) además del base — para entrar al panel /admin/. Se setea por
     # env CLERK_ADMIN_EMAILS. Vacío = ningún admin (comportamiento actual).
     clerk_admin_emails: str = ""
+    # ANV5-AUTH-002: el email del token se usa para vincular asignaciones
+    # docentes y membresías, y para el allowlist de admins. Solo sirve si está
+    # verificado. `JWT_EMAIL_VERIFIED_CLAIM` es el nombre del claim (booleano)
+    # que lo dice. Con el claim presente manda su valor. Con el claim AUSENTE
+    # decide `EMAIL_VERIFIED_REQUIRED`: False (default) se comporta como antes
+    # (el email vale) y deja un WARNING; True lo trata como no verificado.
+    # Orden: agregar el claim al session token de Clerk y recién después
+    # prender EMAIL_VERIFIED_REQUIRED.
+    jwt_email_verified_claim: str = "email_verified"
+    email_verified_required: bool = False
     # SAFETY: default False — auth via JWT obligatorio. Para dev local sin
     # Keycloak setear DEV_TRUST_HEADERS=true explicito en .env (los frontends
     # mandan X-User-Id / X-Tenant-Id / X-User-Roles via Vite proxy). En piloto-2

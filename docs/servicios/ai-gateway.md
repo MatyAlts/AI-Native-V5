@@ -93,6 +93,7 @@ Variables de [`config.py`](../../apps/ai-gateway/src/ai_gateway/config.py).
 | `ENVIRONMENT` | `production` | Sin declarar se asume producción. Fuera de desarrollo el servicio no arranca sin `INTERNAL_SERVICE_TOKEN`. |
 | `REQUIRE_GATEWAY_SIGNATURE` | `false` | Exige procedencia (firma del gateway o token de servicio) en BYOK. El proxy de LLM exige el token siempre. |
 | `GATEWAY_SHARED_SECRET` | vacío | Verificación de la firma HMAC del api-gateway. |
+| `GATEWAY_SIGNATURE_ACCEPT_LEGACY` | `true` | Transición de la firma del gateway (ANV5-AUTH-002). Con `true` se acepta también la firma vieja, que no cubre el email; con `false` solo la versión 2. Se apaga cuando el api-gateway ya emite la versión 2 (orden en [api-gateway.md](api-gateway.md)). |
 | `INTERNAL_SERVICE_TOKEN` | vacío | Token que los callers directos mandan en `X-Internal-Service-Token`. Obligatorio fuera de desarrollo. |
 
 ## 6. Invariantes y gotchas
