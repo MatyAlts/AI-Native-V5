@@ -159,6 +159,9 @@ class Settings(AjustesIdentidadServicios, BaseSettings):
     # endpoints /generate.
     # Override por env AI_GENERATION_MAX_CONCURRENCY.
     ai_generation_max_concurrency: int = Field(default=4, ge=1)
+    # Procesos de uvicorn (la misma variable que lee uvicorn). El semáforo de
+    # generaciones es de cada proceso: el tope de arriba se reparte entre ellos.
+    web_concurrency: int = 1
     # Espera máxima por un lugar en ese semáforo. Pasada, el pedido recibe 503
     # con `Retry-After` en vez de quedar colgado hasta el timeout del gateway.
     ai_generation_semaphore_wait_seconds: float = Field(default=15.0, gt=0)

@@ -9,7 +9,8 @@ dejaban a los demás colgados.
 Tres controles, en este orden:
 
 1. **Una generación en curso por usuario.** La segunda simultánea recibe 429.
-   Registro en memoria del proceso, igual que el semáforo.
+   Registro en memoria del proceso; con varios procesos (`web_concurrency` > 1)
+   se anota además en Redis.
 2. **Cuota por usuario**: `ai_generation_quota_max` pedidos por ventana,
    sumando ejercicios y TPs. Se cuenta el pedido, no cada intento. Al
    superarla, 429 con `Retry-After`.
@@ -63,6 +64,9 @@ _KEY_PREFIX = "academic:gen-ia"
 # Segundos que se le sugieren al cliente cuando no hubo lugar en el semáforo.
 _RETRY_AFTER_SIN_LUGAR = 30
 
+# Vencimiento del turno anotado en Redis, por si el proceso muere sin soltarlo.
+_TURNO_TTL_SECONDS = 600
+
 # Usuarios con una generación en curso en este proceso.
 _en_curso: set[tuple[UUID, UUID]] = set()
 
@@ -89,6 +93,13 @@ def _no_disponible(exc: Exception) -> HTTPException:
     )
 
 
+def _ya_en_curso() -> HTTPException:
+    return HTTPException(
+        status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+        detail="Ya tenés una generación con IA en curso. Esperá a que termine.",
+    )
+
+
 class GeneracionIA:
     """Una generación de un usuario. Ver el docstring del módulo."""
 
@@ -96,6 +107,8 @@ class GeneracionIA:
         self._quien = (user.tenant_id, user.id)
         self._key = _key(user.tenant_id, user.id)
         self._con_turno = False
+        self._key_turno = f"{self._key}:turno"
+        self._con_turno_compartido = False
         self._cobrada = False
 
     async def __aenter__(self) -> GeneracionIA:
@@ -110,6 +123,12 @@ class GeneracionIA:
         if self._con_turno:
             _en_curso.discard(self._quien)
             self._con_turno = False
+        if self._con_turno_compartido:
+            self._con_turno_compartido = False
+            try:
+                await _get_redis().delete(self._key_turno)
+            except Exception as err:
+                logger.warning("generacion_ia_no_se_libero_el_turno err=%s", type(err).__name__)
 
     async def admitir(self) -> None:
         """Toma el turno del usuario y consume una unidad de cuota.
@@ -117,14 +136,21 @@ class GeneracionIA:
         Se llama DESPUÉS de autorizar: un pedido que da 403 no gasta cuota.
         """
         if self._quien in _en_curso:
-            raise HTTPException(
-                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                detail="Ya tenés una generación con IA en curso. Esperá a que termine.",
-            )
+            raise _ya_en_curso()
         # Sin `await` entre el chequeo y el alta: dos pedidos del mismo usuario
         # no pueden pasar los dos.
         _en_curso.add(self._quien)
         self._con_turno = True
+        if settings.web_concurrency > 1:
+            try:
+                tomado = await _get_redis().set(
+                    self._key_turno, "1", nx=True, ex=_TURNO_TTL_SECONDS
+                )
+            except Exception as exc:
+                raise _no_disponible(exc) from exc
+            if not tomado:
+                raise _ya_en_curso()
+            self._con_turno_compartido = True
 
         limite = settings.ai_generation_quota_max
         ventana = settings.ai_generation_quota_window_seconds
