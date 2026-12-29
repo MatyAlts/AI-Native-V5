@@ -24,6 +24,7 @@ from evaluation_service.routes import (
     pedidos_ayuda,
     presencias,
 )
+from evaluation_service.services import correccion_nativa
 from evaluation_service.services.correccion_pdf import get_storage
 from evaluation_service.services.correccion_worker import (
     reconciliar_running,
@@ -53,7 +54,11 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     # Construye el storage ya: sin S3_ACCESS_KEY/S3_SECRET_KEY propias el
     # servicio no arranca (salvo desarrollo declarado o STORAGE=mock), en vez de
     # fallar recien al guardar el primer PDF. No abre ninguna conexion.
-    get_storage()
+    # Solo con Active-IA, que es el unico que guarda PDF: con el motor nativo
+    # el storage no se usa y exigir sus claves tiraria el servicio por nada.
+    # Si algo lo usa igual, falla ahi y quien llama lo maneja (503 o None).
+    if settings.correccion_motor != correccion_nativa.MOTOR:
+        get_storage()
 
     # Reconciliador (tarea 3.16). Un deploy a mitad de una corrección deja
     # filas en `running` para siempre: la UI las mostraría girando y el docente

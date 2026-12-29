@@ -179,7 +179,7 @@ falta algo, y el log nombra las variables sin mostrar valores:
 | analytics-service | `ACADEMIC_DB_URL`, `CTR_STORE_URL`, `CLASSIFIER_DB_URL`; `EXPORT_WORKER_SALT` propia de 16 caracteres o más; `ENFORCE_COMISION_ACCESS` encendida |
 | classifier-service | `CLASSIFIER_DB_URL` propia y `ACADEMIC_DB_URL` |
 | content-service | `CONTENT_DB_URL` propia; `ACADEMIC_SERVICE_URL`; `S3_ACCESS_KEY` y `S3_SECRET_KEY` que no sean las de fábrica de MinIO (salvo `STORAGE=mock`) |
-| evaluation-service | `S3_ACCESS_KEY` y `S3_SECRET_KEY` que no sean las de fábrica de MinIO (salvo `STORAGE=mock`) |
+| evaluation-service | Con `CORRECCION_MOTOR` distinto de `nativa` (Active-IA guarda PDF): `S3_ACCESS_KEY` y `S3_SECRET_KEY` que no sean las de fábrica de MinIO (salvo `STORAGE=mock`). Con `nativa`, el de producción, no las exige al arrancar |
 
 Cargar lo que falte **antes** de desplegar. Tests: `tests/unit/test_arranque_seguro.py` de cada servicio.
 

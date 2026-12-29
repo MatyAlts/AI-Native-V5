@@ -36,3 +36,10 @@ def test_con_claves_propias_arranca(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("S3_ACCESS_KEY", "usuario-propio")
     monkeypatch.setenv("S3_SECRET_KEY", "clave-de-prueba")
     _arrancar()
+
+
+def test_con_el_motor_nativo_arranca_sin_claves(monkeypatch: pytest.MonkeyPatch) -> None:
+    # El storage solo guarda los PDF de Active-IA: con el motor nativo (el de
+    # produccion) no se usa, y exigir sus claves al arrancar tiraba el servicio.
+    monkeypatch.setattr(settings, "correccion_motor", "nativa")
+    _arrancar()
