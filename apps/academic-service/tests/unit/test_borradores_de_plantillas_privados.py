@@ -14,7 +14,10 @@ EL ARREGLO
   lista con el detalle para que los dos criterios no se separen.
 - Un borrador ajeno responde 404, igual que un id inexistente, tambien al
   escribir.
-- Publicadas y archivadas siguen como antes.
+- Publicadas y archivadas las lee el staff vigente de la materia (HU-121,
+  ANV5-AUTHZ-013; antes las leia cualquiera). Aca todos son staff de la
+  materia: lo que se prueba es la autoria, la membresia la prueba
+  `test_alumno_no_entra_como_docente.py`.
 
 Las consultas corren de verdad contra SQLite en memoria. Los usuarios llevan los
 roles que emite el gateway en produccion (`estudiante,docente`).
@@ -216,13 +219,32 @@ async def test_el_autor_lee_su_borrador(db: AsyncSession, lectura: Any) -> None:
 
 @pytest.mark.parametrize("estado", ["published", "archived"])
 @pytest.mark.parametrize("lectura", LECTURAS_POR_ID.values(), ids=LECTURAS_POR_ID.keys())
-async def test_publicadas_y_archivadas_las_lee_cualquiera(
+async def test_publicadas_y_archivadas_las_lee_cualquier_staff_de_la_materia(
     db: AsyncSession, lectura: Any, estado: str
 ) -> None:
     plantilla = _plantilla(estado)
     await _guardar(db, plantilla)
 
     assert await lectura(plantilla.id, user=_user(), db=db)
+
+
+@pytest.mark.parametrize("lectura", LECTURAS_POR_ID.values(), ids=LECTURAS_POR_ID.keys())
+async def test_una_publicada_no_la_lee_quien_no_es_staff_de_la_materia(
+    db: AsyncSession, lectura: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """HU-121: lo que reemplaza a la regla vieja de «las lee cualquiera»."""
+    plantilla = _plantilla("published")
+    await _guardar(db, plantilla)
+
+    async def _otra_materia(_session: Any, _user_id: UUID) -> set[UUID]:
+        return {uuid4()}
+
+    monkeypatch.setattr(comision_service, "materias_del_usuario", _otra_materia)
+
+    with pytest.raises(HTTPException) as exc:
+        await lectura(plantilla.id, user=_user(), db=db)
+
+    assert exc.value.status_code == 403
 
 
 # ── Versiones ──────────────────────────────────────────────────────────

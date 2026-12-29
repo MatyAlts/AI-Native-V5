@@ -6,6 +6,8 @@ automático: crear un template NO crea instancias.
 
 Invariantes:
 - Publicados/archivados son **inmutables** — PATCH sobre no-draft → 409.
+- Un template lo leen solo el staff vigente de su materia y la supervisión
+  (HU-121, ANV5-AUTHZ-013); el resto recibe 403, aunque esté publicado.
 - Un borrador lo ven y lo tocan solo su autor y la supervisión; para el resto
   es un 404, igual que un id inexistente.
 - Soft delete del template NO toca instancias que lo referencian (`template_id`
@@ -29,6 +31,7 @@ from academic_service.schemas.tarea_practica_template import (
     TareaPracticaTemplateCreate,
     TareaPracticaTemplateUpdate,
 )
+from academic_service.services import comision_service
 from academic_service.services.comision_service import OVERSIGHT_ROLES, assert_staff_de_materia
 
 logger = logging.getLogger(__name__)
@@ -75,6 +78,18 @@ class TareaPracticaTemplateService:
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="TareaPracticaTemplate no encontrada",
             )
+        return obj
+
+    async def _get_para_leer(self, template_id: UUID, user: User) -> TareaPracticaTemplate:
+        """El template, si existe, `user` puede verlo y es staff vigente de su materia.
+
+        Lo usan todas las lecturas por id (HU-121, ANV5-AUTHZ-013). Hasta
+        entonces un template publicado o archivado lo leía cualquier cuenta con
+        el rol `docente`, y con Clerk ese rol lo trae también el alumno. Un
+        borrador ajeno sigue dando 404 aunque sea de su materia.
+        """
+        obj = await self._get_template_or_404(template_id, user)
+        await assert_staff_de_materia(self.session, user, obj.materia_id)
         return obj
 
     async def _get_para_escribir(self, template_id: UUID, user: User) -> TareaPracticaTemplate:
@@ -152,7 +167,7 @@ class TareaPracticaTemplateService:
         return template
 
     async def get(self, template_id: UUID, user: User) -> TareaPracticaTemplate:
-        return await self._get_template_or_404(template_id, user)
+        return await self._get_para_leer(template_id, user)
 
     async def update(
         self,
@@ -281,7 +296,7 @@ class TareaPracticaTemplateService:
         """Devuelve la plantilla formateada como prompt para usar en una IA
         externa o pasar al wizard interno de generación de TPs.
         """
-        t = await self._get_template_or_404(template_id, user)
+        t = await self._get_para_leer(template_id, user)
         prompt = (
             f"# {t.titulo}\n\n"
             f"**Código:** {t.codigo}\n"
@@ -304,9 +319,9 @@ class TareaPracticaTemplateService:
 
     async def list_instances(self, template_id: UUID, user: User) -> list[TareaPractica]:
         """Lista las instancias vigentes del template."""
-        # Valida que el template exista (y que el usuario pueda verlo) antes de
-        # listar; evita devolver `[]` falso positivo para un id inexistente.
-        await self._get_template_or_404(template_id, user)
+        # Valida que el template exista (y que el usuario pueda leerlo) antes
+        # de listar; evita devolver `[]` falso positivo para un id inexistente.
+        await self._get_para_leer(template_id, user)
         return await self.repo.list_instances(self.session, user.tenant_id, template_id)
 
     async def list_versions(self, template_id: UUID, user: User) -> list[dict[str, Any]]:
@@ -314,7 +329,7 @@ class TareaPracticaTemplateService:
 
         Los borradores ajenos no aparecen ni cuentan para `is_current`.
         """
-        await self._get_template_or_404(template_id, user)
+        await self._get_para_leer(template_id, user)
         chain = [
             t
             for t in await self.repo.list_versions(self.session, user.tenant_id, template_id)
@@ -370,14 +385,29 @@ class TareaPracticaTemplateService:
         periodo_id: UUID | None = None,
         estado: str | None = None,
     ) -> list[TareaPracticaTemplate]:
-        """Lista los templates del tenant que `user` puede ver, de todas las materias o de una."""
+        """Lista los templates del tenant que `user` puede ver, de todas sus materias o de una.
+
+        HU-121: con `materia_id` exige ser staff vigente de esa materia (403 si
+        no). Sin `materia_id`, la supervisión ve todo el tenant y el resto solo
+        las materias donde tiene una asignación vigente, filtradas en la
+        consulta; sin ninguna asignación vigente, 403.
+        """
         stmt = select(TareaPracticaTemplate).where(
             TareaPracticaTemplate.tenant_id == user.tenant_id,
             TareaPracticaTemplate.deleted_at.is_(None),
             borrador_visible_para(user),
         )
         if materia_id is not None:
+            await assert_staff_de_materia(self.session, user, materia_id)
             stmt = stmt.where(TareaPracticaTemplate.materia_id == materia_id)
+        elif not user.roles & OVERSIGHT_ROLES:
+            materias = await comision_service.materias_del_usuario(self.session, user.id)
+            if not materias:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="No tenes acceso: no sos docente de ninguna comision.",
+                )
+            stmt = stmt.where(TareaPracticaTemplate.materia_id.in_(materias))
         if periodo_id is not None:
             stmt = stmt.where(TareaPracticaTemplate.periodo_id == periodo_id)
         if estado is not None:

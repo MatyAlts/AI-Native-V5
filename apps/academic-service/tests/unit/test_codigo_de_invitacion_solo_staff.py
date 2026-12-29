@@ -14,6 +14,10 @@ EL ARREGLO
   a quien es staff de ESA comision (`usuarios_comision`).
 - El listado general devuelve lista vacia a quien no es supervision, igual que
   el listado de TPs sin `comision_id`.
+- Desde HU-121 (ANV5-AUTHZ-013) el detalle mismo exige membresia
+  (`assert_comision_access`): quien no es staff ni alumno inscripto recibe 403
+  y ni siquiera llega a la redaccion del codigo. El alumno inscripto lee la
+  comision, pero sin el codigo.
 
 Los usuarios llevan los roles que emite el gateway en produccion
 (`estudiante,docente`). Son unitarios (sesion y servicio son dobles) y viven
@@ -35,6 +39,7 @@ from academic_service.routes import comisiones as ruta
 from academic_service.schemas import ComisionUpdate
 from academic_service.schemas.comision import ComisionJoinRequest
 from academic_service.services.rate_limit import RateLimitResult
+from fastapi import HTTPException
 
 TENANT = uuid4()
 COM_PROPIA = uuid4()
@@ -109,8 +114,25 @@ async def _listar(user: User, session: MagicMock) -> Any:
 # ── Detalle ───────────────────────────────────────────────────────────
 
 
-async def test_sin_membresia_el_detalle_no_trae_el_codigo(servicio: MagicMock) -> None:
-    out = await ruta.get_comision(COM_AJENA, user=_user(), db=_session())
+async def test_sin_membresia_el_detalle_da_403(servicio: MagicMock) -> None:
+    """Antes de HU-121 devolvia la comision sin el codigo; hoy ni la devuelve."""
+    with pytest.raises(HTTPException) as exc:
+        await ruta.get_comision(COM_AJENA, user=_user(), db=_session())
+
+    assert exc.value.status_code == 403
+    servicio.get.assert_not_awaited()
+
+
+async def test_el_alumno_inscripto_lee_la_comision_sin_el_codigo(servicio: MagicMock) -> None:
+    # Consultas en orden: staff (ninguna), inscripciones (esta) y, para el
+    # codigo, staff otra vez (ninguna).
+    filas = [[], [(COM_AJENA,)], []]
+    session = MagicMock()
+    session.execute = AsyncMock(
+        side_effect=[MagicMock(all=MagicMock(return_value=f)) for f in filas]
+    )
+
+    out = await ruta.get_comision(COM_AJENA, user=_user(), db=session)
 
     assert out.invite_code is None
     assert out.nombre == "Comision A"
@@ -122,12 +144,13 @@ async def test_el_staff_ve_el_codigo_de_su_comision(servicio: MagicMock) -> None
     assert out.invite_code == "ABC123"
 
 
-async def test_ser_staff_de_una_comision_no_muestra_el_codigo_de_otra(
+async def test_ser_staff_de_una_comision_no_abre_otra(
     servicio: MagicMock,
 ) -> None:
-    out = await ruta.get_comision(COM_AJENA, user=_user(), db=_session(COM_PROPIA))
+    with pytest.raises(HTTPException) as exc:
+        await ruta.get_comision(COM_AJENA, user=_user(), db=_session(COM_PROPIA))
 
-    assert out.invite_code is None
+    assert exc.value.status_code == 403
 
 
 @pytest.mark.parametrize("rol", ["superadmin", "docente_admin"])
@@ -142,11 +165,22 @@ async def test_la_supervision_ve_el_codigo_sin_consultar_membresia(
     session.execute.assert_not_awaited()
 
 
-@pytest.mark.parametrize("rol", ["jtp", "auxiliar", "tutor_service"])
-async def test_ningun_otro_rol_alcanza_para_ver_el_codigo(servicio: MagicMock, rol: str) -> None:
-    out = await ruta.get_comision(COM_AJENA, user=_user(frozenset({rol})), db=_session())
+@pytest.mark.parametrize("rol", ["jtp", "auxiliar"])
+async def test_ningun_otro_rol_alcanza_para_leer_la_comision(servicio: MagicMock, rol: str) -> None:
+    with pytest.raises(HTTPException) as exc:
+        await ruta.get_comision(COM_AJENA, user=_user(frozenset({rol})), db=_session())
+
+    assert exc.value.status_code == 403
+
+
+async def test_el_tutor_lee_la_comision_sin_el_codigo(servicio: MagicMock) -> None:
+    """El tutor-service la pide con `tutor_service` para leer el `tenant_id`."""
+    out = await ruta.get_comision(
+        COM_AJENA, user=_user(frozenset({"tutor_service"})), db=_session()
+    )
 
     assert out.invite_code is None
+    assert out.tenant_id == TENANT
 
 
 # ── Listados ──────────────────────────────────────────────────────────
