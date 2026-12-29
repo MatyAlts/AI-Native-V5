@@ -19,7 +19,7 @@ from classifier_service.routes import (
     interrater,
     review,
 )
-from classifier_service.services import barrido, pendientes
+from classifier_service.services import barrido, pendientes, segundo_plano
 
 
 @asynccontextmanager
@@ -43,6 +43,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             tarea.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await tarea
+        # Lo que no terminó sigue 'pendiente' en la base y lo toma el barrido.
+        await segundo_plano.cancelar_todas()
 
 
 app = FastAPI(

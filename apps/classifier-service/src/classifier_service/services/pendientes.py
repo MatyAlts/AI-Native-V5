@@ -64,6 +64,35 @@ async def anotar_pendiente(
     )
 
 
+async def anotar_por_clasificar(
+    session: AsyncSession,
+    tenant_id: UUID,
+    episode_id: UUID,
+    comision_id: UUID | None,
+) -> None:
+    """Anota un episodio con la traza completa que se va a clasificar por detrás.
+
+    A diferencia de `anotar_pendiente`, reabre un 'descartado' (un abandonado
+    que se retomó y ahora sí cerró) o un 'clasificado' (la traza creció): si el
+    proceso se cae, el barrido tiene que encontrarlo. Al reabrir, `creado_at`
+    vuelve a empezar, porque de ahí se cuenta el plazo de reintento del juez.
+    Un 'pendiente' queda como está.
+    """
+    await session.execute(
+        text(
+            f"INSERT INTO {TABLA} (tenant_id, episode_id, comision_id) "
+            "VALUES (:t, :ep, :c) ON CONFLICT (tenant_id, episode_id) DO UPDATE "
+            "SET estado = 'pendiente', creado_at = now(), actualizado_at = now() "
+            f"WHERE {TABLA}.estado <> 'pendiente'"
+        ),
+        {
+            "t": str(tenant_id),
+            "ep": str(episode_id),
+            "c": str(comision_id) if comision_id else None,
+        },
+    )
+
+
 async def marcar_clasificado(session: AsyncSession, episode_id: UUID) -> None:
     """Cierra la anotacion de un episodio que ya quedo clasificado por el POST
     (un reintento de la web). Sin anotacion previa no hace nada."""
@@ -80,6 +109,7 @@ __all__ = [
     "TABLA",
     "TENANTS_DEL_BARRIDO",
     "anotar_pendiente",
+    "anotar_por_clasificar",
     "marcar_clasificado",
     "registrar_tenant",
 ]

@@ -42,6 +42,7 @@ from classifier_service.services import (
     compute_classifier_config_hash,
     lock_episodio,
     persist_classification,
+    segundo_plano,
 )
 from classifier_service.services.aggregation import aggregate_by_comision
 from classifier_service.services.clients import AIGatewayClient
@@ -59,6 +60,7 @@ from classifier_service.services.juez_v2 import (
 from classifier_service.services.juez_v3 import clasificar_regimen_v3
 from classifier_service.services.pendientes import (
     anotar_pendiente,
+    anotar_por_clasificar,
     marcar_clasificado,
     registrar_tenant,
 )
@@ -247,6 +249,10 @@ TRAZA_INCOMPLETA = "traza incompleta: el cierre del episodio todavia no esta gua
 # ANV5-AI-007: respuesta del POST (también 202) cuando otra clasificación del
 # mismo episodio sigue en curso y no terminó dentro del plazo de espera.
 CLASIFICACION_EN_CURSO = "clasificacion en curso: otra clasificacion de este episodio no termino"
+# Respuesta del POST (202) cuando la clasificación corre por detrás.
+CLASIFICANDO = "clasificando: el resultado va a estar en unos segundos"
+# La reclasificación masiva cuenta 200 y 201: espera el resultado en el pedido.
+ROL_QUE_ESPERA = "classifier_worker"
 
 
 def _eventos_vistos(c: Classification) -> int | None:
@@ -331,7 +337,7 @@ async def _aplicar_juez_eje_fino(
     episode_id: UUID,
     episode: dict,
     tenant_id: UUID,
-) -> None:
+) -> bool:
     """El juez LLM GOBIERNA la etiqueta oficial del eje superficial↔reflexiva (v4.0.0).
 
     Si `eje_fino_llm_enabled` está ON y el episodio es CON-TUTOR no-delegación
@@ -348,26 +354,29 @@ async def _aplicar_juez_eje_fino(
     subgrupos no entran a `SUBGRUPOS_JUZGADOS_POR_JUEZ` y salen por el gate de arriba.
     Cerrar el episodio jamás puede fallar por el LLM — todo error degrada a fallback.
 
+    Devuelve True solo si no se pudo LLAMAR al juez (gateway caído, timeout,
+    presupuesto agotado). `_clasificar_y_guardar` decide si reintenta o guarda
+    el fallback. Un veredicto no-ok no cuenta: el juez contestó.
+
     Todo lo anterior describe el juez v1 (`eje_fino_juez_version == "v1"`, el
     default). Con "v2" o "v3" delega en `_aplicar_juez_mtac`, que sí juzga la pasiva.
     """
     if not settings.eje_fino_llm_enabled:
-        return
+        return False
     if settings.eje_fino_juez_version in ("v2", "v3"):
-        await _aplicar_juez_mtac(
+        return await _aplicar_juez_mtac(
             result, events, episode_id, episode, tenant_id, settings.eje_fino_juez_version
         )
-        return
     features = getattr(result, "features", None) or {}
     sg = features.get("subgrupo") or {}
     if sg.get("key") not in SUBGRUPOS_JUZGADOS_POR_JUEZ:
-        return
+        return False
 
     razon_dirigido = _texto_dirigido_al_juez(features, events)
     if razon_dirigido is not None:
         _marcar_para_revision(features, result, razon_dirigido)
         logger.info("eje_fino_llm_texto_dirigido_al_juez", extra={"episode_id": str(episode_id)})
-        return
+        return False
 
     try:
         materia = episode.get("materia_id")
@@ -389,7 +398,7 @@ async def _aplicar_juez_eje_fino(
             "eje_fino_llm_fallback_gateway",
             extra={"episode_id": str(episode_id), "error": str(exc)},
         )
-        return
+        return True
 
     # El veredicto crudo siempre se persiste (auditoría), gobierne o no.
     features["regimen_llm"] = res.model_dump(mode="json")
@@ -417,6 +426,7 @@ async def _aplicar_juez_eje_fino(
             "eje_fino_llm_fallback_proxy",
             extra={"episode_id": str(episode_id), "estado": res.estado},
         )
+    return False
 
 
 async def _aplicar_juez_mtac(
@@ -426,7 +436,7 @@ async def _aplicar_juez_mtac(
     episode: dict,
     tenant_id: UUID,
     version: str,
-) -> None:
+) -> bool:
     """Jueces MTAC: v2 (HU-001, codebook MTAC v1) y v3 (HU-005, codebook MTAC v2).
 
     Los dos se enrutan igual; solo cambia la función que juzga (`version`).
@@ -440,12 +450,13 @@ async def _aplicar_juez_mtac(
         queda `sin_clasificar` + needs_review (la regla de cantidad de mensajes
         que lo puso ahí es justo la que el juez reemplaza). El resto conserva el
         proxy conductual + needs_review, igual que el v1.
-    El eje autónomo y el indeterminado no pasan por el juez.
+    El eje autónomo y el indeterminado no pasan por el juez. Devuelve lo mismo
+    que `_aplicar_juez_eje_fino`: True si no se pudo llamar al juez.
     """
     features = getattr(result, "features", None) or {}
     sg_key = (features.get("subgrupo") or {}).get("key")
     if sg_key not in SUBGRUPOS_JUZGADOS_POR_JUEZ_V2:
-        return
+        return False
     # El v2 tiene un solo prompt; el v3 recibe la versión elegida (HU-009, N03).
     juzgar = (
         functools.partial(clasificar_regimen_v3, prompt_version=settings.eje_fino_juez_v3_prompt)
@@ -463,7 +474,7 @@ async def _aplicar_juez_mtac(
     if razon_dirigido is not None:
         _sin_veredicto(razon_dirigido)
         logger.info(f"{etiqueta}_texto_dirigido_al_juez", extra={"episode_id": str(episode_id)})
-        return
+        return False
 
     try:
         materia = episode.get("materia_id")
@@ -484,7 +495,7 @@ async def _aplicar_juez_mtac(
             f"{etiqueta}_fallback_gateway",
             extra={"episode_id": str(episode_id), "error": str(exc)},
         )
-        return
+        return True
 
     features["regimen_llm"] = res.model_dump(mode="json")
 
@@ -509,6 +520,7 @@ async def _aplicar_juez_mtac(
             f"{etiqueta}_fallback",
             extra={"episode_id": str(episode_id), "estado": res.estado, "subgrupo": sg_key},
         )
+    return False
 
 
 def _subgrupo_visible(feats: dict) -> dict | None:
@@ -566,8 +578,8 @@ def _salida(c: Classification) -> ClassificationOut:
     status_code=status.HTTP_201_CREATED,
     responses={
         status.HTTP_202_ACCEPTED: {
-            "description": "Traza incompleta (el CTR todavia no guardo el cierre) o "
-            "clasificacion del mismo episodio en curso. No se persiste nada; reintentar."
+            "description": "La clasificacion corre por detras, o la traza esta incompleta "
+            "(el CTR todavia no guardo el cierre). Todavia no hay resultado; reintentar."
         }
     },
 )
@@ -613,6 +625,14 @@ async def classify_episode(
         profile cambiado) → 201 CREATED + nueva fila; la vieja queda con
         `is_current=false` (append-only ADR-010).
 
+    Segundo plano (`clasificacion_en_segundo_plano`, default ON): donde arriba
+    dice 201, el pedido no espera al juez. Verifica el acceso y la traza, anota
+    el episodio en `clasificaciones_pendientes`, lanza la clasificación
+    (`services/segundo_plano.py`) y responde 202. El reintento del cliente
+    recibe el 200 cuando terminó. Con el rol `classifier_worker` (la
+    reclasificación masiva), o si no se pudo anotar el pendiente, el pedido
+    espera como antes y responde 201.
+
     La lógica vive en `clasificar_episodio`, que comparte con el barrido.
 
     Concurrencia (ANV5-AI-007): dos clasificaciones del mismo episodio no
@@ -632,7 +652,18 @@ async def classify_episode(
     # desde la base).
     registrar_tenant(user.tenant_id)
     try:
-        res = await clasificar_episodio(episode_id, user, verificar_acceso=True)
+        if settings.clasificacion_en_segundo_plano and ROL_QUE_ESPERA not in user.roles:
+            previo = await _preparar(episode_id, user, verificar_acceso=True)
+            if isinstance(previo, ResultadoClasificacion):
+                res = previo
+            elif await _lanzar_en_segundo_plano(episode_id, user, previo.episode):
+                return JSONResponse(
+                    status_code=status.HTTP_202_ACCEPTED, content={"detail": CLASIFICANDO}
+                )
+            else:
+                res = await _clasificar_con_lock(episode_id, user, previo)
+        else:
+            res = await clasificar_episodio(episode_id, user, verificar_acceso=True)
     except httpx.HTTPStatusError as e:
         raise _error_de_acceso_del_ctr(e) from None
     if res.clasificacion is None:
@@ -672,6 +703,38 @@ async def classify_episode(
     return _salida(res.clasificacion)
 
 
+async def _lanzar_en_segundo_plano(episode_id: UUID, user: User, episode: dict) -> bool:
+    """Anota el pendiente y lanza la clasificación. False si no se pudo anotar.
+
+    La anotación va primero y confirmada: es lo que permite que el barrido
+    retome el episodio si el proceso se reinicia. Sin ella no se responde 202.
+    """
+    if segundo_plano.en_curso(user.tenant_id, episode_id):
+        return True
+    comision = episode.get("comision_id")
+    try:
+        async with tenant_session(user.tenant_id) as session:
+            await anotar_por_clasificar(
+                session, user.tenant_id, episode_id, UUID(comision) if comision else None
+            )
+    except Exception:
+        logger.exception(
+            "classify_episode_no_se_pudo_anotar_pendiente", extra={"episode_id": str(episode_id)}
+        )
+        return False
+
+    async def _trabajo() -> None:
+        # Vuelve a pedir la traza cuando le toca el turno: tenerla en memoria
+        # mientras espera sale caro en una ráfaga de cierres.
+        res = await clasificar_episodio(episode_id, user, reintentar_juez=True)
+        if res.clasificacion is not None:
+            async with tenant_session(user.tenant_id) as session:
+                await marcar_clasificado(session, episode_id)
+
+    segundo_plano.lanzar(user.tenant_id, episode_id, _trabajo)
+    return True
+
+
 @dataclass(frozen=True)
 class ResultadoClasificacion:
     """Lo que devuelve `clasificar_episodio`.
@@ -679,7 +742,8 @@ class ResultadoClasificacion:
     - `clasificacion is None`: traza incompleta (el CTR no guardó el cierre)
       o, con `en_curso=True`, otra clasificación del mismo episodio tiene el
       lock y no terminó dentro del plazo. Nada se persistió ni se llamó al
-      juez. El POST responde 202.
+      juez. El POST responde 202. Con `juez_fallo=True`, no se pudo llamar al
+      juez y hay que reintentar: tampoco se persistió nada.
     - `nueva=True`: se insertó una fila (201).
     - `nueva=False`: ya existía (200, no-op idempotente).
     `episode` es lo que devolvió el CTR, o None si no hizo falta pedirlo.
@@ -689,10 +753,25 @@ class ResultadoClasificacion:
     nueva: bool
     episode: dict | None
     en_curso: bool = False
+    juez_fallo: bool = False
+
+
+@dataclass(frozen=True)
+class _PorClasificar:
+    """Traza completa que todavía no tiene una fila que la cubra."""
+
+    episode: dict
+    events: list[dict]
+    cuenta: int
+    config_hash: str
 
 
 async def clasificar_episodio(
-    episode_id: UUID, user: User, *, verificar_acceso: bool = False
+    episode_id: UUID,
+    user: User,
+    *,
+    verificar_acceso: bool = False,
+    reintentar_juez: bool = False,
 ) -> ResultadoClasificacion:
     """Camino único de clasificación: el POST y el barrido (HU-051) usan este.
 
@@ -715,7 +794,21 @@ async def clasificar_episodio(
     trae la traza, así que el POST pide igual la lectura al CTR (HU-017). El
     barrido no lo necesita: usa una cuenta de servicio sobre episodios que ya
     están en su propia base.
+
+    `reintentar_juez`: si no se puede llamar al juez, no guarda nada y devuelve
+    `juez_fallo=True` para que el barrido reintente. Con False guarda la
+    etiqueta provisoria con `needs_review`.
     """
+    previo = await _preparar(episode_id, user, verificar_acceso=verificar_acceso)
+    if isinstance(previo, ResultadoClasificacion):
+        return previo
+    return await _clasificar_con_lock(episode_id, user, previo, reintentar_juez=reintentar_juez)
+
+
+async def _preparar(
+    episode_id: UUID, user: User, *, verificar_acceso: bool
+) -> ResultadoClasificacion | _PorClasificar:
+    """Lo que se sabe sin llamar al juez: ya clasificado, incompleto o por clasificar."""
     profile = DEFAULT_REFERENCE_PROFILE
     # B2b (6.6, 2026-09-27): antes pasaba "v4.0.0" hardcodeado acá — un
     # tercer sitio (no listado por el design, que sólo nombraba pipeline.py +
@@ -761,7 +854,13 @@ async def clasificar_episodio(
             extra={"episode_id": str(episode_id), "eventos": len(events)},
         )
         return ResultadoClasificacion(None, nueva=False, episode=episode)
+    return _PorClasificar(episode, events, cuenta, config_hash)
 
+
+async def _clasificar_con_lock(
+    episode_id: UUID, user: User, previo: _PorClasificar, *, reintentar_juez: bool = False
+) -> ResultadoClasificacion:
+    episode, cuenta, config_hash = previo.episode, previo.cuenta, previo.config_hash
     async with lock_episodio.lock_de_episodio(user.tenant_id, episode_id) as tomado:
         if not tomado:
             # Otra clasificación de este episodio sigue en curso (o no hubo
@@ -781,26 +880,32 @@ async def clasificar_episodio(
                 # HU-017: el usuario ya leyó el episodio del CTR con su identidad.
                 return ResultadoClasificacion(actual, nueva=False, episode=episode)
 
-        return await _clasificar_y_guardar(episode_id, user, episode, events, cuenta, config_hash)
+        return await _clasificar_y_guardar(
+            episode_id, user, previo, reintentar_juez=reintentar_juez
+        )
 
 
 async def _clasificar_y_guardar(
     episode_id: UUID,
     user: User,
-    episode: dict,
-    events: list[dict],
-    cuenta: int,
-    config_hash: str,
+    previo: _PorClasificar,
+    *,
+    reintentar_juez: bool,
 ) -> ResultadoClasificacion:
     """Calcula, llama al juez y guarda. Solo se llama con el lock del episodio."""
+    episode, events, config_hash = previo.episode, previo.events, previo.config_hash
     result = classify_episode_from_events(events, reference_profile=DEFAULT_REFERENCE_PROFILE)
     # HU-050 C03: cuántos eventos vio esta clasificación. Un POST posterior que
     # encuentre más la recalcula. HU-066: sólo hasta el cierre, por `seq`.
-    result.features = {**(result.features or {}), "eventos_vistos": cuenta}
+    result.features = {**(result.features or {}), "eventos_vistos": previo.cuenta}
     # Juez LLM del eje fino: GOBIERNA la etiqueta oficial de los con-tutor
     # no-delegación (v4.0.0). No-op si el flag está OFF; degrada a proxy +
     # needs_review si el juez no responde "ok" o el gateway falla.
-    await _aplicar_juez_eje_fino(result, events, episode_id, episode, user.tenant_id)
+    juez_fallo = await _aplicar_juez_eje_fino(result, events, episode_id, episode, user.tenant_id)
+    if juez_fallo and reintentar_juez:
+        # Guardar ahora congelaría la etiqueta provisoria: el re-POST es
+        # idempotente y el juez no volvería a correr.
+        return ResultadoClasificacion(None, nueva=False, episode=episode, juez_fallo=True)
 
     async with tenant_session(user.tenant_id) as session:
         try:
