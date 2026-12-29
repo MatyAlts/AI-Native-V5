@@ -36,4 +36,9 @@ ENV WEB_CONCURRENCY=2
 RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin app
 USER app
 
+# Version que informa Sentry. EasyPanel pasa GIT_SHA (el commit) en el build.
+# Al final: si cambia, no invalida la cache de las capas de arriba.
+ARG GIT_SHA=
+ENV SERVICE_VERSION=$GIT_SHA
+
 ENTRYPOINT ["sh", "-c", "cd /app/apps/academic-service 2>/dev/null || cd /app; python -m alembic upgrade head || echo 'WARN: alembic failed, continuing'; exec python -m uvicorn academic_service.main:app --host 0.0.0.0 --port 8002"]

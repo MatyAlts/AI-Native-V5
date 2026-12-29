@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import sys
 
+import pytest
 from platform_observability import (
     ObservabilityConfig,
     _report_to_sentry,
@@ -61,6 +62,28 @@ def test_setup_con_sentry_dsn_inicializa_sdk_con_privacidad(monkeypatch) -> None
     assert captured["traces_sample_rate"] == 0.0
     assert captured["include_local_variables"] is False
     assert tags == {"service": "tutor-service"}
+
+
+@pytest.mark.parametrize(
+    ("valor", "esperado"),
+    [("4d470bca", "4d470bca"), ("  4d470bca\n", "4d470bca"), ("", "unknown"), (None, "unknown")],
+)
+def test_sentry_informa_la_version_de_la_imagen(monkeypatch, valor, esperado) -> None:
+    """Un build sin GIT_SHA deja la variable vacia: tiene que decir `unknown`."""
+    import sentry_sdk
+
+    captured: dict = {}
+    monkeypatch.setattr(sentry_sdk, "init", lambda **kw: captured.update(kw))
+    if valor is None:
+        monkeypatch.delenv("SERVICE_VERSION", raising=False)
+    else:
+        monkeypatch.setenv("SERVICE_VERSION", valor)
+
+    _setup_sentry(
+        ObservabilityConfig(service_name="x", sentry_dsn="https://public@example.invalid/1")
+    )
+
+    assert captured["release"] == esperado
 
 
 def test_sentry_con_dsn_sin_sdk_avisa_y_no_rompe(monkeypatch, caplog) -> None:

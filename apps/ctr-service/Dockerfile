@@ -44,4 +44,9 @@ RUN chmod +x /usr/local/bin/ctr-supervise-worker
 RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin app
 USER app
 
+# Version que informa Sentry. EasyPanel pasa GIT_SHA (el commit) en el build.
+# Al final: si cambia, no invalida la cache de las capas de arriba.
+ARG GIT_SHA=
+ENV SERVICE_VERSION=$GIT_SHA
+
 ENTRYPOINT ["/usr/local/bin/ctr-entrypoint"]

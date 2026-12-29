@@ -57,7 +57,7 @@ jobs:
       - name: Dockerfiles que instalan solo su paquete
         run: |
           uv run python scripts/check-dockerfiles-paquete.py
-          uv run pytest tests/scripts/test_check_dockerfiles_paquete.py tests/scripts/test_dockerignore.py -q
+          uv run pytest tests/scripts/test_check_dockerfiles_paquete.py tests/scripts/test_dockerignore.py tests/scripts/test_dockerfiles_version.py -q
 
   check-docs:
     name: Docs drift (CLAUDE.md)
@@ -730,6 +730,13 @@ jobs:
           load: true
           push: false
           tags: platform/api-gateway:contenido
+          build-args: |
+            GIT_SHA=${{ github.sha }}
+
+      - name: La imagen informa el commit con el que se construyo
+        run: |
+          version=$(docker run --rm --entrypoint printenv platform/api-gateway:contenido SERVICE_VERSION)
+          test "$version" = "$GITHUB_SHA"
 
       - name: La imagen no lleva .git ni archivos .env
         run: |

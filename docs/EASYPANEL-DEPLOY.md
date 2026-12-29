@@ -108,7 +108,7 @@ Variables de Vite: se cargan como **Build Args**, no como variables de runtime
 |---|---|
 | `VITE_API_URL` | Base de la API. Vacía: los frontends llaman `/api/*` relativo y nginx lo proxea al gateway (recomendado). Con valor: el navegador llama directo a esa URL, y el gateway necesita dominio público y `CORS_ORIGINS`. |
 | `VITE_CLERK_PUBLISHABLE_KEY` | Clave pública de Clerk; debe empezar con `pk_` (si empieza con otra cosa, p. ej. una secret key `sk_`, el build falla a propósito: `scripts/check-clerk-key.sh`). Con `pk_test_` el build avisa que es una instancia de desarrollo. Sin ella los frontends arrancan sin pantalla de login. |
-| `VITE_SENTRY_DSN`, `VITE_SENTRY_ENVIRONMENT`, `VITE_SENTRY_RELEASE` | Sentry de los frontends (opcional; sin DSN no se envía nada). |
+| `VITE_SENTRY_DSN`, `VITE_SENTRY_ENVIRONMENT`, `VITE_SENTRY_RELEASE` | Sentry de los frontends (opcional; sin DSN no se envía nada). Sin `VITE_SENTRY_RELEASE` se usa el commit del build (`GIT_SHA`). |
 | `SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, `SENTRY_PROJECT` | Subida de sourcemaps. Si se cargan y la subida falla, falla el build. Los `.map` se borran de la imagen igual. |
 | `FRONTEND_CACHEBUST` | Cambiar su valor fuerza a recompilar si EasyPanel sirve un bundle viejo por caché de build. |
 
@@ -157,6 +157,7 @@ trabajo). Las variables que un servicio no declara se ignoran sin aviso.
 | `ENVIRONMENT` | `production` en prod. Varios controles dependen de esto (el runner falla cerrado, el content-service rechaza embeddings falsos, el attestation rechaza la clave de dev). |
 | `LOG_LEVEL`, `LOG_FORMAT` | `info` / `json`. |
 | `SENTRY_DSN` | Opcional. |
+| `SERVICE_VERSION` | No cargarla: la imagen ya la trae con el commit desplegado y Sentry la muestra como `release`. Sale del build arg `GIT_SHA`, que EasyPanel pasa solo al construir desde GitHub. Una variable cargada a mano la pisa y queda vieja en el siguiente deploy. Fuera de EasyPanel: `docker build --build-arg GIT_SHA=$(git rev-parse HEAD) ...`. |
 | `OTEL_ENDPOINT` | Las métricas y trazas salen por OTLP push. Sin collector desplegado no hay métricas en prod: se trabaja con logs y Sentry. |
 | `CORS_ORIGINS` | En el api-gateway es una cadena CSV. En los demás servicios es una lista y se carga como JSON (`["https://..."]`); como el navegador solo habla con el gateway, en los servicios internos puede quedar vacía. |
 
