@@ -5,8 +5,10 @@ resultado, firmado, a los servicios:
 
   - claim presente y verdadero => confiable.
   - claim presente y falso => no confiable (no da admin por el allowlist).
-  - claim ausente => lo decide `EMAIL_VERIFIED_REQUIRED`: apagado (default) se
-    comporta como antes; prendido, ausente equivale a no verificado.
+  - claim ausente => apagado `EMAIL_VERIFIED_REQUIRED` (default) se comporta
+    como antes.
+  - con `EMAIL_VERIFIED_REQUIRED` prendido, un token sin el claim o con el claim
+    falso no entra.
 """
 
 from __future__ import annotations
@@ -22,6 +24,7 @@ import pytest
 from api_gateway.middleware.jwt_auth import JWTMiddleware
 from api_gateway.services.jwt_validator import (
     ClerkJWTValidator,
+    JWTValidationError,
     JWTValidator,
     JWTValidatorConfig,
 )
@@ -109,15 +112,12 @@ async def test_claim_verdadero_es_confiable_y_da_admin(par_rsa: dict[str, Any], 
     assert principal.roles >= ROLES_ADMIN
 
 
-@pytest.mark.parametrize("requerido", [False, True])
 @pytest.mark.parametrize("valor", [False, "false", 0, "si"])
-async def test_claim_falso_no_es_confiable_ni_da_admin(
-    par_rsa: dict[str, Any], valor: Any, requerido: bool
+async def test_claim_falso_con_el_setting_apagado_entra_sin_admin(
+    par_rsa: dict[str, Any], valor: Any
 ) -> None:
-    """Con el claim presente manda su valor, esté o no prendido el setting."""
-    principal = await _clerk(par_rsa, requerido=requerido).validate(
-        _token(par_rsa, verificado=valor)
-    )
+    """Con el claim presente manda su valor: la cuenta entra, sin confianza en el email."""
+    principal = await _clerk(par_rsa, requerido=False).validate(_token(par_rsa, verificado=valor))
     assert principal.email_verified is False
     assert not (principal.roles & ROLES_ADMIN)
     assert principal.roles == frozenset({"estudiante", "docente"})
@@ -137,20 +137,20 @@ async def test_claim_ausente_y_setting_apagado_se_comporta_como_antes(
     assert ADMIN not in avisos[0].getMessage()
 
 
-async def test_claim_ausente_y_setting_prendido_no_es_confiable(par_rsa: dict[str, Any]) -> None:
-    principal = await _clerk(par_rsa, requerido=True).validate(
-        _token(par_rsa, verificado=SIN_CLAIM)
-    )
-    assert principal.email_verified is False
-    assert not (principal.roles & ROLES_ADMIN)
+@pytest.mark.parametrize("valor", [SIN_CLAIM, False, "false"])
+async def test_con_el_setting_prendido_sin_email_verificado_no_entra(
+    par_rsa: dict[str, Any], valor: Any
+) -> None:
+    with pytest.raises(JWTValidationError):
+        await _clerk(par_rsa, requerido=True).validate(_token(par_rsa, verificado=valor))
 
 
 async def test_el_nombre_del_claim_es_configurable(par_rsa: dict[str, Any]) -> None:
     validador = _clerk(par_rsa, requerido=True, claim="correo_verificado")
     si = await validador.validate(_token(par_rsa, verificado=True, claim="correo_verificado"))
-    no = await validador.validate(_token(par_rsa, verificado=True, claim="email_verified"))
     assert si.email_verified is True
-    assert no.email_verified is False
+    with pytest.raises(JWTValidationError):
+        await validador.validate(_token(par_rsa, verificado=True, claim="email_verified"))
 
 
 async def test_validador_keycloak_resuelve_igual(par_rsa: dict[str, Any]) -> None:
@@ -167,6 +167,43 @@ async def test_validador_keycloak_resuelve_igual(par_rsa: dict[str, Any]) -> Non
         ).email_verified
         is True
     )
+
+
+async def test_validador_keycloak_con_el_setting_prendido_no_deja_entrar(
+    par_rsa: dict[str, Any],
+) -> None:
+    def validador(requerido: bool) -> JWTValidator:
+        return JWTValidator(
+            config=JWTValidatorConfig(
+                issuer=ISSUER,
+                audience="platform-backend",
+                jwks_uri="x",
+                email_verified_required=requerido,
+            ),
+            jwks_cache=_CacheFalsa(par_rsa["public_pem"]),  # type: ignore[arg-type]
+        )
+
+    def token(**extra: Any) -> str:
+        ahora = int(time.time())
+        claims = {"sub": "s", "tenant_id": TENANT, "iss": ISSUER, "aud": "platform-backend"}
+        claims |= {"iat": ahora, "exp": ahora + 300} | extra
+        return jwt.encode(claims, par_rsa["private_pem"], algorithm="RS256", headers={"kid": "k1"})
+
+    assert (await validador(False).validate(token())).email_verified is True
+    assert (await validador(True).validate(token(email_verified=True))).email_verified is True
+    with pytest.raises(JWTValidationError):
+        await validador(True).validate(token())
+
+
+@pytest.mark.parametrize(("verificado", "status"), [(SIN_CLAIM, 401), (True, 200)])
+def test_por_http_con_el_setting_prendido(
+    par_rsa: dict[str, Any], verificado: Any, status: int
+) -> None:
+    app = Starlette(routes=[Route("/eco", _eco)])
+    app.add_middleware(JWTMiddleware, validator=_clerk(par_rsa, requerido=True))
+    token = _token(par_rsa, verificado=verificado)
+    resp = TestClient(app).get("/eco", headers={"authorization": f"Bearer {token}"})
+    assert resp.status_code == status
 
 
 # ── Lo que viaja a los servicios ──────────────────────────────────────────
