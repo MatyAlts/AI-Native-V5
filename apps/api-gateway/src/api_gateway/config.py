@@ -92,6 +92,10 @@ class Settings(BaseSettings):
 
     # Rate limiting (Redis-backed, por principal+path — middleware preexistente)
     rate_limit_redis_url: str = "redis://127.0.0.1:6379/4"
+    # Espera por intento contra ese Redis y, tras un fallo, cuanto se deja de
+    # consultarlo (ver services/redis_con_pausa.py).
+    rate_limit_redis_timeout_seconds: float = Field(default=1.0, gt=0)
+    rate_limit_redis_pausa_tras_fallo_seconds: float = Field(default=5.0, ge=0)
 
     # User-bucket rate limit (slowapi, in-memory) — protege contra runaway
     # clients (ej. useEffect en loop). Por `X-User-Id`, fallback IP. Aplica
