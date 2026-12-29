@@ -819,7 +819,7 @@ jobs:
         # con pg_dump, psql, pg_restore, age y aws reemplazados por dobles.
         run: >-
           uv run pytest tests/scripts/test_check_rls.py tests/scripts/test_roles_de_servicio.py
-          tests/scripts/test_backup_restore.py -q
+          tests/scripts/test_backup_restore.py tests/scripts/test_backup_cron.py -q
 
       - name: Generar contrasenas efimeras de los roles de aplicacion
         # Se generan en este job, se enmascaran y viven solo en su entorno.

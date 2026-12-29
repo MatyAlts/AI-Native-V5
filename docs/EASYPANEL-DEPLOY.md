@@ -564,10 +564,10 @@ Cómo programarlo:
   checkout del repo en `/opt/platform/ai-native-n4`; si está en otra ruta,
   ajustar `WorkingDirectory` y `ExecStart`.
   Instalación en el README de esa carpeta.
-- **Sin acceso a systemd del host**: correr el script en un contenedor con
-  cron, con acceso de red a Postgres, Redis y MinIO. En
-  `infrastructure/systemd/README.md` hay una plantilla de servicio que no está
-  en el compose ni probada.
+- **EasyPanel (sin acceso a systemd del host)**: servicio aparte con
+  `scripts/backup-cron/Dockerfile` (contexto en la raíz, una réplica, sin
+  dominio, volumen en `/var/backups/platform`). Variables y comprobación en el
+  runbook, sección "El contenedor diario (EasyPanel)".
 
 Los archivos de base se llaman `.sql.gz.age`: descifrados son formato custom
 de `pg_dump` y se restauran con `pg_restore`, no con `zcat | psql`. La

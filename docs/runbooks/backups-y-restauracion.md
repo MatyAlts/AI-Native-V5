@@ -56,20 +56,72 @@ GRANT pg_read_all_data TO backup_user;
 - `backup_user` lee los datos de todos los tenants. Su contraseña se custodia como la de `postgres`: gestor de secretos, archivo de entorno con modo 600, nunca en el repo.
 - No es un rol de servicio: ningún servicio entra con él.
 - `backup.sh` comprueba el atributo al empezar y corta con un mensaje claro si falta.
-- Esto sale de la documentación de Postgres y de la lectura del código. La corrida real que lo confirma es el primer ensayo: anotarla en el registro.
+- Probado el 2026-12-29 en local, con datos de prueba: con `BYPASSRLS` vuelca todas las filas; sin él, `backup.sh` corta. Falta confirmarlo con un backup de producción, que es el primer ensayo del registro.
 
 ## Activar el backup
 
 1. Instalar `age` donde corre el script (paquete `age` en Debian, Ubuntu y Alpine) y `aws` o `rclone` para la copia remota.
 2. Crear el rol de backup (arriba) y generar las claves de age.
 3. Cargar las variables: `PG_HOST`, `PG_PORT`, `PG_BACKUP_USER`, `PG_BACKUP_PASSWORD`, `BACKUP_AGE_RECIPIENT`, `REMOTE_BACKUP_URL`, y las de Redis, MinIO y attestations que correspondan.
-4. Programarlo: units de systemd o contenedor con cron, en [`infrastructure/systemd/README.md`](../../infrastructure/systemd/README.md).
+4. Programarlo: en EasyPanel, con el contenedor de la sección siguiente. En un host con systemd, con las units de [`infrastructure/systemd/README.md`](../../infrastructure/systemd/README.md).
 5. Correrlo una vez a mano y hacer el primer ensayo de restauración.
 
 Verificación después de activarlo:
 
 - Sin `BACKUP_AGE_RECIPIENT`, `bash scripts/backup.sh` termina con exit 2 y no aparece ningún archivo nuevo en el destino remoto.
 - Con la variable cargada, en el destino remoto hay solo archivos `.age` y `manifest-*.txt`, y `age -d -i backup-identidad.txt <archivo>.age` hecho en la máquina del custodio devuelve un archivo que empieza con `PGDMP`.
+
+## El contenedor diario (EasyPanel)
+
+[`scripts/backup-cron/`](../../scripts/backup-cron/) arma una imagen con cron, `backup.sh` y la retención. Todos los días a las 03:00 (hora de Buenos Aires) hace una corrida y escribe en el log una línea de resultado.
+
+### Crear el servicio
+
+1. App nueva desde el repo. Contexto de build: la raíz. Dockerfile: `scripts/backup-cron/Dockerfile`. **Una sola réplica**, sin dominio ni puerto.
+2. Volumen persistente montado en `/var/backups/platform`.
+3. Variables:
+
+| Variable | Valor |
+|---|---|
+| `PG_HOST`, `PG_BACKUP_PASSWORD` | Host interno de Postgres y contraseña de `backup_user`. Obligatorias. |
+| `BACKUP_AGE_RECIPIENT` | Clave **pública** (`age1...`). Obligatoria. |
+| `REMOTE_BACKUP_URL` | `rclone:r2:<bucket>/<carpeta>`. Sin copia remota hay que pedirlo: `BACKUP_SOLO_LOCAL=si`. |
+| `RCLONE_CONFIG_R2_*` | Para Cloudflare R2: `TYPE=s3`, `PROVIDER=Cloudflare`, `ACCESS_KEY_ID`, `SECRET_ACCESS_KEY`, `ENDPOINT=https://<cuenta>.r2.cloudflarestorage.com`, `REGION=auto`, `NO_CHECK_BUCKET=true` (sin esto último, un bucket mal escrito se crea solo). |
+| `MINIO_HOST`, `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY` | `host:puerto`, sin `http://`. Sin las claves no se copia MinIO. `MINIO_BUCKETS` si no son los default. |
+| `REDIS_HOST`, `REDIS_PASSWORD` | Sin `REDIS_HOST` no se copia Redis. No hace falta montar su volumen: el snapshot se baja por la red. |
+| `BACKUP_CRON`, `BACKUP_RETENCION`, `TZ`, `BACKUP_TIMEOUT_SEGUNDOS` | Opcionales. Default: `0 3 * * *`, 30 copias, `America/Argentina/Buenos_Aires`, 3600. |
+
+El token de R2 tiene que estar limitado a ese bucket y poder leer, escribir, listar y borrar: la retención borra.
+
+Si falta algo, el contenedor no arranca y el log dice qué. Si arranca bien, muestra `[backup] programado: ...`.
+
+### Comprobar que funciona
+
+1. En la consola del servicio: `correr-backup`. Tiene que terminar en `[backup] RESULTADO OK codigo=0 ... incluye=bases+minio+redis ... remotas=1`.
+2. En el bucket, dentro de `<carpeta>/<fecha>/`, hay solo archivos `.age` y `manifest-*.txt`.
+3. Al día siguiente, buscar en el log otra línea `RESULTADO OK` a las 03:00.
+4. Hacer el ensayo de restauración con esa copia.
+
+### Qué dice cada resultado
+
+| Código | Significado |
+|---|---|
+| 0 | Copia completa. |
+| 1 o 2 | Falló `backup.sh`: ver las líneas `ERROR` de arriba. Si lo que falló fue la subida, la copia local está. |
+| 3 | Las bases quedaron copiadas (y subidas), pero falta MinIO o Redis. |
+| 4 | La copia se hizo, pero falló el borrado de las viejas en el remoto. |
+| 75 | Ya había otra corrida en curso; esta no hizo nada. |
+| 124 o 137 | Se cortó por tiempo. |
+
+La retención corre solo después de una copia completa y guarda las últimas `BACKUP_RETENCION` que tienen manifiesto, en el servidor y en el remoto. Los días fallidos no cuentan.
+
+### Límites
+
+- **Nadie recibe un aviso si falla**: hay que mirar el log.
+- Si el contenedor está apagado a la hora programada, esa corrida se pierde.
+- Con `BACKUP_SOLO_LOCAL=si` la copia se pierde junto con el servidor. Sirve solo mientras no hay destino remoto.
+- El servidor guarda las mismas copias que el remoto: calcular el disco antes de subir `BACKUP_RETENCION`.
+- Probado en local contra Postgres, Redis y MinIO reales, con otro MinIO como destino remoto. Contra R2 y en EasyPanel falta probarlo.
 
 ## Restaurar
 
@@ -108,7 +160,7 @@ Se restaura en **otro** servidor Postgres, descartable y vacío, con pgvector. N
 
 1. Levantar el Postgres descartable. Por ejemplo, en la máquina de quien hace el ensayo:
    `docker run --rm -d --name ensayo-pg -e POSTGRES_PASSWORD=<clave> -p 55432:5432 pgvector/pgvector:pg16`
-2. Traer el backup más reciente de producción desde la copia remota.
+2. Traer el backup más reciente de producción desde la copia remota con `rclone copy`, que conserva las fechas de los archivos: si en la carpeta hay más de una corrida, `restore.sh` elige por fecha de modificación.
 3. Correr:
 
 ```bash
