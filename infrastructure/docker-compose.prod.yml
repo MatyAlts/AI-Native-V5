@@ -724,6 +724,9 @@ services:
         SENTRY_AUTH_TOKEN: ${SENTRY_AUTH_TOKEN:-}
         SENTRY_ORG: ${SENTRY_ORG:-}
         SENTRY_PROJECT: ${SENTRY_PROJECT:-}
+    environment:
+      # Politica de contenido: reporte (avisa) o bloqueo. Ver docs/EASYPANEL-DEPLOY.md.
+      CSP_MODO: ${CSP_MODO:-reporte}
     restart: unless-stopped
     logging:
       driver: json-file

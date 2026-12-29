@@ -77,7 +77,7 @@ Todos bajo `/api/v1`, vía api-gateway. Cliente principal en `src/lib/api.ts`.
 - **El `x-user-id` del `vite.config.ts` no es el que se usa**: el interceptor siempre manda `x-user-id` y el proxy solo completa los headers que faltan. La identidad de desarrollo es `DEV_STUDENT_UUID` en `src/auth.ts`; para probar con otro alumno del seed, se cambia ahí.
 - **El `<Outlet/>` de `__root.tsx` no puede cambiar de lugar según la ruta**: si lo hace, la página que se va se vuelve a montar (el episodio reescribía `active-episode-id` y la home lo reabría en bucle). Lo fija `tests/Hu035bSalidaEpisodio.test.tsx`.
 - **Fechas del campus**: las fechas `YYYY-MM-DD` se comparan y formatean como texto (`lib/fechaCampus.ts`), nunca con `new Date`, que las corre un día.
-- **HTML del docente**: bienvenida e introducciones se muestran con `HtmlAislado` de `@platform/ui`. Nunca `dangerouslySetInnerHTML`.
+- **HTML del docente**: bienvenida e introducciones se muestran con `HtmlAislado` de `@platform/ui`. En la app construida el recuadro carga `/aislado/marco.html`, que tiene su propia política de contenido. Nunca `dangerouslySetInnerHTML`.
 - **Estado de un TP** (`lib/estadoTp.ts`): sale solo de la entrega. Abrir un episodio sin completar nada no lo pone «En curso».
 - **Comparación de salidas**: el veredicto de cada caso sale de `packages/contracts/src/comparacionSalida.ts` y tiene que coincidir con el corrector del servidor (`tests/fixtures/paridad-salida.json`).
 - **Pyodide depende de la red**: sin acceso al CDN no se puede ejecutar Python.
