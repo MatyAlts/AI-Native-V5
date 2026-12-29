@@ -20,6 +20,8 @@ import os
 from abc import ABC, abstractmethod
 from typing import Any
 
+import structlog
+
 
 class BaseStorage(ABC):
     @abstractmethod
@@ -135,7 +137,40 @@ def storage_key_from_path(storage_path: str) -> str:
     return storage_path
 
 
-def build_storage(bucket_env: str, bucket_default: str) -> BaseStorage:
+logger = structlog.get_logger()
+
+# Usuario y clave con los que arranca un MinIO sin configurar. Solo desarrollo.
+_CREDENCIAL_DE_FABRICA = "minioadmin"
+
+
+def _credenciales_s3(environment: str) -> tuple[str, str]:
+    """`(S3_ACCESS_KEY, S3_SECRET_KEY)`. Fuera de desarrollo, las dos propias.
+
+    En desarrollo, lo que falte usa la credencial de fabrica de MinIO y avisa.
+    """
+    # Import diferido: `platform_ops` se importa tambien donde
+    # platform_observability no esta instalado.
+    from platform_observability.arranque import exigir_configuracion
+
+    nombres = ("S3_ACCESS_KEY", "S3_SECRET_KEY")
+    valores = [os.environ.get(n, "") for n in nombres]
+    de_desarrollo = [
+        n for n, v in zip(nombres, valores, strict=True) if v in ("", _CREDENCIAL_DE_FABRICA)
+    ]
+    if de_desarrollo:
+        exigir_configuracion(
+            "storage S3",
+            environment,
+            [f"{n}: falta o es la de fabrica de MinIO" for n in de_desarrollo],
+        )
+        logger.warning("storage_s3_con_credenciales_de_desarrollo", variables=de_desarrollo)
+    access_key, secret_key = (v or _CREDENCIAL_DE_FABRICA for v in valores)
+    return access_key, secret_key
+
+
+def build_storage(
+    bucket_env: str, bucket_default: str, environment: str | None = None
+) -> BaseStorage:
     """Factory: elige storage segun env. `STORAGE=mock|s3`.
 
     El bucket lo elige el CONSUMIDOR, no esta funcion: cada servicio pasa su
@@ -151,8 +186,9 @@ def build_storage(bucket_env: str, bucket_default: str) -> BaseStorage:
         return MockStorage()
 
     endpoint = os.environ.get("S3_ENDPOINT", "http://127.0.0.1:9000")
-    access_key = os.environ.get("S3_ACCESS_KEY", "minioadmin")
-    secret_key = os.environ.get("S3_SECRET_KEY", "minioadmin")
+    if environment is None:
+        environment = os.environ.get("ENVIRONMENT", "")
+    access_key, secret_key = _credenciales_s3(environment)
     bucket = os.environ.get(bucket_env, bucket_default)
     try:
         return S3Storage(endpoint, access_key, secret_key, bucket)

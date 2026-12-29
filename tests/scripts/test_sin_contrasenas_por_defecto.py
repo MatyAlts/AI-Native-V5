@@ -65,6 +65,17 @@ def test_el_ci_declara_el_entorno_al_correr_init_dbs(workflow: str) -> None:
     assert all("ENVIRONMENT=test " in x for x in lineas)
 
 
+@pytest.mark.parametrize("servicio", ["EVALUATION", "CONTENT"])
+@pytest.mark.parametrize("clave", ["ACCESS_KEY", "SECRET_KEY"])
+def test_el_compose_de_produccion_exige_las_credenciales_de_cada_servicio(
+    servicio: str, clave: str
+) -> None:
+    compose = _leer("infrastructure", "docker-compose.prod.yml")
+    variable = f"MINIO_{servicio}_{clave}"
+    assert f"S3_{clave}: ${{{variable}:?{variable} requerido}}" in compose
+    assert f"{variable}=" in _leer("infrastructure", "env.prod.example")
+
+
 @pytest.mark.skipif(
     not (os.environ.get("INIT_DBS_TEST_PGHOST") and shutil.which("psql")),
     reason="sin psql o sin INIT_DBS_TEST_PGHOST",

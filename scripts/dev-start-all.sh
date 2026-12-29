@@ -29,6 +29,9 @@ export RERANKER="${RERANKER:-identity}"
 export STORAGE="${STORAGE:-s3}"
 export CUDA_VISIBLE_DEVICES="${CUDA_VISIBLE_DEVICES:-}"
 export S3_ENDPOINT="${S3_ENDPOINT:-http://127.0.0.1:9000}"
+if [ "$STORAGE" != "mock" ] && { [ -z "${S3_ACCESS_KEY:-}" ] || [ -z "${S3_SECRET_KEY:-}" ]; }; then
+  echo "[warn] faltan S3_ACCESS_KEY/S3_SECRET_KEY: se usan las credenciales de desarrollo de MinIO" >&2
+fi
 export S3_ACCESS_KEY="${S3_ACCESS_KEY:-minioadmin}"
 export S3_SECRET_KEY="${S3_SECRET_KEY:-minioadmin}"
 export S3_BUCKET_MATERIALS="${S3_BUCKET_MATERIALS:-materials}"

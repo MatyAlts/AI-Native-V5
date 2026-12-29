@@ -179,6 +179,7 @@ falta algo, y el log nombra las variables sin mostrar valores:
 | analytics-service | `ACADEMIC_DB_URL`, `CTR_STORE_URL`, `CLASSIFIER_DB_URL`; `EXPORT_WORKER_SALT` propia de 16 caracteres o más; `ENFORCE_COMISION_ACCESS` encendida |
 | classifier-service | `CLASSIFIER_DB_URL` propia y `ACADEMIC_DB_URL` |
 | content-service | `CONTENT_DB_URL` propia; `ACADEMIC_SERVICE_URL`; `S3_ACCESS_KEY` y `S3_SECRET_KEY` que no sean las de fábrica de MinIO (salvo `STORAGE=mock`) |
+| evaluation-service | `S3_ACCESS_KEY` y `S3_SECRET_KEY` que no sean las de fábrica de MinIO (salvo `STORAGE=mock`) |
 
 Cargar lo que falte **antes** de desplegar. Tests: `tests/unit/test_arranque_seguro.py` de cada servicio.
 
@@ -356,8 +357,9 @@ esos mismos nombres. Cada servicio puede usar su propio usuario de MinIO con
 `MINIO_EVALUATION_ACCESS_KEY` / `MINIO_EVALUATION_SECRET_KEY` (evaluation-service) y
 `MINIO_CONTENT_ACCESS_KEY` / `MINIO_CONTENT_SECRET_KEY` (content-service): se crea el
 usuario en la consola de MinIO con una política limitada a su bucket
-(`correcciones` o `materials`) y se cargan esas variables. Si no se definen, el
-compose usa `MINIO_ROOT_USER` / `MINIO_ROOT_PASSWORD` como hasta ahora. Lo que
+(`correcciones` o `materials`) y se cargan esas variables. Las cuatro son
+obligatorias: el compose no arranca sin ellas y ningún servicio usa las
+credenciales de administrador de MinIO. Lo que
 todavía no coincide con lo que leen los servicios:
 
 | En el compose | Lo que lee el código |

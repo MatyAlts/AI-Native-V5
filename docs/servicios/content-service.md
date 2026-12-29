@@ -125,7 +125,7 @@ Leídas con `os.environ` (no están en `Settings`: tenerlas en `.env` **no alcan
 | `ZIP_MAX_ARCHIVOS`, `ZIP_MAX_BYTES_TOTAL`, `ZIP_MAX_BYTES_POR_ARCHIVO` | `200`, 20 MB, 1 MB | Topes de un ZIP de código: archivos de código, tamaño descomprimido total y por archivo. Lo que no es código no cuenta: el extractor no lo lee. |
 | `MAX_CHUNKS_POR_MATERIAL` | `2000` | Chunks que puede producir un material. Va una llamada de embeddings por chunk. |
 | `MAX_SUBIDAS_POR_DIA` | `20` | Subidas por usuario en 24 horas, contadas en `materiales` (también lo borrado). |
-| `S3_ACCESS_KEY` / `S3_SECRET_KEY` | credenciales de MinIO local | Credenciales S3. |
+| `S3_ACCESS_KEY` / `S3_SECRET_KEY` | sin default | Credenciales S3. Fuera de desarrollo, si faltan o son las de fábrica de MinIO el servicio no arranca; en desarrollo usa las de fábrica y avisa. |
 | `S3_BUCKET_MATERIALS` | `materials` | Bucket de originales. |
 
 ## 6. Invariantes y gotchas

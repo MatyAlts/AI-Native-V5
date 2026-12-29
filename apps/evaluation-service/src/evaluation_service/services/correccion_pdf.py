@@ -25,6 +25,8 @@ from uuid import UUID
 import structlog
 from platform_ops.storage import BaseStorage, build_storage
 
+from evaluation_service.config import settings
+
 log = structlog.get_logger()
 
 _storage: BaseStorage | None = None
@@ -38,7 +40,14 @@ def get_storage() -> BaseStorage:
     """
     global _storage
     if _storage is None:
-        _storage = build_storage("S3_BUCKET_CORRECCIONES", "correcciones")
+        # `environment` tiene default "development" en este servicio: para las
+        # credenciales solo cuenta si alguien lo declaro (env o .env).
+        declarado = "environment" in settings.model_fields_set
+        _storage = build_storage(
+            "S3_BUCKET_CORRECCIONES",
+            "correcciones",
+            settings.environment if declarado else "",
+        )
     return _storage
 
 
