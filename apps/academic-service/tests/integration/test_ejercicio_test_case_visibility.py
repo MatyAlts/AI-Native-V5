@@ -7,7 +7,10 @@ podía leer los test cases ocultos (`is_public=false`, con la respuesta esperada
 las pistas de solución (`respuesta_pista`), el banco socrático, etc.
 
 Fix: `academic_service.services.content_visibility` sanea la vista del alumno.
-Estos tests cubren:
+Desde la HU-120 el banco (`/ejercicios`) ya no se sanea: quien no es staff
+vigente de la materia recibe 403 (lo prueban `tests/unit/
+test_contenido_completo_solo_staff.py` y `test_alumno_no_entra_como_docente.py`).
+El saneo sigue para las TPs, que es lo que cubren estos tests:
   1. El saneo puro (funciones sobre schemas).
   2. El endpoint `/tareas-practicas/{id}/ejercicios` por rol (alumno vs docente).
   3. El endpoint de detalle de TP monolítica por rol.

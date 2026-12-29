@@ -21,6 +21,7 @@ from platform_contracts.academic.ejercicio import (
     EjercicioUpdate,
     validar_casos_pseint,
 )
+from sqlalchemy import or_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from academic_service.auth.dependencies import User
@@ -134,9 +135,17 @@ class EjercicioService:
         created_via_ai: bool | None = None,
         materia_id: UUID | None = None,
         language: str | None = None,
+        materias_permitidas: set[UUID] | None = None,
         limit: int = 50,
         cursor: UUID | None = None,
     ) -> list[Ejercicio]:
+        """Lista el banco con filtros por igualdad.
+
+        `materias_permitidas` acota el resultado a esas materias más los
+        ejercicios sin materia (HU-120); `None` no acota (supervisión y
+        cuentas de servicio). Va en la consulta y no después, para que el
+        cursor pagine sobre lo visible.
+        """
         filters: dict[str, Any] = {}
         if unidad_tematica:
             filters["unidad_tematica"] = unidad_tematica
@@ -154,4 +163,14 @@ class EjercicioService:
             filters["language"] = language
         if created_via_ai is not None:
             filters["created_via_ai"] = created_via_ai
-        return await self.repo.list(limit=limit, cursor=cursor, filters=filters)
+        condiciones = []
+        if materias_permitidas is not None:
+            condiciones.append(
+                or_(
+                    Ejercicio.materia_id.in_(materias_permitidas),
+                    Ejercicio.materia_id.is_(None),
+                )
+            )
+        return await self.repo.list(
+            limit=limit, cursor=cursor, filters=filters, condiciones=condiciones
+        )

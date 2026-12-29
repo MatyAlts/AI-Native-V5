@@ -69,11 +69,12 @@ def _ejecutar(
 ) -> dict:
     """Pide una ejecucion y espera el resultado. Devuelve el `result`.
 
-    Sin `como` la pide el alumno. Va SIN episodio: el servicio lee el ejercicio
-    con la identidad de quien pide, asi que el alumno corre solo los casos
-    publicos y el docente de la comision (`como=_docente()`) tambien los ocultos.
+    Va SIN episodio: el servicio lee el ejercicio con la identidad de quien pide.
+    Desde la HU-120 solo lo lee el staff vigente de su materia (o, sin materia,
+    cualquier docente vigente), asi que lo pide el docente de la demo; el alumno
+    sin episodio recibe 403 (`test_sin_episodio_el_alumno_no_lee_el_ejercicio`).
     """
-    headers = como or _alumno()
+    headers = como or _docente()
     with httpx.Client(base_url=EXECUTION_URL, timeout=30.0) as c:
         resp = c.post(
             "/api/v1/executions",
@@ -134,7 +135,7 @@ def test_preparar_ejercicio_java_con_caso_oculto() -> None:
 
 
 @pytest.mark.smoke
-def test_ciclo_completo_el_alumno_ejecuta_y_pasa() -> None:
+def test_ciclo_completo_ejecuta_y_pasa() -> None:
     """Tarea 8.1 — el ciclo entero contra el stack real.
 
     Java REAL: `javac` + JVM en un contenedor efimero, no un doble.
@@ -142,12 +143,26 @@ def test_ciclo_completo_el_alumno_ejecuta_y_pasa() -> None:
     result = _ejecutar(JAVA_OK, _state["ejercicio_id"])
 
     assert result["outcome"] == "completed", result
-    # Fuera de un episodio el alumno corre solo el caso publico (ANV5-SBX-003):
-    # antes corria tambien el oculto de cualquier ejercicio del tenant.
-    assert result["total"] == 1, "sin episodio el alumno corre solo el caso publico"
-    assert result["passed"] == 1
+    assert result["total"] == 2
+    assert result["passed"] == 2
     assert result["failed"] == 0
-    assert all(c["is_public"] for c in result["cases"])
+
+
+@pytest.mark.smoke
+def test_sin_episodio_el_alumno_no_lee_el_ejercicio() -> None:
+    """HU-120: fuera de un episodio el alumno no lee el banco, ni para ejecutar.
+
+    Su editor siempre ejecuta dentro de un episodio (`EpisodePage`); sin
+    episodio el academic-service le niega el ejercicio y la corrida da 403, no
+    503, y no se encola.
+    """
+    with httpx.Client(base_url=EXECUTION_URL, timeout=30.0) as c:
+        resp = c.post(
+            "/api/v1/executions",
+            json={"ejercicio_id": _state["ejercicio_id"], "source_code": JAVA_OK},
+            headers=_alumno(),
+        )
+    assert resp.status_code == 403, f"{resp.status_code} {resp.text}"
 
 
 @pytest.mark.smoke
@@ -157,9 +172,9 @@ def test_el_caso_oculto_se_ejecuta_pero_no_se_revela() -> None:
     Para correr un caso oculto client-side habria que mandarselo al alumno, y
     ahi deja de ser oculto. Server-side se ejecuta sin que viaje.
     """
-    # Lo pide el docente de la comision (panel de prueba): sin episodio, es el
-    # unico al que el academic-service le entrega el caso oculto.
-    result = _ejecutar(JAVA_OK, _state["ejercicio_id"], como=_docente())
+    # Lo pide el docente (panel de prueba): sin episodio, el academic-service
+    # solo le entrega el ejercicio, con el caso oculto, al staff vigente.
+    result = _ejecutar(JAVA_OK, _state["ejercicio_id"])
 
     assert result["total"] == 2, "corrieron el publico Y el oculto"
     ocultos = [c for c in result["cases"] if not c["is_public"]]

@@ -63,6 +63,10 @@ IDS = [
     "plantilla_id",
     "uc_id",
     "insc_id",
+    # HU-120
+    "borrador_b",
+    "vencida",
+    "ejercicio_sin_materia",
 ]
 
 
@@ -81,6 +85,7 @@ def _respuestas(items: list[dict[str, Any]]) -> dict[str, Any]:
 _CASO_TP = "caso-oculto-de-la-tp"
 _CASO_BANCO = "caso-oculto-del-banco"
 _INTRO = "introduccion-sin-abrir"
+_CASO_SIN_MATERIA = "caso-oculto-sin-materia"
 
 
 def _caso(nombre: str, publico: bool) -> dict[str, Any]:
@@ -136,6 +141,15 @@ async def _sembrar(archivo: Path, m: dict[str, Any]) -> None:
         user_id=m["ajena"],
         rol="titular",
         fecha_desde=vigencia,
+    )
+    # HU-120: staff de la materia con la asignación vencida.
+    await fila(
+        "usuarios_comision",
+        comision_id=m["comision_id"],
+        user_id=m["vencida"],
+        rol="titular",
+        fecha_desde=vigencia,
+        fecha_hasta=date.today() - timedelta(days=1),
     )
     await fila(
         "inscripciones",
@@ -218,6 +232,30 @@ async def _sembrar(archivo: Path, m: dict[str, Any]) -> None:
             test_cases=[_caso("publico", True), _caso(_CASO_BANCO, False)],
             prerequisitos={"sintacticos": [], "conceptuales": []},
         )
+    # HU-120: borrador de la comisión de `ajena` (otra materia).
+    await fila(
+        "tareas_practicas",
+        id=m["borrador_b"],
+        comision_id=m["comision_b"],
+        codigo="TPB",
+        titulo="Trabajo de otra materia",
+        enunciado="consigna",
+        estado="draft",
+        version=1,
+        language="python",
+        test_cases=[],
+    )
+    await fila(
+        "ejercicios",
+        id=m["ejercicio_sin_materia"],
+        materia_id=None,
+        titulo="Ejercicio sin materia",
+        enunciado_md="enunciado",
+        unidad_tematica="secuenciales",
+        language="python",
+        test_cases=[_caso("publico", True), _caso(_CASO_SIN_MATERIA, False)],
+        prerequisitos={"sintacticos": [], "conceptuales": []},
+    )
     for tarea in ("borrador_id", "tarea_id"):
         await fila(
             "tp_ejercicios",
@@ -300,11 +338,6 @@ def _estructura(prefijo: str, parametro: str) -> dict[str, Clase]:
     }
 
 
-# El alumno lo recibe saneado; el docente de OTRA materia ve los casos ocultos.
-_EJ_BANCO = Hallazgo(
-    "H1: cualquier cuenta lee el banco; el staff de cualquier materia ve casos ocultos",
-    reservado=_CASO_BANCO,
-)
 _COM_ABIERTA = Hallazgo("H2: cualquier cuenta lee datos de una comision ajena")
 _PLANTILLA_PUBLICA = Hallazgo(
     "H3: cualquier cuenta lee plantillas publicadas y archivadas de cualquier materia (PR #340)"
@@ -418,8 +451,10 @@ RUTAS: dict[str, Clase] = {
         _json({"patch": {}})
     ),
     # ── Banco de ejercicios ───────────────────────────────────────────
-    "GET /api/v1/ejercicios": _EJ_BANCO,
-    "GET /api/v1/ejercicios/{ejercicio_id}": _EJ_BANCO,
+    # HU-120: el banco de una materia es de su staff vigente. Sin `materia_id`
+    # el listado se filtra: lo prueba `test_hu120_c02_...`.
+    "GET /api/v1/ejercicios": Docente(_q(materia_id="$materia")),
+    "GET /api/v1/ejercicios/{ejercicio_id}": Docente(),
     "POST /api/v1/ejercicios": Docente(
         _json(
             {
@@ -526,3 +561,107 @@ async def test_los_casos_ocultos_de_una_tp_los_pide_solo_el_staff(mundo_nuevo) -
 
     assert codigos == {"ajena": 403, "alumno": 403, "docente": 200}
     assert _CASO_TP in cuerpos["docente"]
+
+
+# ── HU-120 · El banco de ejercicios se lee por materia ────────────────
+
+
+async def _pedir_con_roles(m: dict[str, Any], ruta: str, user_id: Any, roles: str) -> Any:
+    import httpx
+
+    metodo, path = ruta.split(" ", 1)
+    headers = {
+        "X-User-Id": str(user_id),
+        "X-Tenant-Id": str(m["tenant"]),
+        "X-User-Email": "servicio@example.test",
+        "X-User-Roles": roles,
+    }
+    transporte = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+    async with httpx.AsyncClient(transport=transporte, base_url="http://test") as cliente:
+        return await cliente.request(metodo, path, headers=headers)
+
+
+async def _por_cuenta(mundo_nuevo, ruta: str, pedido: Pedido | None = None) -> dict[str, Any]:
+    respuestas = {}
+    for cuenta in (*CUENTAS, "vencida"):
+        respuestas[cuenta] = await pedir(app, ruta, pedido or Pedido(), await mundo_nuevo(), cuenta)
+    return respuestas
+
+
+async def test_hu120_c01_el_ejercicio_completo_es_del_staff_vigente_de_su_materia(
+    mundo_nuevo,
+) -> None:
+    r = await _por_cuenta(mundo_nuevo, "GET /api/v1/ejercicios/{ejercicio_id}")
+
+    codigos = {c: x.status_code for c, x in r.items()}
+    assert codigos == {"ajena": 403, "alumno": 403, "docente": 200, "vencida": 403}
+    assert _CASO_BANCO in r["docente"].text
+    for cuenta in ("ajena", "alumno", "vencida"):  # N05: el rechazo no trae el ejercicio
+        assert "enunciado" not in r[cuenta].text and _CASO_BANCO not in r[cuenta].text
+
+
+async def test_hu120_c02_el_listado_sin_materia_trae_solo_lo_de_quien_pide(mundo_nuevo) -> None:
+    r = await _por_cuenta(mundo_nuevo, "GET /api/v1/ejercicios")
+    m = await mundo_nuevo()
+    de_la_materia = [str(m["ejercicio_id"]), str(m["ejercicio_libre"])]
+
+    assert r["alumno"].status_code == 403
+    assert r["vencida"].status_code == 403
+    assert r["ajena"].status_code == 200
+    assert not any(i in r["ajena"].text for i in de_la_materia)
+    assert _CASO_BANCO not in r["ajena"].text
+    assert r["docente"].status_code == 200
+    assert all(i in r["docente"].text for i in de_la_materia)
+    assert _CASO_BANCO in r["docente"].text
+
+
+async def test_hu120_c03_n01_no_se_lava_un_ejercicio_por_un_tp_de_otra_materia(
+    mundo_nuevo,
+) -> None:
+    m = await mundo_nuevo()
+    asociar = await pedir(
+        app,
+        "POST /api/v1/tareas-practicas/{tarea_id}/ejercicios",
+        Pedido(
+            json={"ejercicio_id": "$ejercicio_libre", "orden": 1, "peso_en_tp": 1},
+            ids={"tarea_id": "borrador_b"},
+        ),
+        m,
+        "ajena",
+    )
+    leer = await pedir(
+        app,
+        "GET /api/v1/tareas-practicas/{tarea_id}/ejercicios",
+        Pedido(ids={"tarea_id": "borrador_b"}),
+        m,
+        "ajena",
+    )
+
+    assert asociar.status_code in (403, 422), asociar.text
+    assert leer.status_code == 200
+    assert _CASO_BANCO not in leer.text
+
+
+async def test_hu120_c04_n04_el_tutor_la_ejecucion_y_la_supervision_ven_todo(
+    mundo_nuevo,
+) -> None:
+    m = await mundo_nuevo()
+    for roles in ("tutor_service", "execution_service", "superadmin", "docente_admin"):
+        r = await _pedir_con_roles(
+            m, f"GET /api/v1/ejercicios/{m['ejercicio_id']}", uuid.uuid4(), roles
+        )
+        assert r.status_code == 200, (roles, r.text)
+        assert _CASO_BANCO in r.text, roles
+
+
+async def test_hu120_c05_sin_materia_lo_ve_completo_cualquier_staff_vigente(mundo_nuevo) -> None:
+    r = await _por_cuenta(
+        mundo_nuevo,
+        "GET /api/v1/ejercicios/{ejercicio_id}",
+        Pedido(ids={"ejercicio_id": "ejercicio_sin_materia"}),
+    )
+
+    codigos = {c: x.status_code for c, x in r.items()}
+    assert codigos == {"ajena": 200, "alumno": 403, "docente": 200, "vencida": 403}
+    assert _CASO_SIN_MATERIA in r["ajena"].text
+    assert _CASO_SIN_MATERIA in r["docente"].text

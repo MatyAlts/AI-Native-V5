@@ -165,4 +165,16 @@ describe("Composicion · 'Agregar N' agrega los N tildados", () => {
     await waitFor(() => expect(postsDeAgregar()).toHaveLength(1))
     expect(postsDeAgregar()[0].ejercicio_id).toBe(EJ.suma.id)
   })
+
+  it("HU-120: pide el banco de la materia del TP y no ofrece ver otras materias", async () => {
+    await abrirComposicion()
+
+    const pedidosDelBanco = vi
+      .mocked(fetch)
+      .mock.calls.map(([url]) => String(url))
+      .filter((url) => url.includes("/api/v1/ejercicios"))
+    expect(pedidosDelBanco.length).toBeGreaterThan(0)
+    expect(pedidosDelBanco.every((url) => url.includes(`materia_id=${MAT}`))).toBe(true)
+    expect(screen.queryByText(/Solo de esta materia/)).toBeNull()
+  })
 })

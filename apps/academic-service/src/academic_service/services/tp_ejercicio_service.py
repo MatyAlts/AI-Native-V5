@@ -12,6 +12,8 @@ Reglas operativas:
   DB).
 - Un mismo `ejercicio_id` no puede aparecer dos veces en la misma TP
   (UNIQUE constraint en DB).
+- Un ejercicio con materia solo entra en TPs de comisiones de esa materia
+  (HU-120). Se bloquea al agregar; las TPs existentes no se revisan.
 - Todos los ejercicios de una TP comparten `language`, y coincide con el
   de la TP. Se bloquea al agregar (acá) y se re-verifica al publicar. El
   editor del alumno carga un único runtime por episodio: una TP mixta no
@@ -29,10 +31,11 @@ from decimal import Decimal
 from uuid import UUID
 
 from fastapi import HTTPException, status
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from academic_service.auth.dependencies import User
-from academic_service.models import AuditLog, Ejercicio, TareaPractica, TpEjercicio
+from academic_service.models import AuditLog, Comision, Ejercicio, TareaPractica, TpEjercicio
 from academic_service.repositories import (
     EjercicioRepository,
     TareaPracticaRepository,
@@ -76,7 +79,6 @@ class TpEjercicioService:
         Devuelve tuplas ordenadas por `orden`. NO valida estado de la TP
         (lectura libre en cualquier estado).
         """
-        from sqlalchemy import select
         from sqlalchemy.orm import selectinload
 
         stmt = (
@@ -113,6 +115,24 @@ class TpEjercicioService:
                     f"del alumno carga un único entorno de ejecución por episodio."
                 ),
             )
+
+        # HU-120: un ejercicio de una materia solo entra en TPs de esa materia.
+        # Si no, un docente de otra materia lo "lavaría": lo asocia a un TP
+        # suyo y lo lee completo por la TP. Los TPs que ya lo tienen no se tocan.
+        if ejercicio.materia_id is not None:
+            materia_de_la_tp = (
+                await self.session.execute(
+                    select(Comision.materia_id).where(Comision.id == tp.comision_id)
+                )
+            ).scalar_one_or_none()
+            if materia_de_la_tp != ejercicio.materia_id:
+                raise HTTPException(
+                    status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                    detail=(
+                        "El ejercicio es de otra materia: una TP solo usa ejercicios "
+                        "del banco de la materia de su comisión."
+                    ),
+                )
 
         pair = await self.pair_repo.create(
             tenant_id=user.tenant_id,
