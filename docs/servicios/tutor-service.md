@@ -111,7 +111,7 @@ El lenguaje del episodio se resuelve solo server-side desde el ejercicio o la TP
 | Variable | Default | Para qué |
 |---|---|---|
 | `SERVICE_PORT` | `8006` | Puerto. |
-| `ENVIRONMENT`, `LOG_LEVEL`, `LOG_FORMAT` | `development`, `info`, `json` | Logging. |
+| `ENVIRONMENT`, `LOG_LEVEL`, `LOG_FORMAT` | `production`, `info`, `json` | Entorno y logging. Sin declarar se asume producción. En desarrollo, declarar `ENVIRONMENT=development`. |
 | `CORS_ORIGINS` | `[]` | Vacío: solo el api-gateway lo llama. |
 | `OTEL_ENDPOINT` | `http://127.0.0.1:4317` | OpenTelemetry. |
 | `SENTRY_DSN` | vacío | Sentry. |
@@ -171,7 +171,7 @@ El lenguaje del episodio se resuelve solo server-side desde el ejercicio o la TP
 Desde la **raíz del repo** (el `.env` se busca relativo al CWD):
 
 ```bash
-uv run uvicorn tutor_service.main:app --port 8006 --reload
+ENVIRONMENT=development uv run uvicorn tutor_service.main:app --port 8006 --reload
 curl http://127.0.0.1:8006/health/live
 ```
 

@@ -19,7 +19,9 @@ class Settings(AjustesIdentidadServicios, BaseSettings):
     # Service
     service_name: str = "evaluation-service"
     service_port: int = 8004
-    environment: str = Field(default="development")
+    # Sin `ENVIRONMENT` se asume produccion: desarrollo se declara a proposito
+    # (`ENVIRONMENT=development`).
+    environment: str = Field(default="production")
     log_level: str = Field(default="info")
     log_format: str = Field(default="json")
 

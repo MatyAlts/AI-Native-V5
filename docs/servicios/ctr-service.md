@@ -79,7 +79,7 @@ Variables de `src/ctr_service/config.py` (pydantic-settings, lee `.env` del CWD)
 | Variable | Default | Para qué |
 |---|---|---|
 | `SERVICE_PORT` | `8007` | Puerto declarado. |
-| `ENVIRONMENT` | `development` | Entorno para logs y error reporting. |
+| `ENVIRONMENT` | `production` | Sin declarar se asume producción. En desarrollo, declarar `ENVIRONMENT=development`. |
 | `LOG_LEVEL` / `LOG_FORMAT` | `info` / `json` | Logging. |
 | `CORS_ORIGINS` | `[]` | Vacío: solo lo llama el gateway server-to-server. |
 | `OTEL_ENDPOINT` | `http://127.0.0.1:4317` | Exportador OTLP. |
@@ -150,13 +150,13 @@ Desde la raíz del repo (pydantic-settings busca `.env` en el CWD):
 
 ```bash
 # HTTP
-uv run uvicorn ctr_service.main:app --port 8007 --reload
+ENVIRONMENT=development uv run uvicorn ctr_service.main:app --port 8007 --reload
 
 # Un worker por partición, cada uno en su terminal (0..7)
-uv run python -m ctr_service.workers.partition_worker --partition 0
+ENVIRONMENT=development uv run python -m ctr_service.workers.partition_worker --partition 0
 
 # Verificación batch
-uv run python -m ctr_service.workers.integrity_checker --since-hours 24
+ENVIRONMENT=development uv run python -m ctr_service.workers.integrity_checker --since-hours 24
 
 # Migraciones
 uv run alembic -c apps/ctr-service/alembic.ini upgrade head

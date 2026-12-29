@@ -11,7 +11,7 @@
 #
 # Pre-requisito: levantar el servicio antes
 #   cd <repo-root>
-#   uv run uvicorn integrity_attestation_service.main:app --port 8012 --reload
+#   ENVIRONMENT=development uv run uvicorn integrity_attestation_service.main:app --port 8012 --reload
 #
 # Que valida:
 #   1. /health responde 200
