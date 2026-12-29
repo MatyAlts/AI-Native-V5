@@ -288,7 +288,9 @@ class JWTValidator:
             raise JWTValidationError("Token inválido") from e
 
         # 4. Extraer claims custom
-        return self._build_principal(claims)
+        principal = self._build_principal(claims)
+        self._exigir_email_verificado(principal.email_verified)
+        return principal
 
     # El aviso de "falta el claim de email verificado" sale una vez por proceso.
     _aviso_claim_ausente: bool = False
@@ -320,6 +322,16 @@ class JWTValidator:
         if isinstance(valor, str):
             return valor.strip().lower() == "true"
         return valor is True
+
+    def _exigir_email_verificado(self, verificado: bool) -> None:
+        """Con `email_verified_required` prendido, sin email verificado no se entra."""
+        if self.config.email_verified_required and not verificado:
+            logger.warning(
+                "JWT rechazado: EMAIL_VERIFIED_REQUIRED prendido y el claim '%s' "
+                "falta o no es verdadero.",
+                self.config.email_verified_claim,
+            )
+            raise JWTValidationError("Email sin verificar")
 
     def _build_principal(self, claims: dict) -> ValidatedPrincipal:
         # Keycloak pone los roles del realm en `realm_access.roles`
@@ -441,6 +453,7 @@ class ClerkJWTValidator(JWTValidator):
         derived_user_id = str(uuid.uuid5(self.CLERK_PSEUDONYM_NAMESPACE, clerk_sub))
 
         email_verified = self._email_verificado(claims)
+        self._exigir_email_verificado(email_verified)
 
         # Roles base + admin si el email está en el allowlist (panel /admin/).
         # Un email sin verificar no recibe los roles de admin (ANV5-AUTH-002):

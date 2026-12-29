@@ -400,6 +400,7 @@ jobs:
           uv run pytest
           apps/*/tests/*.py
           apps/*/tests/unit/
+          tests/scripts/test_activacion_auth.py
           apps/evaluation-service/tests/integration/
           apps/academic-service/tests/integration/test_casbin_matrix.py
           apps/academic-service/tests/integration/test_commit_sobre_http_real.py

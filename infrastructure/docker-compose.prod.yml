@@ -257,6 +257,16 @@ services:
       OTEL_SERVICE_NAME_PREFIX: platform
       # Nunca "true" en produccion: acepta X-* sin token (impersonacion).
       DEV_TRUST_HEADERS: "false"
+      # Firma de los headers de identidad (mismo valor que en los servicios).
+      # Obligatorio: fuera de desarrollo el gateway no arranca sin el.
+      # EMIT_LEGACY=false deja de mandar ademas la firma vieja.
+      GATEWAY_SHARED_SECRET: ${GATEWAY_SHARED_SECRET:?GATEWAY_SHARED_SECRET requerido (openssl rand -base64 32)}
+      GATEWAY_EMIT_LEGACY_SIGNATURE: ${GATEWAY_EMIT_LEGACY_SIGNATURE:-true}
+      # true: sin email_verified en el token no se entra (401). Prender despues
+      # de agregar el claim en Clerk (docs/runbooks/activar-email-verificado-y-firma-v2.md).
+      EMAIL_VERIFIED_REQUIRED: ${EMAIL_VERIFIED_REQUIRED:-false}
+      JWT_EMAIL_VERIFIED_CLAIM: ${JWT_EMAIL_VERIFIED_CLAIM:-email_verified}
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
       JWT_ISSUER: ${JWT_ISSUER:?JWT_ISSUER requerido para prod}
       JWT_AUDIENCE: ${JWT_AUDIENCE:-platform-backend}
       JWT_JWKS_URI: ${JWT_JWKS_URI:?JWT_JWKS_URI requerido para prod}
@@ -297,6 +307,13 @@ services:
       LOG_FORMAT: json
       OTEL_EXPORTER_OTLP_ENDPOINT: ""
       OTEL_SERVICE_NAME_PREFIX: platform
+      # Firma del gateway (version 2, ANV5-AUTH-002). Con secreto y en produccion
+      # el servicio exige la firma o un token interno.
+      # ACCEPT_LEGACY=false deja de aceptar la firma vieja.
+      GATEWAY_SHARED_SECRET: ${GATEWAY_SHARED_SECRET:-}
+      GATEWAY_SIGNATURE_ACCEPT_LEGACY: ${GATEWAY_SIGNATURE_ACCEPT_LEGACY:-true}
+      REQUIRE_GATEWAY_SIGNATURE: ${REQUIRE_GATEWAY_SIGNATURE:-}
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
       # ANV5-AUTH-003: identidad entre servicios. Sin cargar, todo sigue con
       # el token compartido y el arranque no exige el secreto del gateway.
       GATEWAY_SIGNATURE_STRICT_STARTUP: ${GATEWAY_SIGNATURE_STRICT_STARTUP:-false}
@@ -324,6 +341,13 @@ services:
       LOG_FORMAT: json
       OTEL_EXPORTER_OTLP_ENDPOINT: ""
       OTEL_SERVICE_NAME_PREFIX: platform
+      # Firma del gateway (version 2, ANV5-AUTH-002). Con secreto y en produccion
+      # el servicio exige la firma o un token interno.
+      # ACCEPT_LEGACY=false deja de aceptar la firma vieja.
+      GATEWAY_SHARED_SECRET: ${GATEWAY_SHARED_SECRET:-}
+      GATEWAY_SIGNATURE_ACCEPT_LEGACY: ${GATEWAY_SIGNATURE_ACCEPT_LEGACY:-true}
+      REQUIRE_GATEWAY_SIGNATURE: ${REQUIRE_GATEWAY_SIGNATURE:-}
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
       # ANV5-AUTH-003: identidad entre servicios. Sin cargar, todo sigue con
       # el token compartido y el arranque no exige el secreto del gateway.
       GATEWAY_SIGNATURE_STRICT_STARTUP: ${GATEWAY_SIGNATURE_STRICT_STARTUP:-false}
@@ -357,6 +381,13 @@ services:
       LOG_FORMAT: json
       OTEL_EXPORTER_OTLP_ENDPOINT: ""
       OTEL_SERVICE_NAME_PREFIX: platform
+      # Firma del gateway (version 2, ANV5-AUTH-002). Con secreto y en produccion
+      # el servicio exige la firma o un token interno.
+      # ACCEPT_LEGACY=false deja de aceptar la firma vieja.
+      GATEWAY_SHARED_SECRET: ${GATEWAY_SHARED_SECRET:-}
+      GATEWAY_SIGNATURE_ACCEPT_LEGACY: ${GATEWAY_SIGNATURE_ACCEPT_LEGACY:-true}
+      REQUIRE_GATEWAY_SIGNATURE: ${REQUIRE_GATEWAY_SIGNATURE:-}
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
       # ANV5-AUTH-003: identidad entre servicios. Sin cargar, todo sigue con
       # el token compartido y el arranque no exige el secreto del gateway.
       GATEWAY_SIGNATURE_STRICT_STARTUP: ${GATEWAY_SIGNATURE_STRICT_STARTUP:-false}
@@ -382,6 +413,13 @@ services:
       LOG_FORMAT: json
       OTEL_EXPORTER_OTLP_ENDPOINT: ""
       OTEL_SERVICE_NAME_PREFIX: platform
+      # Firma del gateway (version 2, ANV5-AUTH-002). Con secreto y en produccion
+      # el servicio exige la firma o un token interno.
+      # ACCEPT_LEGACY=false deja de aceptar la firma vieja.
+      GATEWAY_SHARED_SECRET: ${GATEWAY_SHARED_SECRET:-}
+      GATEWAY_SIGNATURE_ACCEPT_LEGACY: ${GATEWAY_SIGNATURE_ACCEPT_LEGACY:-true}
+      REQUIRE_GATEWAY_SIGNATURE: ${REQUIRE_GATEWAY_SIGNATURE:-}
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
       # ANV5-AUTH-003: identidad entre servicios. Sin cargar, todo sigue con
       # el token compartido y el arranque no exige el secreto del gateway.
       GATEWAY_SIGNATURE_STRICT_STARTUP: ${GATEWAY_SIGNATURE_STRICT_STARTUP:-false}
@@ -413,6 +451,13 @@ services:
       LOG_FORMAT: json
       OTEL_EXPORTER_OTLP_ENDPOINT: ""
       OTEL_SERVICE_NAME_PREFIX: platform
+      # Firma del gateway (version 2, ANV5-AUTH-002). Con secreto y en produccion
+      # el servicio exige la firma o un token interno.
+      # ACCEPT_LEGACY=false deja de aceptar la firma vieja.
+      GATEWAY_SHARED_SECRET: ${GATEWAY_SHARED_SECRET:-}
+      GATEWAY_SIGNATURE_ACCEPT_LEGACY: ${GATEWAY_SIGNATURE_ACCEPT_LEGACY:-true}
+      REQUIRE_GATEWAY_SIGNATURE: ${REQUIRE_GATEWAY_SIGNATURE:-}
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
       # ANV5-AUTH-003: identidad entre servicios. Sin cargar, todo sigue con
       # el token compartido y el arranque no exige el secreto del gateway.
       GATEWAY_SIGNATURE_STRICT_STARTUP: ${GATEWAY_SIGNATURE_STRICT_STARTUP:-false}
@@ -458,6 +503,13 @@ services:
       LOG_FORMAT: json
       OTEL_EXPORTER_OTLP_ENDPOINT: ""
       OTEL_SERVICE_NAME_PREFIX: platform
+      # Firma del gateway (version 2, ANV5-AUTH-002). Con secreto y en produccion
+      # el servicio exige la firma o un token interno.
+      # ACCEPT_LEGACY=false deja de aceptar la firma vieja.
+      GATEWAY_SHARED_SECRET: ${GATEWAY_SHARED_SECRET:-}
+      GATEWAY_SIGNATURE_ACCEPT_LEGACY: ${GATEWAY_SIGNATURE_ACCEPT_LEGACY:-true}
+      REQUIRE_GATEWAY_SIGNATURE: ${REQUIRE_GATEWAY_SIGNATURE:-}
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
       # ANV5-AUTH-003: identidad entre servicios. Sin cargar, todo sigue con
       # el token compartido y el arranque no exige el secreto del gateway.
       GATEWAY_SIGNATURE_STRICT_STARTUP: ${GATEWAY_SIGNATURE_STRICT_STARTUP:-false}
@@ -485,6 +537,13 @@ services:
       LOG_FORMAT: json
       OTEL_EXPORTER_OTLP_ENDPOINT: ""
       OTEL_SERVICE_NAME_PREFIX: platform
+      # Firma del gateway (version 2, ANV5-AUTH-002). Con secreto y en produccion
+      # el servicio exige la firma o un token interno.
+      # ACCEPT_LEGACY=false deja de aceptar la firma vieja.
+      GATEWAY_SHARED_SECRET: ${GATEWAY_SHARED_SECRET:-}
+      GATEWAY_SIGNATURE_ACCEPT_LEGACY: ${GATEWAY_SIGNATURE_ACCEPT_LEGACY:-true}
+      REQUIRE_GATEWAY_SIGNATURE: ${REQUIRE_GATEWAY_SIGNATURE:-}
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
       # ANV5-AUTH-003: identidad entre servicios. Sin cargar, todo sigue con
       # el token compartido y el arranque no exige el secreto del gateway.
       GATEWAY_SIGNATURE_STRICT_STARTUP: ${GATEWAY_SIGNATURE_STRICT_STARTUP:-false}
@@ -519,6 +578,13 @@ services:
       LOG_FORMAT: json
       OTEL_EXPORTER_OTLP_ENDPOINT: ""
       OTEL_SERVICE_NAME_PREFIX: platform
+      # Firma del gateway (version 2, ANV5-AUTH-002). Con secreto y en produccion
+      # el servicio exige la firma o un token interno.
+      # ACCEPT_LEGACY=false deja de aceptar la firma vieja.
+      GATEWAY_SHARED_SECRET: ${GATEWAY_SHARED_SECRET:-}
+      GATEWAY_SIGNATURE_ACCEPT_LEGACY: ${GATEWAY_SIGNATURE_ACCEPT_LEGACY:-true}
+      REQUIRE_GATEWAY_SIGNATURE: ${REQUIRE_GATEWAY_SIGNATURE:-}
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
       # ANV5-AUTH-003: identidad entre servicios. Sin cargar, todo sigue con
       # el token compartido y el arranque no exige el secreto del gateway.
       GATEWAY_SIGNATURE_STRICT_STARTUP: ${GATEWAY_SIGNATURE_STRICT_STARTUP:-false}
@@ -541,6 +607,13 @@ services:
       LOG_FORMAT: json
       OTEL_EXPORTER_OTLP_ENDPOINT: ""
       OTEL_SERVICE_NAME_PREFIX: platform
+      # Firma del gateway (version 2, ANV5-AUTH-002). Con secreto y en produccion
+      # el servicio exige la firma o un token interno.
+      # ACCEPT_LEGACY=false deja de aceptar la firma vieja.
+      GATEWAY_SHARED_SECRET: ${GATEWAY_SHARED_SECRET:-}
+      GATEWAY_SIGNATURE_ACCEPT_LEGACY: ${GATEWAY_SIGNATURE_ACCEPT_LEGACY:-true}
+      REQUIRE_GATEWAY_SIGNATURE: ${REQUIRE_GATEWAY_SIGNATURE:-}
+      INTERNAL_SERVICE_TOKEN: ${INTERNAL_SERVICE_TOKEN:-}
       # ANV5-AUTH-003: identidad entre servicios. Sin cargar, todo sigue con
       # el token compartido y el arranque no exige el secreto del gateway.
       GATEWAY_SIGNATURE_STRICT_STARTUP: ${GATEWAY_SIGNATURE_STRICT_STARTUP:-false}
