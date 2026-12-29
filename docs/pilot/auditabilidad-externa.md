@@ -282,7 +282,7 @@ auditoría del web-admin).
 
 ```bash
 # En otra terminal, desde la raíz del repo
-uv run uvicorn integrity_attestation_service.main:app --port 8012
+ENVIRONMENT=development uv run uvicorn integrity_attestation_service.main:app --port 8012
 
 bash scripts/smoke-test-attestation.sh            # default http://127.0.0.1:8012
 bash scripts/smoke-test-attestation.sh <url>
