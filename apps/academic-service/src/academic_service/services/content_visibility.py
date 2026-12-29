@@ -13,7 +13,10 @@ de la TP monolítica. El staff y las cuentas de servicio siguen viendo todo (el
 docente para corregir, el tutor-service para inyectar contexto socrático al
 LLM — ADR-048/049).
 
-Quién es staff lo decide la membresía en `usuarios_comision`, no el rol.
+Quién es staff lo decide la membresía en `usuarios_comision`, no el rol. El
+banco de ejercicios (`/ejercicios`) se lee por materia: solo su staff vigente,
+la supervisión y las cuentas de servicio; el resto recibe 403 (HU-120). El
+saneo de ejercicios queda para las TPs (`sanitize_ejercicio_for_student`).
 
 Este módulo centraliza el criterio y el saneo para que ambos routers
 (`tareas_practicas.py`, `ejercicios.py`) apliquen exactamente la misma
@@ -22,19 +25,25 @@ política.
 
 from __future__ import annotations
 
+from uuid import UUID
+
+from fastapi import HTTPException, status
 from platform_contracts.academic.ejercicio import EjercicioRead
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from academic_service.auth.dependencies import User
 from academic_service.schemas.tarea_practica import TareaPracticaOut
-from academic_service.services.comision_service import comisiones_del_usuario
+from academic_service.services.comision_service import (
+    materias_del_usuario,
+    tiene_asignacion_vigente,
+)
 
 # Roles que ven el contenido pedagógico COMPLETO (con datos de solución) sin
 # que se les pida membresía: la supervisión del tenant y las cuentas de
 # servicio. El rol `docente` NO está: con Clerk lo trae toda cuenta, así que no
-# distingue a un docente de un alumno (ANV5-AUTHZ-002). Un docente ve el
-# contenido completo por ser staff de una comisión, no por el rol; eso lo
-# decide `puede_ver_contenido_completo`.
+# distingue a un docente de un alumno (ANV5-AUTHZ-002). Un docente lee el
+# banco por ser staff vigente de la materia del ejercicio, no por el rol; eso
+# lo decide `puede_ver_contenido_completo` (HU-120, ANV5-AUTHZ-011).
 #
 # `tutor_service`: el tutor-service inyecta pistas / misconceptions / tests
 # ocultos al system message del LLM (ADR-048/049), por eso necesita el objeto
@@ -57,18 +66,60 @@ FULL_CONTENT_ROLES: frozenset[str] = frozenset(
 )
 
 
-async def puede_ver_contenido_completo(session: AsyncSession, user: User) -> bool:
-    """True si el caller puede ver el banco con datos de solución.
+async def puede_ver_contenido_completo(
+    session: AsyncSession, user: User, materia_id: UUID | None
+) -> bool:
+    """True si el caller puede leer un ejercicio de `materia_id` del banco.
 
-    Pasa quien trae un rol de `FULL_CONTENT_ROLES` o es staff de alguna
-    comisión (`usuarios_comision`). El banco de ejercicios cuelga de la materia
-    y lo comparten las comisiones, por eso alcanza con ser staff de una
-    cualquiera. Para lo que pertenece a una comisión (una TP y sus casos de
-    prueba) el criterio es `assert_comision_access` sobre esa comisión.
+    El banco se lee por materia (HU-120, ANV5-AUTHZ-011). Pasa:
+
+    - quien trae un rol de `FULL_CONTENT_ROLES` (supervisión y cuentas de
+      servicio), sin consultar membresía;
+    - el staff VIGENTE de una comisión de `materia_id` (`materias_del_usuario`);
+    - con `materia_id=None` (ejercicio sin materia), cualquiera con alguna
+      asignación vigente (`tiene_asignacion_vigente`).
+
+    Quien no pasa no recibe el ejercicio: las rutas del banco responden 403.
+    Ya no hay vista saneada del banco; la del alumno existe solo dentro de una
+    TP publicada de su comisión (`GET /tareas-practicas/{id}/ejercicios`).
+    Antes de la HU-120 alcanzaba con ser staff de CUALQUIER comisión, así que
+    un docente de otra materia leía los casos ocultos de todo el banco.
     """
     if user.roles & FULL_CONTENT_ROLES:
         return True
-    return bool(await comisiones_del_usuario(session, user.id))
+    if materia_id is None:
+        return await tiene_asignacion_vigente(session, user.id)
+    return materia_id in await materias_del_usuario(session, user.id)
+
+
+async def assert_puede_leer_ejercicio(
+    session: AsyncSession, user: User, materia_id: UUID | None
+) -> None:
+    """Lanza 403 si `user` no puede leer un ejercicio de `materia_id` (HU-120)."""
+    if not await puede_ver_contenido_completo(session, user, materia_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="No tenes acceso: el banco de esta materia es de su equipo docente.",
+        )
+
+
+async def materias_legibles(session: AsyncSession, user: User) -> set[UUID] | None:
+    """Materias del banco que `user` puede listar; `None` es el banco entero.
+
+    `None` para los roles de `FULL_CONTENT_ROLES`. Para el resto, las materias
+    donde es staff vigente; los ejercicios sin materia se suman aparte en la
+    consulta. Lanza 403 si no tiene ninguna asignación vigente: sin ella no
+    lee nada del banco (HU-120).
+    """
+    if user.roles & FULL_CONTENT_ROLES:
+        return None
+    materias = await materias_del_usuario(session, user.id)
+    if not materias and not await tiene_asignacion_vigente(session, user.id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="No tenes acceso al banco de ejercicios (no sos docente asignado).",
+        )
+    return materias
 
 
 def sanitize_ejercicio_for_student(ej: EjercicioRead) -> EjercicioRead:

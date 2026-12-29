@@ -6,10 +6,11 @@ Los services consumen repos; los routers consumen services.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any, TypeVar
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from academic_service.models.base import Base
@@ -49,7 +50,9 @@ class BaseRepository[ModelT: Base]:
         limit: int = 50,
         cursor: UUID | None = None,
         filters: dict[str, Any] | None = None,
+        condiciones: Sequence[ColumnElement[bool]] = (),
     ) -> list[ModelT]:
+        """Página por cursor. `condiciones` suma cláusulas que no son igualdad."""
         stmt = select(self.model).where(
             self.model.deleted_at.is_(None),  # type: ignore[attr-defined]
         )
@@ -59,6 +62,8 @@ class BaseRepository[ModelT: Base]:
             for col, val in filters.items():
                 if hasattr(self.model, col):
                     stmt = stmt.where(getattr(self.model, col) == val)
+        for condicion in condiciones:
+            stmt = stmt.where(condicion)
         stmt = stmt.order_by(self.model.id).limit(limit)  # type: ignore[attr-defined]
         result = await self.session.execute(stmt)
         return list(result.scalars().all())

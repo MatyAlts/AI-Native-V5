@@ -17,7 +17,11 @@ EL ARREGLO
 ----------
 - Banco de ejercicios: vista completa solo para quien es staff de alguna
   comision, para la supervision y para las cuentas de servicio. El resto
-  recibe la vista saneada.
+  recibia la vista saneada.
+- HU-120 (ANV5-AUTHZ-011) lo acoto por materia: el ejercicio lo lee el staff
+  VIGENTE de su materia (uno sin materia, cualquier staff vigente), la
+  supervision y las cuentas de servicio. El resto recibe 403: ya no hay vista
+  saneada del banco. El listado se filtra por las materias de quien pide.
 - `test-cases`: `assert_comision_access` sobre la comision de la TP; los
   ocultos son para el staff de esa comision.
 - `instances`: `assert_staff_de_materia` sobre la materia del template.
@@ -100,7 +104,11 @@ def _session(*consultas: list[UUID]) -> MagicMock:
     session = MagicMock()
 
     def _resultado(ids: list[UUID]) -> MagicMock:
-        return MagicMock(all=MagicMock(return_value=[(i,) for i in ids]))
+        filas = [(i,) for i in ids]
+        return MagicMock(
+            all=MagicMock(return_value=filas),
+            first=MagicMock(return_value=filas[0] if filas else None),
+        )
 
     if consultas:
         session.execute = AsyncMock(side_effect=[_resultado(c) for c in consultas])
@@ -218,11 +226,22 @@ def test_el_rol_docente_no_esta_entre_los_que_ven_todo() -> None:
 
 
 async def test_sin_membresia_no_ve_el_contenido_completo() -> None:
-    assert await puede_ver_contenido_completo(_session(), _user()) is False
+    assert await puede_ver_contenido_completo(_session(), _user(), MATERIA) is False
 
 
-async def test_el_staff_de_una_comision_ve_el_contenido_completo() -> None:
-    assert await puede_ver_contenido_completo(_session([COMISION]), _user()) is True
+async def test_el_staff_de_la_materia_ve_el_contenido_completo() -> None:
+    assert await puede_ver_contenido_completo(_session([MATERIA]), _user(), MATERIA) is True
+
+
+async def test_el_staff_de_otra_materia_no_ve_el_contenido_completo() -> None:
+    """HU-120: antes alcanzaba con ser staff de cualquier comision."""
+    sesion = _session([OTRA_MATERIA])
+    assert await puede_ver_contenido_completo(sesion, _user(), MATERIA) is False
+
+
+async def test_sin_materia_alcanza_con_alguna_asignacion_vigente() -> None:
+    assert await puede_ver_contenido_completo(_session([uuid4()]), _user(), None) is True
+    assert await puede_ver_contenido_completo(_session(), _user(), None) is False
 
 
 @pytest.mark.parametrize(
@@ -231,43 +250,75 @@ async def test_el_staff_de_una_comision_ve_el_contenido_completo() -> None:
 async def test_servicios_y_supervision_ven_todo_sin_consultar_membresia(rol: str) -> None:
     """El execution-service corre los casos ocultos y el tutor arma su contexto."""
     session = _session()
-    assert await puede_ver_contenido_completo(session, _user(frozenset({rol}))) is True
+    assert await puede_ver_contenido_completo(session, _user(frozenset({rol})), MATERIA) is True
     session.execute.assert_not_awaited()
 
 
 # ── Banco de ejercicios ───────────────────────────────────────────────
 
 
-async def test_detalle_de_ejercicio_sin_membresia_llega_saneado(
-    ejercicio: SimpleNamespace,
-) -> None:
-    out = await rutas_ejercicios.get_ejercicio(ejercicio.id, user=_user(), db=_session())
+async def test_detalle_de_ejercicio_sin_membresia_da_403(ejercicio: SimpleNamespace) -> None:
+    with pytest.raises(HTTPException) as exc:
+        await rutas_ejercicios.get_ejercicio(ejercicio.id, user=_user(), db=_session())
 
-    assert [tc.id for tc in out.test_cases] == ["tc-pub"]
-    assert out.respuesta_pista == []
-    assert out.tutor_rules is None
-    assert SECRETO not in out.model_dump_json()
-    assert PISTA not in out.model_dump_json()
+    assert exc.value.status_code == 403
+    assert SECRETO not in str(exc.value.detail)
 
 
-async def test_listado_de_ejercicios_sin_membresia_llega_saneado(
-    ejercicio: SimpleNamespace,
-) -> None:
-    out = await _listar(_user(), _session())
+async def test_detalle_de_ejercicio_de_otra_materia_da_403(ejercicio: SimpleNamespace) -> None:
+    with pytest.raises(HTTPException) as exc:
+        await rutas_ejercicios.get_ejercicio(
+            ejercicio.id, user=_user(), db=_session([OTRA_MATERIA])
+        )
 
-    assert len(out.data) == 1
-    assert SECRETO not in out.model_dump_json()
-    assert PISTA not in out.model_dump_json()
+    assert exc.value.status_code == 403
+
+
+async def test_listado_de_ejercicios_sin_membresia_da_403(ejercicio: SimpleNamespace) -> None:
+    # Primera consulta: sus materias. Segunda: si tiene alguna asignacion.
+    with pytest.raises(HTTPException) as exc:
+        await _listar(_user(), _session([], []))
+
+    assert exc.value.status_code == 403
+
+
+async def test_listado_de_una_materia_ajena_da_403(ejercicio: SimpleNamespace) -> None:
+    with pytest.raises(HTTPException) as exc:
+        await rutas_ejercicios.list_ejercicios(
+            limit=50,
+            cursor=None,
+            unidad_tematica=None,
+            dificultad=None,
+            created_by=None,
+            created_via_ai=None,
+            materia_id=MATERIA,
+            language=None,
+            user=_user(),
+            db=_session([OTRA_MATERIA]),
+        )
+
+    assert exc.value.status_code == 403
 
 
 async def test_el_staff_ve_el_ejercicio_completo(ejercicio: SimpleNamespace) -> None:
-    out = await rutas_ejercicios.get_ejercicio(ejercicio.id, user=_user(), db=_session([COMISION]))
+    out = await rutas_ejercicios.get_ejercicio(ejercicio.id, user=_user(), db=_session([MATERIA]))
 
     assert [tc.id for tc in out.test_cases] == ["tc-pub", "tc-oculto"]
     assert PISTA in out.model_dump_json()
 
-    listado = await _listar(_user(), _session([COMISION]))
+
+async def test_el_listado_del_staff_se_filtra_por_sus_materias_en_la_consulta(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ej = _ejercicio()
+    svc = MagicMock()
+    svc.list = AsyncMock(return_value=[ej])
+    monkeypatch.setattr(rutas_ejercicios, "EjercicioService", lambda _db: svc)
+
+    listado = await _listar(_user(), _session([MATERIA]))
+
     assert SECRETO in listado.model_dump_json()
+    assert svc.list.await_args.kwargs["materias_permitidas"] == {MATERIA}
 
 
 async def test_el_execution_service_recibe_los_casos_ocultos(

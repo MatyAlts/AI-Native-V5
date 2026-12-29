@@ -35,8 +35,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from academic_service.auth import User, get_db, require_permission
 from academic_service.schemas import ListMeta, ListResponse
 from academic_service.services.content_visibility import (
-    puede_ver_contenido_completo,
-    sanitize_ejercicio_for_student,
+    assert_puede_leer_ejercicio,
+    materias_legibles,
 )
 from academic_service.services.ejercicio_service import EjercicioService
 from academic_service.services.prompt_variants import resolve_prompt_name
@@ -85,7 +85,19 @@ async def list_ejercicios(
     - `created_via_ai`: filtra ejercicios generados con el wizard IA.
     - `language`: filtra por lenguaje de programación. Omitirlo devuelve
       ejercicios de todos los lenguajes (comportamiento previo intacto).
+
+    HU-120: el banco se lee por materia. Sin asignación vigente (y sin rol de
+    supervisión o de servicio) da 403; con `materia_id` de una materia de la
+    que no es staff vigente, 403; sin `materia_id`, solo trae los ejercicios de
+    sus materias y los que no tienen materia. El filtro va en la consulta para
+    que el cursor pagine sobre lo que el caller puede ver.
     """
+    materias = await materias_legibles(db, user)
+    if materias is not None and materia_id is not None and materia_id not in materias:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="No tenes acceso: el banco de esta materia es de su equipo docente.",
+        )
     svc = EjercicioService(db)
     objs = await svc.list(
         unidad_tematica=unidad_tematica,
@@ -94,14 +106,11 @@ async def list_ejercicios(
         created_via_ai=created_via_ai,
         materia_id=materia_id,
         language=language,
+        materias_permitidas=materias,
         limit=limit,
         cursor=cursor,
     )
     items = [EjercicioRead.model_validate(o) for o in objs]
-    if not await puede_ver_contenido_completo(db, user):
-        # A0.3: quien no es staff (tiene `ejercicio:read` igual) no ve tests
-        # ocultos ni material de solución del banco.
-        items = [sanitize_ejercicio_for_student(it) for it in items]
     next_cursor = str(objs[-1].id) if len(objs) == limit else None
     return ListResponse(data=items, meta=ListMeta(cursor_next=next_cursor))
 
@@ -112,13 +121,17 @@ async def get_ejercicio(
     user: User = Depends(require_permission("ejercicio", "read")),
     db: AsyncSession = Depends(get_db),
 ) -> EjercicioRead:
+    """Ejercicio completo, para quien puede leer el banco de su materia.
+
+    HU-120: lo reciben la supervisión, las cuentas de servicio (tutor,
+    ejecución) y el staff vigente de la materia del ejercicio; uno sin materia,
+    cualquiera con alguna asignación vigente. El resto recibe 403 sin el
+    ejercicio: ya no hay vista saneada del banco.
+    """
     svc = EjercicioService(db)
     obj = await svc.get(ejercicio_id)
-    out = EjercicioRead.model_validate(obj)
-    if not await puede_ver_contenido_completo(db, user):
-        # A0.3: quien no es staff no ve tests ocultos ni material de solución.
-        out = sanitize_ejercicio_for_student(out)
-    return out
+    await assert_puede_leer_ejercicio(db, user, obj.materia_id)
+    return EjercicioRead.model_validate(obj)
 
 
 @router.patch("/{ejercicio_id}", response_model=EjercicioRead)
