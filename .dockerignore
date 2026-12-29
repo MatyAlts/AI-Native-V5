@@ -31,6 +31,7 @@ design-system
 # infrastructure/: solo lo que copia frontends.Dockerfile
 infrastructure/*
 !infrastructure/nginx-frontends.conf
+!infrastructure/csp-modo.sh
 
 # tests/: solo los fixtures que copia frontends.Dockerfile
 tests/*

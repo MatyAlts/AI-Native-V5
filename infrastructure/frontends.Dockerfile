@@ -101,7 +101,10 @@ COPY scripts/check-clerk-key.sh scripts/check-clerk-key.sh
 RUN sh scripts/check-clerk-key.sh
 
 COPY scripts/generar-csp.sh scripts/generar-csp.sh
-RUN mkdir /csp && sh scripts/generar-csp.sh > /csp/reporte.conf
+RUN mkdir -p /csp/modos \
+ && sh scripts/generar-csp.sh reporte > /csp/modos/reporte.conf \
+ && sh scripts/generar-csp.sh bloqueo > /csp/modos/bloqueo.conf \
+ && cp /csp/modos/reporte.conf /csp/activa.conf
 
 # Version para Sentry: si no se cargo VITE_SENTRY_RELEASE, el commit que pasa
 # EasyPanel. Va aca y no arriba para no invalidar la cache del pnpm install.
@@ -137,6 +140,8 @@ RUN echo "stage2 cachebust: $FRONTEND_CACHEBUST"
 RUN rm -f /etc/nginx/conf.d/default.conf
 COPY infrastructure/nginx-frontends.conf /etc/nginx/conf.d/frontends.conf
 COPY --from=builder /csp/ /etc/nginx/csp/
+# CSP_MODO, al arrancar. El permiso va aca: nginx saltea un script sin el.
+COPY --chmod=755 infrastructure/csp-modo.sh /docker-entrypoint.d/40-csp-modo.sh
 # Basic Auth: montar /etc/nginx/.htpasswd en runtime, fuera de la imagen.
 
 # Copia los 4 builds a paths separados dentro de /usr/share/nginx/html.
@@ -144,6 +149,7 @@ COPY --from=builder /repo/apps/web-admin/dist/   /usr/share/nginx/html/admin/
 COPY --from=builder /repo/apps/web-teacher/dist/ /usr/share/nginx/html/teacher/
 COPY --from=builder /repo/apps/web-student/dist/ /usr/share/nginx/html/student/
 COPY --from=builder /repo/apps/web-landing/dist/ /usr/share/nginx/html/landing/
+COPY packages/ui/aislado/                        /usr/share/nginx/html/aislado/
 COPY --from=builder /pyodide-dist/ /usr/share/nginx/html/pyodide/v0.26.3/
 # Red de seguridad: ningun sourcemap se sirve.
 RUN find /usr/share/nginx/html -name '*.map' -delete

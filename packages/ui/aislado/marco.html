@@ -1,0 +1,13 @@
+<!doctype html>
+<meta charset="utf-8">
+<!-- Marco de los recuadros aislados: ver packages/ui/src/utils/marcoAislado.ts -->
+<script>
+addEventListener("message", function recibir(e) {
+  if (parent === window || e.source !== parent) return
+  if (!e.data || typeof e.data.html !== "string") return
+  removeEventListener("message", recibir)
+  document.open()
+  document.write(e.data.html)
+  document.close()
+})
+</script>

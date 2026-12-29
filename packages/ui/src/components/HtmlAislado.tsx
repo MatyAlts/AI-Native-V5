@@ -4,7 +4,8 @@
  * El HTML del campus (bienvenida e introduccion de unidad) lo escribe el
  * docente y puede traer JS. Nunca se inyecta en la pagina
  * (`dangerouslySetInnerHTML` queda prohibido para esto): se muestra dentro de
- * un `<iframe srcDoc>` con dos barreras independientes:
+ * un iframe (como llega el documento: `utils/marcoAislado.ts`) con dos barreras
+ * independientes:
  *
  * - `sandbox="allow-scripts"` sin `allow-same-origin`: el documento corre en
  *   un origen opaco, asi que su JS no lee cookies, storage ni la sesion de la
@@ -29,6 +30,7 @@
  */
 import { useEffect, useRef, useState } from "react"
 import { cn } from "../utils/cn"
+import { RUTA_MARCO, mandarAlMarco, usaMarco } from "../utils/marcoAislado"
 
 // El propio sitio va con su origen y no con 'self': el documento tiene origen
 // opaco, y ahi 'self' deja pasar cualquier sitio en Safari y ninguno en Firefox.
@@ -92,7 +94,9 @@ function alturaDelAviso(data: unknown): number | null {
 
 export function HtmlAislado({ html, titulo, className }: HtmlAisladoProps) {
   const iframeRef = useRef<HTMLIFrameElement>(null)
+  const cargado = useRef<HTMLIFrameElement | null>(null)
   const [alto, setAlto] = useState(ALTO_INICIAL)
+  const conMarco = usaMarco()
 
   useEffect(() => {
     function alRecibir(event: MessageEvent) {
@@ -109,9 +113,20 @@ export function HtmlAislado({ html, titulo, className }: HtmlAisladoProps) {
     <div>
       <p className="mb-1 text-xs text-ink-muted">Contenido del docente</p>
       <iframe
+        // El marco acepta un solo documento: contenido nuevo, marco nuevo.
+        key={conMarco ? html : "srcdoc"}
         ref={iframeRef}
         title={titulo}
-        srcDoc={documentoAislado(html)}
+        {...(conMarco
+          ? {
+              src: RUTA_MARCO,
+              onLoad: ({ currentTarget }) => {
+                if (cargado.current === currentTarget) return
+                cargado.current = currentTarget
+                mandarAlMarco(currentTarget, documentoAislado(html))
+              },
+            }
+          : { srcDoc: documentoAislado(html) })}
         sandbox="allow-scripts"
         referrerPolicy="no-referrer"
         // El borde va como ring (no ocupa lugar): con un borde de verdad el

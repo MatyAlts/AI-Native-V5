@@ -18,6 +18,8 @@
  * infraestructura, nunca un veredicto: el siguiente `llamar` crea uno nuevo.
  */
 
+import { RUTA_MARCO, mandarAlMarco, usaMarco } from "./marcoAislado"
+
 export const PYODIDE_VERSION = "0.26.3"
 
 /**
@@ -130,7 +132,7 @@ const PUENTE = `(function(){
   aPagina({tipo:"montado"});
 })();`
 
-/** Documento (srcdoc) del recuadro: CSP primero, despues el puente. */
+/** Documento del recuadro: CSP primero, despues el puente. */
 export function documentoInterprete(pyodideUrl: string): string {
   return (
     `<!doctype html><html><head><meta http-equiv="Content-Security-Policy" content="${csp(pyodideUrl)}">` +
@@ -221,7 +223,13 @@ export function crearInterpreteAislado(opciones: InterpreteAisladoOpciones): Int
     f.setAttribute("aria-hidden", "true")
     f.title = "Interprete de Python aislado"
     f.style.cssText = "position:absolute;width:0;height:0;border:0;visibility:hidden"
-    f.srcdoc = documentoInterprete(opciones.pyodideUrl)
+    const documento = documentoInterprete(opciones.pyodideUrl)
+    if (usaMarco()) {
+      f.addEventListener("load", () => mandarAlMarco(f, documento), { once: true })
+      f.src = RUTA_MARCO
+    } else {
+      f.srcdoc = documento
+    }
     iframe = f
     carga = new Promise<void>((ok, ko) => {
       cargaOk = ok

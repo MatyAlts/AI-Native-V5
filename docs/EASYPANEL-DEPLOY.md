@@ -130,6 +130,47 @@ Dos detalles del nginx de la imagen:
   Revisar los comentarios de `infrastructure/frontends.Dockerfile` antes de
   crear el servicio: sin ese montaje nginx no arranca.
 
+### Política de contenido (`CSP_MODO`)
+
+La política dice desde dónde puede cargar cosas el navegador. Sus reglas se
+arman en el build; el modo es una **variable de runtime** de `frontends`:
+
+| `CSP_MODO` | Qué hace |
+|---|---|
+| `reporte` (o vacía) | El navegador avisa y no bloquea nada. |
+| `bloqueo` | Bloquea lo que la política no admite, y también avisa. |
+
+Con otro valor queda en `reporte` y el log del arranque lo dice con `[ERROR]`.
+
+**Antes de activar**: dos semanas de avisos en Sentry sin falsos positivos,
+contadas desde que se despliega la versión con `CSP_MODO`: los anteriores
+incluyen avisos falsos de los propios recuadros
+(los avisos llegan si el gateway tiene `CSP_AVISOS_SENTRY_DSN`, §5.3). Estos
+son esperados y no frenan la activación, pero con `bloqueo` dejan de verse:
+
+- `img-src`: una imagen de otro sitio en un enunciado.
+- `frame-src`: un enlace externo dentro de la bienvenida o de la introducción
+  de una unidad, que hoy se abre dentro del recuadro.
+
+Cualquier otro aviso sobre algo que usa la plataforma se corrige primero en
+`scripts/generar-csp.sh`.
+
+**Activar**: cargar `CSP_MODO=bloqueo` en `frontends` y volver a desplegarlo. La
+imagen no necesita cambios, pero el contenedor se tiene que crear de nuevo: un
+`docker restart` conserva el valor anterior. El log tiene que decir
+`politica de contenido en modo bloqueo`,
+y la respuesta de `/` traer `Content-Security-Policy` sin `-Report-Only`.
+
+**Comprobar**, como alumno y como docente: iniciar sesión, abrir la bienvenida
+de un curso, probar un ejercicio de Python y uno de PSeInt, y descargar un
+archivo.
+
+**Volver**: `CSP_MODO=reporte`, volver a desplegar y confirmar en el log que dice
+`en modo reporte`.
+
+nginx manda además `Strict-Transport-Security` por 30 días, sin subdominios. El
+navegador lo recuerda ese tiempo: mientras tanto el sitio solo abre por HTTPS.
+
 ## 4. Dominios y red
 
 - Publicar `frontends` (puerto 80, HTTPS en EasyPanel). Es la única entrada
