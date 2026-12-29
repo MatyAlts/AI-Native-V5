@@ -1325,11 +1325,11 @@ function ComposicionModal({
   const [error, setError] = useState<string | null>(null)
   const [adding, setAdding] = useState(false)
   const [reordering, setReordering] = useState(false)
-  // FR-1: multiselect + busqueda + filtro por materia sobre el banco cargado.
+  // FR-1: multiselect + busqueda sobre el banco de la materia del TP.
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [search, setSearch] = useState("")
-  const [soloMateria, setSoloMateria] = useState(true)
-  const [materiaId, setMateriaId] = useState<string | null>(null)
+  // `undefined` mientras se resuelve; `null` si no se pudo resolver.
+  const [materiaId, setMateriaId] = useState<string | null | undefined>(undefined)
   const [nuevoPeso, setNuevoPeso] = useState("1.0")
 
   const editable = tarea.estado === "draft"
@@ -1342,13 +1342,18 @@ function ComposicionModal({
   const tpLanguage = tarea.language ?? DEFAULT_LANGUAGE
   const tpLanguageLabel = LANGUAGE_LABELS[tpLanguage]
 
+  // HU-120: el banco se lee por materia y un TP solo acepta ejercicios de la
+  // materia de su comision, asi que se pide el banco de esa materia. Si la
+  // materia no se pudo resolver, el backend igual devuelve solo el banco de
+  // las materias del docente.
   const fetchPairs = useCallback(async () => {
+    if (materiaId === undefined) return
     setLoading(true)
     setError(null)
     try {
       const [p, b] = await Promise.all([
         tpEjerciciosApi.list(tarea.id, getToken),
-        listarTodosLosEjercicios({}, getToken),
+        listarTodosLosEjercicios(materiaId ? { materia_id: materiaId } : {}, getToken),
       ])
       setPairs(p)
       setBiblioteca(b)
@@ -1357,14 +1362,14 @@ function ComposicionModal({
     } finally {
       setLoading(false)
     }
-  }, [tarea.id, getToken])
+  }, [tarea.id, materiaId, getToken])
 
   useEffect(() => {
     fetchPairs()
   }, [fetchPairs])
 
   // FR-1: la materia del TP no viaja en el modelo TareaPractica; la resolvemos
-  // desde la comision para poder filtrar el banco por materia (client-side).
+  // desde la comision para pedir el banco de esa materia.
   useEffect(() => {
     let cancelled = false
     listMyComisiones(getToken)
@@ -1383,14 +1388,11 @@ function ComposicionModal({
   const usedIds = new Set(pairs.map((p) => p.ejercicio_id))
   const disponibles = biblioteca.filter((ej) => !usedIds.has(ej.id))
 
-  // Filtro + orden client-side sobre el banco entero (listarTodosLosEjercicios
-  // sigue el cursor hasta el final). Materia: incluye globales (materia_id === null) para
-  // no ocultar el banco compartido. Orden por titulo (legible), no por UUID.
+  // Busqueda + orden client-side sobre el banco de la materia
+  // (listarTodosLosEjercicios sigue el cursor hasta el final). Orden por
+  // titulo (legible), no por UUID.
   const query = search.trim().toLowerCase()
   const visibles = disponibles
-    .filter((ej) =>
-      soloMateria && materiaId ? ej.materia_id === materiaId || ej.materia_id === null : true,
-    )
     .filter((ej) =>
       query
         ? ej.titulo.toLowerCase().includes(query) ||
@@ -1596,19 +1598,7 @@ function ComposicionModal({
 
             {editable && (
               <div className="border-t border-border pt-3 space-y-2">
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-xs text-muted">Agregar desde la biblioteca</p>
-                  {materiaId && (
-                    <label className="inline-flex items-center gap-1.5 text-[11px] text-muted cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={soloMateria}
-                        onChange={(e) => setSoloMateria(e.target.checked)}
-                      />
-                      Solo de esta materia
-                    </label>
-                  )}
-                </div>
+                <p className="text-xs text-muted">Agregar desde la biblioteca</p>
 
                 {/* Buscador por texto (titulo / unidad) */}
                 <div className="relative">
