@@ -96,7 +96,7 @@ def _ratings(n_por_label: int = 15) -> list[dict]:
     filas = []
     for label in ("apropiacion_reflexiva", "apropiacion_superficial", "delegacion_pasiva"):
         for i in range(n_por_label):
-            ep = f"{label[:4]}-{i:02d}"
+            ep = f"{label}-{i:02d}"
             filas += [
                 {"episode_id": ep, "rater_id": "r1", "label": label},
                 {"episode_id": ep, "rater_id": "r2", "label": label},
