@@ -380,7 +380,9 @@ def _setup_sentry(config: ObservabilityConfig) -> None:
         environment=config.environment,
         traces_sample_rate=0.0,  # Usamos OTel para traces, Sentry solo errores
         profiles_sample_rate=0.0,
-        release=os.environ.get("SERVICE_VERSION", "unknown"),
+        # La define cada Dockerfile con el commit del build. Un build sin GIT_SHA
+        # la deja vacia, que no es lo mismo que ausente.
+        release=os.environ.get("SERVICE_VERSION", "").strip() or "unknown",
         # Privacidad: los servicios manejan código y conversaciones de
         # estudiantes (datos de la tesis). Nada de PII ni bodies de request.
         send_default_pii=False,

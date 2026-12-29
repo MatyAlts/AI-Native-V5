@@ -52,4 +52,9 @@ ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1
 
+# Version que informa Sentry. EasyPanel pasa GIT_SHA (el commit) en el build.
+# Al final: si cambia, no invalida la cache de las capas de arriba.
+ARG GIT_SHA=
+ENV SERVICE_VERSION=$GIT_SHA
+
 ENTRYPOINT ["/app/.venv/bin/python", "-m", "uvicorn", "execution_service.runner_main:app", "--host", "0.0.0.0", "--port", "8015"]

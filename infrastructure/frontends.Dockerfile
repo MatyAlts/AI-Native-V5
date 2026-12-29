@@ -103,6 +103,11 @@ RUN sh scripts/check-clerk-key.sh
 COPY scripts/generar-csp.sh scripts/generar-csp.sh
 RUN mkdir /csp && sh scripts/generar-csp.sh > /csp/reporte.conf
 
+# Version para Sentry: si no se cargo VITE_SENTRY_RELEASE, el commit que pasa
+# EasyPanel. Va aca y no arriba para no invalidar la cache del pnpm install.
+ARG GIT_SHA=
+ENV VITE_SENTRY_RELEASE=${VITE_SENTRY_RELEASE:-$GIT_SHA}
+
 # Build de los 4 frontends. Cada uno produce apps/<name>/dist/.
 RUN if [ -z "${VITE_STUDENT_APP_URL:-}" ]; then unset VITE_STUDENT_APP_URL; else export VITE_STUDENT_APP_URL; fi \
  && pnpm --filter @platform/web-admin   build \
