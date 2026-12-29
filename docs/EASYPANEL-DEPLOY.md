@@ -353,14 +353,43 @@ los `ctr-worker-*` (la aplicación y `alembic/env.py` solo leen esa; el
 entrypoint acepta también `CTR_STORE_URL` para esperar a Postgres) y `STORAGE`
 y `S3_*` (con esquema, `http://minio:9000`) al content-service y al
 evaluation-service, con las credenciales de MinIO. En EasyPanel se cargan con
-esos mismos nombres. Cada servicio puede usar su propio usuario de MinIO con
+esos mismos nombres. Cada servicio usa su propio usuario de MinIO:
 `MINIO_EVALUATION_ACCESS_KEY` / `MINIO_EVALUATION_SECRET_KEY` (evaluation-service) y
-`MINIO_CONTENT_ACCESS_KEY` / `MINIO_CONTENT_SECRET_KEY` (content-service): se crea el
-usuario en la consola de MinIO con una política limitada a su bucket
-(`correcciones` o `materials`) y se cargan esas variables. Las cuatro son
-obligatorias: el compose no arranca sin ellas y ningún servicio usa las
-credenciales de administrador de MinIO. Lo que
-todavía no coincide con lo que leen los servicios:
+`MINIO_CONTENT_ACCESS_KEY` / `MINIO_CONTENT_SECRET_KEY` (content-service). Las cuatro
+son obligatorias: el compose no arranca sin ellas y ningún servicio usa las
+credenciales de administrador de MinIO.
+
+**Antes de desplegar esos dos servicios, en este orden.** Si falta el bucket, o el
+usuario no puede crearlo, el servicio arranca sano y los archivos no se guardan:
+solo queda `storage_bucket_no_disponible` en el log.
+
+1. Crear los buckets `materials` y `correcciones`.
+2. Crear cada usuario y darle una política limitada a su bucket.
+3. Cargar las variables (en EasyPanel, como `S3_ACCESS_KEY` / `S3_SECRET_KEY` de cada
+   servicio). Los valores de ejemplo (`CAMBIAR`) se rechazan.
+4. Desplegar.
+
+Pasos 1 y 2 con `mc`, con las cuatro `MINIO_*` y las `MINIO_ROOT_*` exportadas y
+`MINIO_URL` apuntando a MinIO:
+
+```bash
+mc alias set plataforma "$MINIO_URL" "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD"
+crear() { # <bucket> <usuario> <clave>
+  mc mb --ignore-existing "plataforma/$1"
+  cat > "politica-$1.json" <<EOF
+{"Version":"2012-10-17","Statement":[
+ {"Effect":"Allow","Action":["s3:ListBucket","s3:GetBucketLocation"],"Resource":["arn:aws:s3:::$1"]},
+ {"Effect":"Allow","Action":["s3:GetObject","s3:PutObject","s3:DeleteObject"],"Resource":["arn:aws:s3:::$1/*"]}]}
+EOF
+  mc admin policy create plataforma "solo-$1" "politica-$1.json"
+  mc admin user add plataforma "$2" "$3"
+  mc admin policy attach plataforma "solo-$1" --user "$2"
+}
+crear materials "$MINIO_CONTENT_ACCESS_KEY" "$MINIO_CONTENT_SECRET_KEY"
+crear correcciones "$MINIO_EVALUATION_ACCESS_KEY" "$MINIO_EVALUATION_SECRET_KEY"
+```
+
+Lo que todavía no coincide con lo que leen los servicios:
 
 | En el compose | Lo que lee el código |
 |---|---|

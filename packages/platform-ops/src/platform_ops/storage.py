@@ -15,7 +15,6 @@ para una alcance a la otra.
 
 from __future__ import annotations
 
-import contextlib
 import os
 from abc import ABC, abstractmethod
 from typing import Any
@@ -90,8 +89,12 @@ class S3Storage(BaseStorage):
             try:
                 self._client.head_bucket(Bucket=self.bucket)
             except Exception:
-                with contextlib.suppress(Exception):
+                try:
                     self._client.create_bucket(Bucket=self.bucket)
+                except Exception as e:
+                    # No corta: el bucket puede existir y la politica no dejar
+                    # verlo. Pero sin este log los objetos se pierden en silencio.
+                    logger.error("storage_bucket_no_disponible", bucket=self.bucket, error=str(e))
         return self._client
 
     async def put(self, key: str, content: bytes, content_type: str) -> str:
@@ -141,6 +144,13 @@ logger = structlog.get_logger()
 
 # Usuario y clave con los que arranca un MinIO sin configurar. Solo desarrollo.
 _CREDENCIAL_DE_FABRICA = "minioadmin"
+# Prefijos de los valores de ejemplo de los archivos `*.example`.
+_PREFIJOS_DE_EJEMPLO = ("CAMBIAR", "CHANGE_ME")
+
+
+def es_credencial_de_relleno(valor: str) -> bool:
+    """Vacia, la de fabrica de MinIO o un valor de ejemplo sin reemplazar."""
+    return valor in ("", _CREDENCIAL_DE_FABRICA) or valor.upper().startswith(_PREFIJOS_DE_EJEMPLO)
 
 
 def _credenciales_s3(environment: str) -> tuple[str, str]:
@@ -155,13 +165,13 @@ def _credenciales_s3(environment: str) -> tuple[str, str]:
     nombres = ("S3_ACCESS_KEY", "S3_SECRET_KEY")
     valores = [os.environ.get(n, "") for n in nombres]
     de_desarrollo = [
-        n for n, v in zip(nombres, valores, strict=True) if v in ("", _CREDENCIAL_DE_FABRICA)
+        n for n, v in zip(nombres, valores, strict=True) if es_credencial_de_relleno(v)
     ]
     if de_desarrollo:
         exigir_configuracion(
             "storage S3",
             environment,
-            [f"{n}: falta o es la de fabrica de MinIO" for n in de_desarrollo],
+            [f"{n}: falta, es la de fabrica de MinIO o es de ejemplo" for n in de_desarrollo],
         )
         logger.warning("storage_s3_con_credenciales_de_desarrollo", variables=de_desarrollo)
     access_key, secret_key = (v or _CREDENCIAL_DE_FABRICA for v in valores)
