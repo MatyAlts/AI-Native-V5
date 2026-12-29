@@ -12,6 +12,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from platform_observability.arranque import es_desarrollo
 from sqlalchemy.exc import IntegrityError
 
 from evaluation_service.config import settings
@@ -41,9 +42,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     #
     # Se cae al arrancar y no se auto-corrige: apagarlo solo dejaría el flag
     # prendido en el env, y el próximo deploy lo repetiría.
-    if settings.activeia_mock_escritura and settings.environment == "production":
+    if settings.activeia_mock_escritura and not es_desarrollo(settings.environment):
         raise RuntimeError(
-            "ACTIVEIA_MOCK_ESCRITURA está prendido con ENVIRONMENT=production. "
+            "ACTIVEIA_MOCK_ESCRITURA está prendido fuera de desarrollo. "
             "Es un simulador: marca rúbricas como sincronizadas sin haberlas "
             "enviado. Apagalo o cambiá el environment."
         )

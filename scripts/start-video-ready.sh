@@ -29,6 +29,9 @@ log_ok()   { echo -e "${GREEN}[OK]${NC} $1"; }
 log_warn() { echo -e "${YELLOW}[--]${NC} $1"; }
 log_err()  { echo -e "${RED}[FAIL]${NC} $1"; }
 
+# Sin ENVIRONMENT los servicios asumen produccion y no arrancan el stack local.
+export ENVIRONMENT="${ENVIRONMENT:-development}"
+
 echo "==> 1/5 Verificando infra Docker ..."
 if ! docker ps --format '{{.Names}}' | grep -q "platform-postgres"; then
   log_warn "Infra Docker no esta arriba. Levantando ..."
