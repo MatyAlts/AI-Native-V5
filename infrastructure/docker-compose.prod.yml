@@ -258,8 +258,9 @@ services:
       # Nunca "true" en produccion: acepta X-* sin token (impersonacion).
       DEV_TRUST_HEADERS: "false"
       # Firma de los headers de identidad (mismo valor que en los servicios).
+      # Obligatorio: fuera de desarrollo el gateway no arranca sin el.
       # EMIT_LEGACY=false deja de mandar ademas la firma vieja.
-      GATEWAY_SHARED_SECRET: ${GATEWAY_SHARED_SECRET:-}
+      GATEWAY_SHARED_SECRET: ${GATEWAY_SHARED_SECRET:?GATEWAY_SHARED_SECRET requerido (openssl rand -base64 32)}
       GATEWAY_EMIT_LEGACY_SIGNATURE: ${GATEWAY_EMIT_LEGACY_SIGNATURE:-true}
       # true: sin email_verified en el token no se entra (401). Prender despues
       # de agregar el claim en Clerk (docs/runbooks/activar-email-verificado-y-firma-v2.md).
@@ -304,9 +305,9 @@ services:
       LOG_FORMAT: json
       OTEL_EXPORTER_OTLP_ENDPOINT: ""
       OTEL_SERVICE_NAME_PREFIX: platform
-      # Firma del gateway (version 2, ANV5-AUTH-002). Secreto vacio: nadie firma
-      # ni exige, como antes. Con secreto, el servicio exige la firma o el token
-      # interno. ACCEPT_LEGACY=false deja de aceptar la firma vieja.
+      # Firma del gateway (version 2, ANV5-AUTH-002). Con secreto y en produccion
+      # el servicio exige la firma o un token interno.
+      # ACCEPT_LEGACY=false deja de aceptar la firma vieja.
       GATEWAY_SHARED_SECRET: ${GATEWAY_SHARED_SECRET:-}
       GATEWAY_SIGNATURE_ACCEPT_LEGACY: ${GATEWAY_SIGNATURE_ACCEPT_LEGACY:-true}
       REQUIRE_GATEWAY_SIGNATURE: ${REQUIRE_GATEWAY_SIGNATURE:-}
@@ -338,9 +339,9 @@ services:
       LOG_FORMAT: json
       OTEL_EXPORTER_OTLP_ENDPOINT: ""
       OTEL_SERVICE_NAME_PREFIX: platform
-      # Firma del gateway (version 2, ANV5-AUTH-002). Secreto vacio: nadie firma
-      # ni exige, como antes. Con secreto, el servicio exige la firma o el token
-      # interno. ACCEPT_LEGACY=false deja de aceptar la firma vieja.
+      # Firma del gateway (version 2, ANV5-AUTH-002). Con secreto y en produccion
+      # el servicio exige la firma o un token interno.
+      # ACCEPT_LEGACY=false deja de aceptar la firma vieja.
       GATEWAY_SHARED_SECRET: ${GATEWAY_SHARED_SECRET:-}
       GATEWAY_SIGNATURE_ACCEPT_LEGACY: ${GATEWAY_SIGNATURE_ACCEPT_LEGACY:-true}
       REQUIRE_GATEWAY_SIGNATURE: ${REQUIRE_GATEWAY_SIGNATURE:-}
@@ -378,9 +379,9 @@ services:
       LOG_FORMAT: json
       OTEL_EXPORTER_OTLP_ENDPOINT: ""
       OTEL_SERVICE_NAME_PREFIX: platform
-      # Firma del gateway (version 2, ANV5-AUTH-002). Secreto vacio: nadie firma
-      # ni exige, como antes. Con secreto, el servicio exige la firma o el token
-      # interno. ACCEPT_LEGACY=false deja de aceptar la firma vieja.
+      # Firma del gateway (version 2, ANV5-AUTH-002). Con secreto y en produccion
+      # el servicio exige la firma o un token interno.
+      # ACCEPT_LEGACY=false deja de aceptar la firma vieja.
       GATEWAY_SHARED_SECRET: ${GATEWAY_SHARED_SECRET:-}
       GATEWAY_SIGNATURE_ACCEPT_LEGACY: ${GATEWAY_SIGNATURE_ACCEPT_LEGACY:-true}
       REQUIRE_GATEWAY_SIGNATURE: ${REQUIRE_GATEWAY_SIGNATURE:-}
@@ -410,9 +411,9 @@ services:
       LOG_FORMAT: json
       OTEL_EXPORTER_OTLP_ENDPOINT: ""
       OTEL_SERVICE_NAME_PREFIX: platform
-      # Firma del gateway (version 2, ANV5-AUTH-002). Secreto vacio: nadie firma
-      # ni exige, como antes. Con secreto, el servicio exige la firma o el token
-      # interno. ACCEPT_LEGACY=false deja de aceptar la firma vieja.
+      # Firma del gateway (version 2, ANV5-AUTH-002). Con secreto y en produccion
+      # el servicio exige la firma o un token interno.
+      # ACCEPT_LEGACY=false deja de aceptar la firma vieja.
       GATEWAY_SHARED_SECRET: ${GATEWAY_SHARED_SECRET:-}
       GATEWAY_SIGNATURE_ACCEPT_LEGACY: ${GATEWAY_SIGNATURE_ACCEPT_LEGACY:-true}
       REQUIRE_GATEWAY_SIGNATURE: ${REQUIRE_GATEWAY_SIGNATURE:-}
@@ -448,9 +449,9 @@ services:
       LOG_FORMAT: json
       OTEL_EXPORTER_OTLP_ENDPOINT: ""
       OTEL_SERVICE_NAME_PREFIX: platform
-      # Firma del gateway (version 2, ANV5-AUTH-002). Secreto vacio: nadie firma
-      # ni exige, como antes. Con secreto, el servicio exige la firma o el token
-      # interno. ACCEPT_LEGACY=false deja de aceptar la firma vieja.
+      # Firma del gateway (version 2, ANV5-AUTH-002). Con secreto y en produccion
+      # el servicio exige la firma o un token interno.
+      # ACCEPT_LEGACY=false deja de aceptar la firma vieja.
       GATEWAY_SHARED_SECRET: ${GATEWAY_SHARED_SECRET:-}
       GATEWAY_SIGNATURE_ACCEPT_LEGACY: ${GATEWAY_SIGNATURE_ACCEPT_LEGACY:-true}
       REQUIRE_GATEWAY_SIGNATURE: ${REQUIRE_GATEWAY_SIGNATURE:-}
@@ -500,9 +501,9 @@ services:
       LOG_FORMAT: json
       OTEL_EXPORTER_OTLP_ENDPOINT: ""
       OTEL_SERVICE_NAME_PREFIX: platform
-      # Firma del gateway (version 2, ANV5-AUTH-002). Secreto vacio: nadie firma
-      # ni exige, como antes. Con secreto, el servicio exige la firma o el token
-      # interno. ACCEPT_LEGACY=false deja de aceptar la firma vieja.
+      # Firma del gateway (version 2, ANV5-AUTH-002). Con secreto y en produccion
+      # el servicio exige la firma o un token interno.
+      # ACCEPT_LEGACY=false deja de aceptar la firma vieja.
       GATEWAY_SHARED_SECRET: ${GATEWAY_SHARED_SECRET:-}
       GATEWAY_SIGNATURE_ACCEPT_LEGACY: ${GATEWAY_SIGNATURE_ACCEPT_LEGACY:-true}
       REQUIRE_GATEWAY_SIGNATURE: ${REQUIRE_GATEWAY_SIGNATURE:-}
@@ -534,9 +535,9 @@ services:
       LOG_FORMAT: json
       OTEL_EXPORTER_OTLP_ENDPOINT: ""
       OTEL_SERVICE_NAME_PREFIX: platform
-      # Firma del gateway (version 2, ANV5-AUTH-002). Secreto vacio: nadie firma
-      # ni exige, como antes. Con secreto, el servicio exige la firma o el token
-      # interno. ACCEPT_LEGACY=false deja de aceptar la firma vieja.
+      # Firma del gateway (version 2, ANV5-AUTH-002). Con secreto y en produccion
+      # el servicio exige la firma o un token interno.
+      # ACCEPT_LEGACY=false deja de aceptar la firma vieja.
       GATEWAY_SHARED_SECRET: ${GATEWAY_SHARED_SECRET:-}
       GATEWAY_SIGNATURE_ACCEPT_LEGACY: ${GATEWAY_SIGNATURE_ACCEPT_LEGACY:-true}
       REQUIRE_GATEWAY_SIGNATURE: ${REQUIRE_GATEWAY_SIGNATURE:-}
@@ -575,9 +576,9 @@ services:
       LOG_FORMAT: json
       OTEL_EXPORTER_OTLP_ENDPOINT: ""
       OTEL_SERVICE_NAME_PREFIX: platform
-      # Firma del gateway (version 2, ANV5-AUTH-002). Secreto vacio: nadie firma
-      # ni exige, como antes. Con secreto, el servicio exige la firma o el token
-      # interno. ACCEPT_LEGACY=false deja de aceptar la firma vieja.
+      # Firma del gateway (version 2, ANV5-AUTH-002). Con secreto y en produccion
+      # el servicio exige la firma o un token interno.
+      # ACCEPT_LEGACY=false deja de aceptar la firma vieja.
       GATEWAY_SHARED_SECRET: ${GATEWAY_SHARED_SECRET:-}
       GATEWAY_SIGNATURE_ACCEPT_LEGACY: ${GATEWAY_SIGNATURE_ACCEPT_LEGACY:-true}
       REQUIRE_GATEWAY_SIGNATURE: ${REQUIRE_GATEWAY_SIGNATURE:-}
@@ -604,9 +605,9 @@ services:
       LOG_FORMAT: json
       OTEL_EXPORTER_OTLP_ENDPOINT: ""
       OTEL_SERVICE_NAME_PREFIX: platform
-      # Firma del gateway (version 2, ANV5-AUTH-002). Secreto vacio: nadie firma
-      # ni exige, como antes. Con secreto, el servicio exige la firma o el token
-      # interno. ACCEPT_LEGACY=false deja de aceptar la firma vieja.
+      # Firma del gateway (version 2, ANV5-AUTH-002). Con secreto y en produccion
+      # el servicio exige la firma o un token interno.
+      # ACCEPT_LEGACY=false deja de aceptar la firma vieja.
       GATEWAY_SHARED_SECRET: ${GATEWAY_SHARED_SECRET:-}
       GATEWAY_SIGNATURE_ACCEPT_LEGACY: ${GATEWAY_SIGNATURE_ACCEPT_LEGACY:-true}
       REQUIRE_GATEWAY_SIGNATURE: ${REQUIRE_GATEWAY_SIGNATURE:-}

@@ -73,7 +73,8 @@ def test_el_compose_le_pasa_la_firma_al_servicio(servicio: str) -> None:
 def test_el_compose_le_pasa_las_variables_al_api_gateway() -> None:
     entorno = COMPOSE["services"]["api-gateway"]["environment"]
 
-    assert entorno["GATEWAY_SHARED_SECRET"] == "${GATEWAY_SHARED_SECRET:-}"
+    # Obligatorio: fuera de desarrollo el gateway no arranca sin secreto.
+    assert entorno["GATEWAY_SHARED_SECRET"].startswith("${GATEWAY_SHARED_SECRET:?")
     assert entorno["GATEWAY_EMIT_LEGACY_SIGNATURE"] == "${GATEWAY_EMIT_LEGACY_SIGNATURE:-true}"
     assert entorno["EMAIL_VERIFIED_REQUIRED"] == "${EMAIL_VERIFIED_REQUIRED:-false}"
     assert entorno["JWT_EMAIL_VERIFIED_CLAIM"] == "${JWT_EMAIL_VERIFIED_CLAIM:-email_verified}"
@@ -110,21 +111,82 @@ def _headers_del_gateway(*, con_v2: bool) -> dict[str, str]:
     return headers
 
 
-@pytest.mark.parametrize("servicio", sorted(SERVICIOS))
-def test_con_la_firma_vieja_apagada_por_variable_entra_la_nueva(
-    servicio: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    modulo, dependencia = SERVICIOS[servicio]
+def _ajustar(servicio: str, monkeypatch: pytest.MonkeyPatch, *, exigida_a_mano: bool) -> Any:
+    """Carga el `Settings` del servicio como en producción, con la firma vieja apagada."""
+    modulo = SERVICIOS[servicio][0]
     paquete = servicio.replace("-", "_")
     config = importlib.import_module(f"{paquete}.config")
     monkeypatch.setenv("GATEWAY_SIGNATURE_ACCEPT_LEGACY", "false")
     monkeypatch.setenv("GATEWAY_SHARED_SECRET", SECRETO)
-    monkeypatch.setenv("REQUIRE_GATEWAY_SIGNATURE", "true")
+    if exigida_a_mano:
+        monkeypatch.setenv("REQUIRE_GATEWAY_SIGNATURE", "true")
+    else:
+        monkeypatch.delenv("REQUIRE_GATEWAY_SIGNATURE", raising=False)
+    # Explícito: no depende del default de ENVIRONMENT de cada servicio. Las
+    # demás son las que algunos exigen para arrancar fuera de desarrollo.
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    monkeypatch.setenv("INTERNAL_SERVICE_TOKEN", "token-interno-para-tests")
+    for base in ("ACADEMIC_DB_URL", "CTR_STORE_URL", "CTR_DB_URL", "CLASSIFIER_DB_URL"):
+        monkeypatch.setenv(base, "postgresql+asyncpg://u:p@db:5432/x")
+    monkeypatch.setenv("CONTENT_DB_URL", "postgresql+asyncpg://u:p@db:5432/x")
+    monkeypatch.setenv("ACADEMIC_SERVICE_URL", "http://academic-service:8002")
+    monkeypatch.setenv("S3_ACCESS_KEY", "clave-propia")
+    monkeypatch.setenv("S3_SECRET_KEY", "secreto-propio-para-tests")
+    monkeypatch.setenv("EXPORT_WORKER_SALT", "salt-propia-para-tests")
     ajustes: Any = config.Settings()
     assert ajustes.gateway_signature_accept_legacy is False
     # analytics-service lee `config.settings` en cada pedido; el resto lo importa.
     auth = importlib.import_module(modulo)
     monkeypatch.setattr(auth if hasattr(auth, "settings") else config, "settings", ajustes)
+    return ajustes
+
+
+@pytest.mark.parametrize("exigida_a_mano", [True, False])
+@pytest.mark.parametrize("servicio", sorted(SERVICIOS))
+def test_con_la_firma_vieja_apagada_por_variable_entra_la_nueva(
+    servicio: str, exigida_a_mano: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    modulo, dependencia = SERVICIOS[servicio]
+    _ajustar(servicio, monkeypatch, exigida_a_mano=exigida_a_mano)
 
     assert _pedir(modulo, dependencia, _headers_del_gateway(con_v2=True)) == 200
     assert _pedir(modulo, dependencia, _headers_del_gateway(con_v2=False)) == 401
+
+
+# servicio -> pedido de la comprobación negativa del runbook (paso B.3)
+RUTAS_DEL_RUNBOOK = {
+    "academic-service": ("GET", 8002, "/api/v1/universidades/mine"),
+    "ai-gateway": ("GET", 8011, "/api/v1/byok/keys"),
+    "analytics-service": ("GET", 8005, "/api/v1/analytics/interrater/aggregate"),
+    "classifier-service": ("GET", 8008, "/api/v1/classifications/aggregated"),
+    "content-service": ("GET", 8009, "/api/v1/materiales"),
+    "ctr-service": ("GET", 8007, "/api/v1/episodes/00000000-0000-0000-0000-000000000000"),
+    "evaluation-service": ("GET", 8004, "/api/v1/entregas"),
+    "execution-service": ("GET", 8013, "/api/v1/executions/00000000-0000-0000-0000-000000000000"),
+    "governance-service": ("GET", 8010, "/api/v1/active_configs"),
+    "integrity-attestation-service": ("POST", 8012, "/api/v1/attestations"),
+    "tutor-service": ("GET", 8006, "/api/v1/episodes/orden-libre"),
+}
+
+
+@pytest.mark.parametrize("servicio", sorted(SERVICIOS))
+def test_la_comprobacion_negativa_del_runbook_da_401(
+    servicio: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    metodo, puerto, ruta = RUTAS_DEL_RUNBOOK[servicio]
+    runbook = (RAIZ / "docs" / "runbooks" / "activar-email-verificado-y-firma-v2.md").read_text(
+        encoding="utf-8"
+    )
+    assert f"{metodo} {servicio}:{puerto}{ruta}" in runbook
+    app = importlib.import_module(f"{servicio.replace('-', '_')}.main").app
+    _ajustar(servicio, monkeypatch, exigida_a_mano=False)
+    sin_firma = {
+        "X-User-Id": str(uuid4()),
+        "X-Tenant-Id": str(uuid4()),
+        "X-User-Email": "cualquiera@utn.edu.ar",
+        "X-User-Roles": "superadmin",
+    }
+
+    respuesta = TestClient(app).request(metodo, ruta, headers=sin_firma)
+
+    assert respuesta.status_code == 401, respuesta.text
