@@ -112,11 +112,20 @@ El procedimiento completo está en la [sección 12](#12-runbook-estudio-de-codif
 | `GET` | `/api/v1/classifier/config-hash` | `{classifier_config_hash, tree_version}` vigentes. Lo llama academic-service. |
 | `GET` | `/` | Nombre, versión y `build_marker`. |
 
+### Clasificación en segundo plano
+
+El `POST /classify_episode/{id}` no espera al juez. Verifica el acceso y la traza en el CTR, anota el episodio en `clasificaciones_pendientes` (`anotar_por_clasificar`, que reabre un `descartado` o `clasificado`), lanza la clasificación en `services/segundo_plano.py` y responde 202. El reintento del cliente recibe el 200 cuando la fila está guardada.
+
+- La cola vive en memoria y corre hasta `CLASIFICACION_LOCK_CONEXIONES` a la vez por proceso. Si el proceso se reinicia, el barrido retoma los `pendiente`.
+- Si no se puede llamar al juez (gateway caído, timeout, presupuesto agotado) no se guarda ninguna fila: queda `pendiente` y el barrido reintenta durante `JUEZ_REINTENTO_MAX_HORAS`. Después guarda la etiqueta provisoria con `needs_review`. Un veredicto que no decide va a revisión humana enseguida, como siempre.
+- El rol `classifier_worker` (`reclassify_all.py`, `reclassify-legacy-106.py`) espera el resultado en el pedido, 201. Lo mismo si no se pudo anotar el pendiente.
+- `CLASIFICACION_EN_SEGUNDO_PLANO=false` vuelve a esperar al juez dentro del pedido.
+
 ### Tarea de fondo: el barrido (HU-051)
 
 No hay worker que escuche `episodio_cerrado` ni consumer de Redis Streams. Además del POST, `main.lifespan` arranca `services/barrido.py::bucle` (si `BARRIDO_HABILITADO`), que cada `BARRIDO_INTERVALO_SEGUNDOS` y por tenant:
 
-1. Toma los `pendiente` más viejos de `clasificaciones_pendientes` (hasta `BARRIDO_LOTE_MAXIMO`) y los clasifica por `clasificar_episodio`. Los que superan `BARRIDO_PENDIENTE_MAX_DIAS` pasan a `descartado`.
+1. Toma los `pendiente` más viejos de `clasificaciones_pendientes` (hasta `BARRIDO_LOTE_MAXIMO`) y los clasifica por `clasificar_episodio`. Los que superan `BARRIDO_PENDIENTE_MAX_DIAS` pasan a `descartado`, salvo que lo que falle sea el juez. Saltea los que ya están en curso en el proceso y, tras 3 fallos seguidos del juez, deja el resto para la próxima pasada.
 2. Recalcula la última fila de máquina de la configuración vigente de los episodios clasificados en las últimas 48 h (`VENTANA_RECALCULO_HORAS`) cuya traza creció. Una fila ya revisada no se vuelve a pedir antes de `BARRIDO_REVISAR_CADA_SEGUNDOS`. Filas sin `eventos_vistos` y de otro hash no entran.
 
 Frente al CTR usa la cuenta de servicio `BARRIDO_SERVICE_USER_ID = 00000000-0000-0000-0000-0000000000b5` con rol `classifier_worker`. Con RLS forzado la base no puede listar tenants: salen de `BARRIDO_TENANT_IDS` más los que hacen un POST en el proceso (`services/pendientes.py::registrar_tenant`). No cubre un cierre cuyo POST nunca llegó.
@@ -197,6 +206,8 @@ Después, en el handler, el juez LLM puede reemplazar la etiqueta (sección 6) y
 | `CLASIFICACION_LOCK_CONEXIONES` | `12` | Conexiones a `classifier_db` reservadas para los locks por episodio, aparte del pool de trabajo (8). Es el tope de clasificaciones simultáneas por proceso |
 | `LEXICAL_ANOTACION_OVERRIDE_ENABLED` | `false` | Override léxico de `anotacion_creada` ([ADR-045](../adr/045-event-labeler-lexical-skeleton-feature-flag.md)) |
 | `GUARDRAIL_MODIFIER_ENABLED` | `false` | Modificador por guardrails ([ADR-052](../adr/052-guardrail-modifier-skeleton-feature-flag.md)) |
+| `CLASIFICACION_EN_SEGUNDO_PLANO` | `true` | El POST responde 202 y clasifica por detrás |
+| `JUEZ_REINTENTO_MAX_HORAS` | `24` | Cuánto se reintenta si no se puede llamar al juez, antes de guardar la etiqueta provisoria para revisión humana |
 | `BARRIDO_HABILITADO` | `true` | Arranca el barrido |
 | `BARRIDO_INTERVALO_SEGUNDOS` | `300` | Período del barrido |
 | `BARRIDO_PENDIENTE_MAX_DIAS` | `7` | Vencimiento de un pendiente |

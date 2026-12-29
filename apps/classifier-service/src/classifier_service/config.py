@@ -149,6 +149,16 @@ class Settings(AjustesIdentidadServicios, BaseSettings):
     # no entran esperan su turno y, pasado el plazo de arriba, van al barrido.
     clasificacion_lock_conexiones: int = Field(default=12, gt=0)
 
+    # El POST del cierre responde 202 enseguida y la clasificación corre por
+    # detrás (`services/segundo_plano.py`). Con False vuelve a esperar al juez
+    # dentro del pedido. El rol `classifier_worker` (reclasificación masiva)
+    # espera siempre: necesita el resultado.
+    clasificacion_en_segundo_plano: bool = True
+    # Si no se puede llamar al juez, el episodio queda pendiente y el barrido
+    # reintenta durante estas horas. Después se guarda la etiqueta provisoria
+    # con `needs_review`, para revisión humana.
+    juez_reintento_max_horas: int = Field(default=24, ge=0)
+
     # ── Barrido de pendientes (HU-051, `services/barrido.py`) ────────────────
     # Reintenta los episodios a los que el POST respondió 202 (el CTR no había
     # guardado el cierre) y recalcula las clasificaciones de las últimas 48 h

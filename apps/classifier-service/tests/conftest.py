@@ -50,3 +50,12 @@ def lock_de_episodio_en_memoria(request: pytest.FixtureRequest, monkeypatch: pyt
 
     monkeypatch.setattr(lock_episodio, "lock_de_episodio", _lock)
     yield locks
+
+
+@pytest.fixture(autouse=True)
+def clasificacion_dentro_del_pedido(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Por defecto el POST espera el resultado: las pruebas del camino de
+    clasificación miran la fila apenas responde. El modo real (segundo plano)
+    lo prenden las suyas, en `integration/test_clasificacion_segundo_plano_db.py`.
+    """
+    monkeypatch.setattr(settings, "clasificacion_en_segundo_plano", False)

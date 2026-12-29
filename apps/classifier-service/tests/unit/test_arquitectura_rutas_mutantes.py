@@ -41,7 +41,7 @@ RUTAS: dict[str, Control] = {
     # ── Clasificación y revisión ──────────────────────────────────────
     "POST /api/v1/classify_episode/{episode_id}": Membresia(
         "_fetch_episode_from_ctr",
-        en="classifier_service.routes.classify_ep:clasificar_episodio",
+        en="classifier_service.routes.classify_ep:_preparar",
     ),
     "POST /api/v1/classifications/{episode_id}/review": _DOCENTE_DE_LA_COMISION,
     "POST /api/v1/interrater/ratings": _DOCENTE_DE_LA_COMISION,

@@ -21,6 +21,11 @@ Una pasada (`barrer(tenant_id)`) hace dos cosas, en este orden:
    cae acá a propósito: un abandonado puede retomarse (vuelve a `open`), así
    que no se lo clasifica a medias; si el alumno lo retoma y lo cierra, el
    POST de ese cierre lo clasifica.
+   Si no se puede llamar al juez, tampoco se guarda nada: queda 'pendiente' y
+   se reintenta durante `juez_reintento_max_horas`. Vencido ese plazo se guarda
+   la etiqueta provisoria con `needs_review` (nunca se descarta por el juez).
+   Los que está clasificando este proceso (`services/segundo_plano.py`) se
+   saltean.
 2. **Recálculo** (C03, N02): la última fila de máquina de la configuración
    vigente de cada episodio, CON `eventos_vistos` y `classified_at` de las
    últimas 48 h. Si el CTR tiene más eventos hasta el `episodio_cerrado`
@@ -63,6 +68,7 @@ from classifier_service.auth import User
 from classifier_service.config import settings
 from classifier_service.db import tenant_session
 from classifier_service.routes import classify_ep
+from classifier_service.services import segundo_plano
 from classifier_service.services.pendientes import TABLA
 
 logger = logging.getLogger(__name__)
@@ -71,6 +77,9 @@ BARRIDO_SERVICE_USER_ID = UUID("00000000-0000-0000-0000-0000000000b5")
 BARRIDO_EMAIL = "barrido@classifier-service.internal"
 BARRIDO_ROL = "classifier_worker"
 VENTANA_RECALCULO_HORAS = 48
+# Con el juez caído cada intento puede tardar minutos. Tras estos fallos
+# seguidos la pasada deja el resto de los pendientes para la próxima.
+FALLOS_DEL_JUEZ_PARA_CORTAR = 3
 
 # Fila de `classifications` -> último `time.monotonic()` en que se le pidió la
 # traza al CTR. Acota la carga del recálculo (ver docstring del módulo).
@@ -96,14 +105,15 @@ def _registrar_falla(episode_id: UUID, exc: Exception) -> None:
         logger.exception("barrido_episodio_fallo", extra={"episode_id": str(episode_id)})
 
 
-async def _pendientes(tenant_id: UUID, lote: int, max_dias: int) -> list[Any]:
+async def _pendientes(tenant_id: UUID, lote: int, max_dias: int, juez_max_horas: int) -> list[Any]:
     async with tenant_session(tenant_id) as s:
         r = await s.execute(
             text(
-                f"SELECT episode_id, creado_at < now() - make_interval(days => :d) AS vencido "
+                f"SELECT episode_id, creado_at < now() - make_interval(days => :d) AS vencido, "
+                "creado_at < now() - make_interval(hours => :h) AS juez_vencido "
                 f"FROM {TABLA} WHERE estado = 'pendiente' ORDER BY actualizado_at, id LIMIT :n"
             ),
-            {"d": max_dias, "n": lote},
+            {"d": max_dias, "h": juez_max_horas, "n": lote},
         )
         return list(r.all())
 
@@ -153,12 +163,21 @@ async def barrer(tenant_id: UUID) -> dict[str, int]:
     cuenta = {"clasificados": 0, "siguen_pendientes": 0, "descartados": 0, "recalculados": 0}
     vistos_en_esta_pasada: set[UUID] = set()
 
-    for fila in await _pendientes(tenant_id, lote, settings.barrido_pendiente_max_dias):
+    fallos_seguidos = 0
+    for fila in await _pendientes(
+        tenant_id, lote, settings.barrido_pendiente_max_dias, settings.juez_reintento_max_horas
+    ):
         episode_id, vencido = UUID(str(fila.episode_id)), bool(fila.vencido)
         vistos_en_esta_pasada.add(episode_id)
+        if segundo_plano.en_curso(tenant_id, episode_id):
+            continue
+        juez_fallo = False
         try:
-            res = await classify_ep.clasificar_episodio(episode_id, user)
+            res = await classify_ep.clasificar_episodio(
+                episode_id, user, reintentar_juez=not fila.juez_vencido
+            )
             clasificado = res.clasificacion is not None
+            juez_fallo = res.juez_fallo
         except Exception as exc:
             # CTR caído, 404 porque la cola tampoco guardó la apertura, o un
             # episodio que rompe la clasificación: se registra y la pasada
@@ -168,13 +187,17 @@ async def barrer(tenant_id: UUID) -> dict[str, int]:
         if clasificado:
             await _marcar(tenant_id, episode_id, "clasificado")
             cuenta["clasificados"] += 1
-        elif vencido:
+        elif vencido and not juez_fallo:
             await _marcar(tenant_id, episode_id, "descartado")
             cuenta["descartados"] += 1
             logger.warning("barrido_pendiente_descartado", extra={"episode_id": str(episode_id)})
         else:
             await _marcar(tenant_id, episode_id, "pendiente")
             cuenta["siguen_pendientes"] += 1
+        fallos_seguidos = fallos_seguidos + 1 if juez_fallo else 0
+        if fallos_seguidos >= FALLOS_DEL_JUEZ_PARA_CORTAR:
+            logger.warning("barrido_juez_caido", extra={"tenant_id": str(tenant_id)})
+            break
 
     ahora = time.monotonic()
     espera = settings.barrido_revisar_cada_segundos

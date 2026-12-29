@@ -61,6 +61,7 @@ from __future__ import annotations
 
 import json
 import sys
+import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import cast
@@ -313,6 +314,21 @@ def _cleanup_episode(episode_id: UUID) -> None:
     )
 
 
+def _clasificar_y_esperar(
+    client: httpx.Client, episode_id: UUID, headers: dict[str, str]
+) -> httpx.Response:
+    """El primer POST responde 202 y clasifica por detrás; se reintenta, como
+    la web del alumno, hasta el 200 con la fila guardada."""
+    ruta = f"/api/v1/classify_episode/{episode_id}"
+    resp = client.post(ruta, headers=headers)
+    assert resp.status_code == 202, resp.text[:400]
+    limite = time.monotonic() + 30
+    while resp.status_code == 202 and time.monotonic() < limite:
+        time.sleep(0.5)
+        resp = client.post(ruta, headers=headers)
+    return resp
+
+
 @pytest.mark.smoke
 def test_episodio_deriva_a_revision_aparece_en_cola_docente_revisa_sale_con_historial(
     client: httpx.Client,
@@ -347,9 +363,9 @@ def test_episodio_deriva_a_revision_aparece_en_cola_docente_revisa_sale_con_hist
         )
 
         # 2. Clasificar bajo el router real.
-        classify_resp = client.post(f"/api/v1/classify_episode/{episode_id}", headers=headers)
-        assert classify_resp.status_code == 201, (
-            f"POST classify_episode debería 201 para un episodio nuevo. "
+        classify_resp = _clasificar_y_esperar(client, episode_id, headers)
+        assert classify_resp.status_code == 200, (
+            f"el episodio debería quedar clasificado en segundo plano. "
             f"status={classify_resp.status_code} body={classify_resp.text[:400]}\n\n"
             f"classifier-service.log:\n{tail_log('classifier-service')}"
         )

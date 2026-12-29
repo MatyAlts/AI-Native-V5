@@ -337,7 +337,9 @@ Ninguno va en disco, en logs ni en el repo.
 - **classifier-service, barrido (HU-051)**: `BARRIDO_TENANT_IDS` es una lista
   JSON de UUID (`'["<uuid-del-tenant>"]'`). Con RLS forzado no se pueden listar
   tenants desde la base; sin la variable, un tenant entra al barrido recién con
-  su primer `POST /classify_episode` después de cada reinicio.
+  su primer `POST /classify_episode` después de cada reinicio. Tiene que estar
+  cargada: el cierre se clasifica en segundo plano y, si el servicio se
+  reinicia a mitad, el barrido es el que retoma los pendientes.
 - **governance-service**: si el prompt pedido no existe en `PROMPTS_REPO_PATH`,
   el tutor devuelve 500 al abrir un episodio. Los prompts vigentes están en
   `ai-native-prompts/` (los de `infrastructure/prompts/` son una copia vieja
