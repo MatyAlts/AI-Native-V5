@@ -245,6 +245,7 @@ Cosas que parecen gaps si no leés bien — están cerradas y verificadas:
 ## CI y deploy
 
 - **Estrategia de deploy por servicio** (ADR-015): servicios HTTP → blue-green atómico; workers CTR → rolling (preserva invariante single-writer por partición). Canary de `tutor-service` con Argo Rollouts y rollback automático si `ctr_episodes_integrity_compromised_total` incrementa.
+- **El borrador lo entrega y lo marca solo su dueño** (ANV5-AUTHZ-012, HU-122): `POST /api/v1/entregas/{id}/submit` y `PATCH /api/v1/entregas/{id}/ejercicio/{orden}` exigen `entrega.student_pseudonym == user.id` (`evaluation_service/routes/entregas.py::_assert_es_el_dueno`, el último control de las dos rutas). Nadie más pasa: ni el staff de la comisión ni la supervisión (`superadmin`, `docente_admin`). Quien no ve la entrega recibe el 404 de `_assert_comision_visible`; quien la ve y no es el dueño, 403. El rechazo llega antes de cualquier escritura y de la verificación en segundo plano (ADR-066). El docente en «Ver como alumno» sobre SU entrega pasa, porque es el dueño. Reabrir ejercicios es `POST /{id}/return`, no este PATCH. Lo fija `tests/unit/test_alumno_no_entra_como_docente.py` (clase `Cerrada` y `test_hu122_*`).
 
 ## Gotchas de entorno
 

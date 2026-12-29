@@ -40,6 +40,7 @@ from evaluation_service.services.correccion_pre_ejecucion import (
     ResultadoTests,
 )
 from evaluation_service.services.origen_pruebas import con_origen, sin_verificar, verificado
+from fastapi import HTTPException
 from starlette.background import BackgroundTasks
 
 TENANT = UUID("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa")
@@ -226,17 +227,50 @@ async def test_el_submit_anota_lo_pendiente_y_commitea_antes_de_disparar() -> No
 
 
 async def test_la_verificacion_corre_con_la_identidad_del_alumno_dueno() -> None:
-    """Aunque entregue un docente, la corrida es del alumno y de su tenant."""
+    """La corrida es del alumno y de su tenant, sin los roles de quien entrega.
+
+    Desde HU-122 solo entrega el dueño (un docente ajeno recibe 403/404), así
+    que el caso que queda es una cuenta con `docente` que entrega SU entrega
+    («Ver como alumno»; con Clerk toda cuenta trae `docente`): la corrida no
+    hereda esos roles, va solo con `estudiante` y `correccion_ia`.
+    """
     entrega = _entrega("returned", [_estado()])
-    docente = User(
-        id=uuid4(),
+    dueno_con_docente = User(
+        id=entrega.student_pseudonym,
         tenant_id=TENANT,
         email="d@utn.edu.ar",
         roles=frozenset({"docente", "estudiante"}),
         realm="utn",
     )
+    background = BackgroundTasks()
+    with patch.object(BackgroundTasks, "add_task", autospec=True) as add_task:
+        await ruta.submit_entrega(
+            entrega.id, _body_submit(), dueno_con_docente, _db_submit(entrega), background
+        )
+
+    headers = add_task.call_args.kwargs["headers"]
+    assert headers["X-User-Id"] == str(entrega.student_pseudonym)
+    assert headers["X-Tenant-Id"] == str(TENANT)
+    assert set(headers["X-User-Roles"].split(",")) == {"estudiante", "correccion_ia"}
+
+
+async def test_hu122_el_staff_que_entrega_por_el_alumno_no_dispara_la_verificacion() -> None:
+    """Un docente de la comisión que intenta entregar por el alumno recibe 403.
+
+    Y el rechazo llega antes de tocar nada: ni estado ni verificación en
+    segundo plano (HU-122, ANV5-AUTHZ-012).
+    """
+    entrega = _entrega("returned", [_estado()])
+    staff = User(
+        id=uuid4(),
+        tenant_id=TENANT,
+        email="d@utn.edu.ar",
+        roles=frozenset({"docente"}),
+        realm="utn",
+    )
     db = _db_submit(entrega)
-    # Un docente pasa por el chequeo de comisión: una consulta más.
+    # El staff pasa el chequeo de comisión: la consulta de membresía da una
+    # fila. El resto alcanza para que, sin el control, el submit se complete.
     db.execute = AsyncMock(
         side_effect=[
             MagicMock(scalar_one_or_none=MagicMock(return_value=entrega)),
@@ -246,13 +280,17 @@ async def test_la_verificacion_corre_con_la_identidad_del_alumno_dueno() -> None
         ]
     )
     background = BackgroundTasks()
+    status_code = None
     with patch.object(BackgroundTasks, "add_task", autospec=True) as add_task:
-        await ruta.submit_entrega(entrega.id, _body_submit(), docente, db, background)
+        try:
+            await ruta.submit_entrega(entrega.id, _body_submit(), staff, db, background)
+        except HTTPException as rechazo:
+            status_code = rechazo.status_code
 
-    headers = add_task.call_args.kwargs["headers"]
-    assert headers["X-User-Id"] == str(entrega.student_pseudonym)
-    assert headers["X-Tenant-Id"] == str(TENANT)
-    assert set(headers["X-User-Roles"].split(",")) == {"estudiante", "correccion_ia"}
+    assert status_code == 403
+    add_task.assert_not_called()
+    assert entrega.estado == "returned"
+    db.flush.assert_not_called()
 
 
 async def test_el_mismo_codigo_ya_verificado_no_se_vuelve_a_correr() -> None:
