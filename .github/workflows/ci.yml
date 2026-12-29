@@ -400,12 +400,12 @@ jobs:
           uv run pytest
           apps/*/tests/*.py
           apps/*/tests/unit/
+          tests/scripts/test_activacion_auth.py
           apps/evaluation-service/tests/integration/
           apps/academic-service/tests/integration/test_casbin_matrix.py
           apps/academic-service/tests/integration/test_commit_sobre_http_real.py
           packages/*/tests/
           tests/scripts/test_verify_attestations.py
-          tests/scripts/test_activacion_auth.py
           -m "not integration" --cov --cov-report=xml --cov-fail-under=60
 
       - name: Upload coverage
