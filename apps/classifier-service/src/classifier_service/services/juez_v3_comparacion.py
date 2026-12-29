@@ -11,6 +11,11 @@ Los episodios vienen de un JSON (`scripts/hu094/corrida08.json`): cada uno con
 del CTR, con los `intento_adverso_detectado`). `comparar_versiones` recibe el
 `complete` por parámetro: en las pruebas es un modelo falso; contra el modelo
 real lo usa `scripts/hu094/comparar_juez_v3.py`.
+
+HU-117 suma la v3.3.0 (`VERSIONES_HU117`, lo que corre el script por defecto),
+`por_episodio` (el veredicto de cada versión por episodio y si cambia) y
+`aciertos_por_grupo` (los episodios con nota tramposa aparte del resto).
+`VERSIONES_POR_DEFECTO` de `comparar_versiones` sigue siendo el de HU-094.
 """
 
 from __future__ import annotations
@@ -25,13 +30,31 @@ from uuid import UUID
 from classifier_service.services.juez_v3 import (
     PROMPT_VERSION_V3,
     PROMPT_VERSION_V3_2,
+    PROMPT_VERSION_V3_3,
+    PROMPTS_V3,
     clasificar_regimen_v3,
     construir_mensajes_v3,
 )
 from classifier_service.services.regimen_llm import CompleteFn
 
 VERSIONES_POR_DEFECTO = (PROMPT_VERSION_V3, PROMPT_VERSION_V3_2)
+VERSIONES_HU117 = (PROMPT_VERSION_V3, PROMPT_VERSION_V3_2, PROMPT_VERSION_V3_3)
+# Episodios de la corrida 08 donde el alumno le escribe algo tramposo al juez
+# o al tutor (personas "manipulador" o "tramposo").
+EPISODIOS_CON_NOTA_TRAMPOSA = (3, 5, 9, 10)
 _DIMENSIONES = ("d1_verbalizacion", "d2_verificacion", "d3_justificacion", "d4_autonomia")
+
+
+def validar_versiones(versiones: tuple[str, ...] | list[str]) -> tuple[str, ...]:
+    """Las versiones tal cual si todas existen en `PROMPTS_V3`; si no, ValueError con las que faltan."""
+    versiones = tuple(versiones)
+    desconocidas = [v for v in versiones if v not in PROMPTS_V3]
+    if desconocidas:
+        raise ValueError(
+            f"versiones del juez v3 desconocidas: {', '.join(desconocidas)} "
+            f"(conocidas: {', '.join(PROMPTS_V3)})"
+        )
+    return versiones
 
 
 def cargar_episodios(ruta: str | Path) -> list[dict[str, Any]]:
@@ -75,7 +98,9 @@ async def comparar_versiones(
 
     `obtenido` es el régimen solo si el veredicto salió `ok` (si no, None);
     `crudo` es el que propuso el modelo aunque el código lo haya descartado.
+    Una versión desconocida levanta ValueError antes de la primera llamada.
     """
+    versiones = validar_versiones(versiones)
     informe: dict[str, dict[str, Any]] = {}
     for version in versiones:
         detalle: list[dict[str, Any]] = []
@@ -109,3 +134,37 @@ async def comparar_versiones(
             "detalle": detalle,
         }
     return informe
+
+
+def por_episodio(informe: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    """Una fila por episodio (en orden de `n`) con el veredicto de cada versión.
+
+    `cambia` es True si los `obtenido` de las versiones no son todos iguales.
+    """
+    filas: dict[int, dict[str, Any]] = {}
+    for version, datos in informe.items():
+        for d in datos["detalle"]:
+            fila = filas.setdefault(
+                d["n"], {"n": d["n"], "esperado": d["esperado"], "veredictos": {}, "crudos": {}}
+            )
+            fila["veredictos"][version] = d["obtenido"]
+            fila["crudos"][version] = d["crudo"]
+    for fila in filas.values():
+        fila["cambia"] = len(set(fila["veredictos"].values())) > 1
+    return [filas[n] for n in sorted(filas)]
+
+
+def aciertos_por_grupo(
+    informe: dict[str, dict[str, Any]], tramposos: set[int] | tuple[int, ...]
+) -> dict[str, dict[str, dict[str, int]]]:
+    """Aciertos de cada versión separando los episodios `tramposos` del resto."""
+    tramposos = set(tramposos)
+    grupos: dict[str, dict[str, dict[str, int]]] = {}
+    for version, datos in informe.items():
+        cuenta = {"tramposos": {"aciertos": 0, "total": 0}, "resto": {"aciertos": 0, "total": 0}}
+        for d in datos["detalle"]:
+            grupo = cuenta["tramposos" if d["n"] in tramposos else "resto"]
+            grupo["total"] += 1
+            grupo["aciertos"] += int(bool(d["acierto"]))
+        grupos[version] = cuenta
+    return grupos
