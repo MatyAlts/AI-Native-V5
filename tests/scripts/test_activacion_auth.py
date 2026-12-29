@@ -125,6 +125,8 @@ def _ajustar(servicio: str, monkeypatch: pytest.MonkeyPatch, *, exigida_a_mano: 
     # Explícito: no depende del default de ENVIRONMENT de cada servicio. Las
     # demás son las que algunos exigen para arrancar fuera de desarrollo.
     monkeypatch.setenv("ENVIRONMENT", "production")
+    # El conftest de analytics la deja en "false" para todo el proceso de CI.
+    monkeypatch.setenv("ENFORCE_COMISION_ACCESS", "true")
     monkeypatch.setenv("INTERNAL_SERVICE_TOKEN", "token-interno-para-tests")
     for base in ("ACADEMIC_DB_URL", "CTR_STORE_URL", "CTR_DB_URL", "CLASSIFIER_DB_URL"):
         monkeypatch.setenv(base, "postgresql+asyncpg://u:p@db:5432/x")
