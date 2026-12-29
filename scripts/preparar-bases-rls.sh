@@ -33,7 +33,10 @@ INIT_SQL="${INIT_SQL:-infrastructure/postgres/init-dbs.sql}"
 # base:rol:variable-de-contrasena
 BASES="academic_main:rls_academic:RLS_PWD_ACADEMIC ctr_store:rls_ctr:RLS_PWD_CTR classifier_db:rls_classifier:RLS_PWD_CLASSIFIER content_db:rls_content:RLS_PWD_CONTENT"
 
-psql -v ON_ERROR_STOP=1 -q -f "$INIT_SQL" >&2
+# El servidor es descartable: los usuarios duenos pueden quedar con las
+# contrasenas de desarrollo (init-dbs.sql avisa). Exportar *_DB_PASSWORD o
+# ENVIRONMENT para cambiarlo.
+ENVIRONMENT="${ENVIRONMENT:-test}" psql -v ON_ERROR_STOP=1 -q -f "$INIT_SQL" >&2
 
 if [ "${SIN_MIGRAR:-0}" != "1" ]; then
   url_admin() { echo "postgresql+asyncpg://${PGUSER}:${PGPASSWORD}@${PGHOST}:${PGPORT}/$1"; }

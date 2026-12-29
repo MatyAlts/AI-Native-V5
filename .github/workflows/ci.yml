@@ -263,7 +263,7 @@ jobs:
         run: uv sync --all-packages --locked
 
       - name: Init DBs
-        run: PGPASSWORD=postgres psql -h localhost -U postgres -f infrastructure/postgres/init-dbs.sql
+        run: ENVIRONMENT=test PGPASSWORD=postgres psql -h localhost -U postgres -f infrastructure/postgres/init-dbs.sql
 
       - name: Alembic upgrade (academic + evaluation)
         env:
@@ -596,7 +596,7 @@ jobs:
         run: uv sync --all-packages --locked
 
       - name: Init DBs
-        run: PGPASSWORD=postgres psql -h localhost -U postgres -f infrastructure/postgres/init-dbs.sql
+        run: ENVIRONMENT=test PGPASSWORD=postgres psql -h localhost -U postgres -f infrastructure/postgres/init-dbs.sql
 
       - name: Alembic upgrade academic
         # working-directory a nivel step PISA el default del workflow y es
