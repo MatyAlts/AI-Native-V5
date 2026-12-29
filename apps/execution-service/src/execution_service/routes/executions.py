@@ -26,6 +26,7 @@ from execution_service.services.academic_client import (
     AcademicClient,
     AcademicUnavailableError,
     Ejercicio,
+    SinAccesoAlEjercicioError,
 )
 from execution_service.services.ctr_emitter import build_payload, should_emit
 from execution_service.services.execution_store import ExecutionState
@@ -573,12 +574,18 @@ async def request_execution(
             else:
                 # Sin episodio (panel de prueba del docente) no hay nada que
                 # ate el pedido a un ejercicio: se lee con la identidad de quien
-                # pide y el academic-service decide que casos ve. El staff de
-                # una comision recibe tambien los ocultos; el resto corre solo
-                # los publicos, que ya conoce.
+                # pide y el academic-service decide. El staff vigente de la
+                # materia recibe el ejercicio entero; el resto, 403 (HU-120).
                 ejercicio = await AcademicClient().get_ejercicio(
                     req.ejercicio_id, user.tenant_id, como=user
                 )
+        except SinAccesoAlEjercicioError as exc:
+            # HU-120: no es una caida del academic, es que quien pide no puede
+            # leer el ejercicio. Sale antes de cobrar y de encolar.
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="No tenes acceso a este ejercicio.",
+            ) from exc
         except AcademicUnavailableError as exc:
             logger.warning("execution_academic_unavailable user=%s: %s", user.id, exc)
             raise HTTPException(

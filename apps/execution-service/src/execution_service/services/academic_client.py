@@ -6,7 +6,7 @@ correr un caso oculto habria que mandarselo al alumno, y ahi deja de ser oculto.
 
 **Va DIRECTO al academic-service, no via gateway.** El gateway inyecta la
 identidad del caller original (el alumno), y con esa identidad el academic-service
-aplica `sanitize_ejercicio_for_student` y devuelve solo los casos publicos. Este
+responde 403: el banco lo lee el staff vigente de la materia (HU-120). Este
 servicio se presenta con su propio rol de service-account `execution_service`,
 que esta en `FULL_CONTENT_ROLES` por la misma razon que `tutor_service`.
 
@@ -79,6 +79,15 @@ class AcademicUnavailableError(RuntimeError):
     """
 
 
+class SinAccesoAlEjercicioError(RuntimeError):
+    """El academic-service respondio 403 al leer el ejercicio como el usuario.
+
+    Solo puede pasar con `como=`: quien pide no es staff vigente de la materia
+    del ejercicio (HU-120). No es fallo de infraestructura: la ruta lo traduce
+    a 403, sin gastar cuota ni encolar.
+    """
+
+
 class AcademicClient:
     def __init__(self, base_url: str | None = None) -> None:
         self._base_url = (base_url or settings.academic_service_url).rstrip("/")
@@ -115,13 +124,15 @@ class AcademicClient:
         ejercicio, o la pide la correccion con IA.
 
         Con `como`, se pide con la identidad de ese usuario y el
-        academic-service decide que ve: el staff de una comision recibe el
-        ejercicio entero y el resto solo los casos publicos
-        (`puede_ver_contenido_completo`). Es el camino de una corrida sin
-        episodio.
+        academic-service decide: el staff vigente de la materia del ejercicio
+        (o cualquier staff vigente, si no tiene materia) recibe el ejercicio
+        entero y el resto recibe 403 (`puede_ver_contenido_completo`, HU-120).
+        Es el camino de una corrida sin episodio.
 
         Raises:
-            AcademicUnavailableError: no respondio, o el ejercicio no existe.
+            SinAccesoAlEjercicioError: con `como`, el academic-service dio 403.
+            AcademicUnavailableError: no respondio, el ejercicio no existe u
+                otro error.
         """
         try:
             async with httpx.AsyncClient(timeout=10.0) as client:
@@ -134,6 +145,8 @@ class AcademicClient:
                 f"academic-service no alcanzable: {type(exc).__name__}"
             ) from exc
 
+        if resp.status_code == 403 and como is not None:
+            raise SinAccesoAlEjercicioError(f"sin acceso al ejercicio {ejercicio_id}")
         if resp.status_code == 404:
             raise AcademicUnavailableError(f"ejercicio {ejercicio_id} no encontrado")
         if resp.status_code >= 400:
