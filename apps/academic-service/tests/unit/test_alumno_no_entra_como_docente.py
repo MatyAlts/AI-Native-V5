@@ -23,6 +23,7 @@ from academic_service.models.base import Base
 from academic_service.seeds.casbin_policies import POLICIES
 from academic_service.services import instrumentos_content as instrumentos
 from platform_test_utils.acceso_docente import (
+    CUENTAS,
     Cerrada,
     Clase,
     Compartida,
@@ -30,8 +31,10 @@ from platform_test_utils.acceso_docente import (
     Exenta,
     Hallazgo,
     Pedido,
+    Vacia,
     insertar,
     motor_sqlite,
+    pedir,
     recorrer,
 )
 from sqlalchemy.ext.asyncio import async_sessionmaker
@@ -48,6 +51,9 @@ IDS = [
     "comision_id",
     "comision_b",
     "tarea_id",
+    "version_vieja_id",
+    "unidad_sin_abrir",
+    "otro_alumno",
     "borrador_id",
     "unidad_id",
     "template_id",
@@ -69,6 +75,24 @@ def _respuestas(items: list[dict[str, Any]]) -> dict[str, Any]:
         return item["options"][0]
 
     return {i["id"]: valor(i) for i in items}
+
+
+# Textos que solo debe recibir el staff.
+_CASO_TP = "caso-oculto-de-la-tp"
+_CASO_BANCO = "caso-oculto-del-banco"
+_INTRO = "introduccion-sin-abrir"
+
+
+def _caso(nombre: str, publico: bool) -> dict[str, Any]:
+    return {
+        "id": nombre,
+        "name": nombre,
+        "type": "stdin_stdout",
+        "code": "",
+        "expected": "1",
+        "is_public": publico,
+        "weight": 1,
+    }
 
 
 async def _sembrar(archivo: Path, m: dict[str, Any]) -> None:
@@ -122,6 +146,23 @@ async def _sembrar(archivo: Path, m: dict[str, Any]) -> None:
         fecha_inscripcion=vigencia,
     )
     await fila(
+        "inscripciones",
+        comision_id=m["comision_id"],
+        student_pseudonym=m["otro_alumno"],
+        estado="activa",
+        fecha_inscripcion=vigencia,
+    )
+    await fila(
+        "unidades",
+        id=m["unidad_sin_abrir"],
+        comision_id=m["comision_id"],
+        nombre="Unidad 3",
+        orden=3,
+        fecha_apertura=date.today() + timedelta(days=30),
+        introduccion_html=_INTRO,
+        declaraciones=[],
+    )
+    await fila(
         "unidades",
         id=m["unidad_id"],
         comision_id=m["comision_id"],
@@ -129,9 +170,11 @@ async def _sembrar(archivo: Path, m: dict[str, Any]) -> None:
         orden=1,
         declaraciones=["Se declarar variables"],
     )
-    for clave, estado, codigo in (
-        ("tarea_id", "published", "TP1"),
-        ("borrador_id", "draft", "TP2"),
+    # `version_vieja_id` es el borrador del que salió la publicada.
+    for clave, estado, codigo, version, padre in (
+        ("version_vieja_id", "draft", "TP1", 1, None),
+        ("tarea_id", "published", "TP1", 2, "version_vieja_id"),
+        ("borrador_id", "draft", "TP2", 1, None),
     ):
         await fila(
             "tareas_practicas",
@@ -141,9 +184,10 @@ async def _sembrar(archivo: Path, m: dict[str, Any]) -> None:
             titulo="Trabajo practico",
             enunciado="consigna",
             estado=estado,
-            version=1,
+            version=version,
+            parent_tarea_id=m[padre] if padre else None,
             language="python",
-            test_cases=[],
+            test_cases=[_caso("publico", True), _caso(_CASO_TP, False)],
         )
     # Una publicada y un borrador del docente: un borrador ajeno ya da 404.
     for clave, estado, codigo in (
@@ -171,15 +215,16 @@ async def _sembrar(archivo: Path, m: dict[str, Any]) -> None:
             enunciado_md="enunciado",
             unidad_tematica="secuenciales",
             language="python",
-            test_cases=[],
+            test_cases=[_caso("publico", True), _caso(_CASO_BANCO, False)],
             prerequisitos={"sintacticos": [], "conceptuales": []},
         )
-    await fila(
-        "tp_ejercicios",
-        tarea_practica_id=m["borrador_id"],
-        ejercicio_id=m["ejercicio_id"],
-        orden=1,
-    )
+    for tarea in ("borrador_id", "tarea_id"):
+        await fila(
+            "tp_ejercicios",
+            tarea_practica_id=m[tarea],
+            ejercicio_id=m["ejercicio_id"],
+            orden=1,
+        )
     await fila(
         "plantillas_campus",
         id=m["plantilla_id"],
@@ -255,7 +300,11 @@ def _estructura(prefijo: str, parametro: str) -> dict[str, Clase]:
     }
 
 
-_EJ_BANCO = Hallazgo("H1: cualquier cuenta lee el banco (saneado: sin casos ocultos ni soluciones)")
+# El alumno lo recibe saneado; el docente de OTRA materia ve los casos ocultos.
+_EJ_BANCO = Hallazgo(
+    "H1: cualquier cuenta lee el banco; el staff de cualquier materia ve casos ocultos",
+    reservado=_CASO_BANCO,
+)
 _COM_ABIERTA = Hallazgo("H2: cualquier cuenta lee datos de una comision ajena")
 _PLANTILLA_PUBLICA = Hallazgo(
     "H3: cualquier cuenta lee plantillas publicadas y archivadas de cualquier materia (PR #340)"
@@ -284,7 +333,7 @@ RUTAS: dict[str, Clase] = {
     "DELETE /api/v1/periodos/{periodo_id}": _SUPERVISION,
     # ── Comisiones ────────────────────────────────────────────────────
     "POST /api/v1/comisiones": _SUPERVISION,
-    "GET /api/v1/comisiones": Exenta("solo supervision; el resto recibe lista vacia"),
+    "GET /api/v1/comisiones": Vacia(),
     "GET /api/v1/comisiones/mis": _PROPIO,
     "POST /api/v1/comisiones/join": Exenta("inscribe al que llama con el codigo"),
     "GET /api/v1/comisiones/{comision_id}": _COM_ABIERTA,
@@ -298,17 +347,19 @@ RUTAS: dict[str, Clase] = {
     "POST /api/v1/comisiones/{comision_id}/docentes": _SUPERVISION,
     "DELETE /api/v1/comisiones/{comision_id}/docentes/{uc_id}": _SUPERVISION,
     "DELETE /api/v1/comisiones/{comision_id}/inscripcion": _PROPIO,
-    "GET /api/v1/comisiones/{comision_id}/inscripciones": Compartida(),
+    "GET /api/v1/comisiones/{comision_id}/inscripciones": Compartida(solo_staff="$otro_alumno"),
     "POST /api/v1/comisiones/{comision_id}/inscripciones": _SUPERVISION,
     "DELETE /api/v1/comisiones/{comision_id}/inscripciones/{insc_id}": _SUPERVISION,
     "GET /api/v1/comisiones/{comision_id}/students/profiles": Docente(),
     "POST /api/v1/users/me/profile": _PROPIO,
     # ── Tareas prácticas ──────────────────────────────────────────────
-    "GET /api/v1/tareas-practicas": Compartida(_q(comision_id="$comision_id")),
-    "GET /api/v1/tareas-practicas/{tarea_id}": Compartida(),
+    "GET /api/v1/tareas-practicas": Compartida(
+        _q(comision_id="$comision_id"), solo_staff="$borrador_id"
+    ),
+    "GET /api/v1/tareas-practicas/{tarea_id}": Compartida(solo_staff=_CASO_TP),
     "GET /api/v1/tareas-practicas/{tarea_id}/test-cases": Compartida(),
-    "GET /api/v1/tareas-practicas/{tarea_id}/ejercicios": Compartida(),
-    "GET /api/v1/tareas-practicas/{tarea_id}/versions": Compartida(),
+    "GET /api/v1/tareas-practicas/{tarea_id}/ejercicios": Compartida(solo_staff=_CASO_BANCO),
+    "GET /api/v1/tareas-practicas/{tarea_id}/versions": Compartida(solo_staff="$version_vieja_id"),
     "POST /api/v1/tareas-practicas": Docente(
         _json(
             {
@@ -394,8 +445,10 @@ RUTAS: dict[str, Clase] = {
         docente_admite=(502, 503),
     ),
     # ── Unidades y campus ─────────────────────────────────────────────
-    "GET /api/v1/unidades": Compartida(_q(comision_id="$comision_id")),
-    "GET /api/v1/unidades/{unidad_id}": Compartida(),
+    "GET /api/v1/unidades": Compartida(_q(comision_id="$comision_id"), solo_staff=_INTRO),
+    "GET /api/v1/unidades/{unidad_id}": Compartida(
+        Pedido(ids={"unidad_id": "unidad_sin_abrir"}), solo_staff=_INTRO
+    ),
     "GET /api/v1/unidades/{unidad_id}/declaracion": Compartida(),
     "POST /api/v1/unidades/{unidad_id}/declaracion": Compartida(
         _json({"marcadas": ["Se declarar variables"]})
@@ -461,3 +514,15 @@ async def test_ninguna_ruta_de_docente_se_abre_sin_ser_de_la_comision(mundo_nuev
 
     print("\n".join(informe))
     assert fallas == [], "\n" + "\n".join(fallas)
+
+
+async def test_los_casos_ocultos_de_una_tp_los_pide_solo_el_staff(mundo_nuevo) -> None:
+    ruta = "GET /api/v1/tareas-practicas/{tarea_id}/test-cases"
+    pedido = _q(include_hidden="true")
+    codigos, cuerpos = {}, {}
+    for cuenta in CUENTAS:
+        respuesta = await pedir(app, ruta, pedido, await mundo_nuevo(), cuenta)
+        codigos[cuenta], cuerpos[cuenta] = respuesta.status_code, respuesta.text
+
+    assert codigos == {"ajena": 403, "alumno": 403, "docente": 200}
+    assert _CASO_TP in cuerpos["docente"]

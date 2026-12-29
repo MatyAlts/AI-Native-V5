@@ -25,6 +25,7 @@ from evaluation_service.config import settings
 from evaluation_service.db import session as db_session
 from evaluation_service.main import app
 from evaluation_service.models.base import Base
+from evaluation_service.routes import correccion_ia as rutas_correccion
 from platform_test_utils.acceso_docente import (
     Clase,
     Compartida,
@@ -153,6 +154,7 @@ async def _sembrar(archivo: Path, m: dict[str, Any]) -> None:
         nota_100=80,
         desglose=[],
         tests_snapshot={},
+        pdf_storage_key="pdf/devolucion.pdf",
     )
     await fila(
         "pedidos_ayuda",
@@ -167,11 +169,19 @@ async def _sembrar(archivo: Path, m: dict[str, Any]) -> None:
     await motor.dispose()
 
 
+class _StoragePdf:
+    """El bucket de PDFs: la membresía se decide antes de llegar acá."""
+
+    async def get(self, clave: str) -> bytes:
+        return b"%PDF-1.4"
+
+
 @pytest.fixture
 def mundo_nuevo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     # Los kill switches prendidos: apagados responden 503 antes de mirar quién es.
     monkeypatch.setattr(settings, "activeia_enabled", True)
     monkeypatch.setattr(settings, "correccion_motor", "nativa")
+    monkeypatch.setattr(rutas_correccion, "get_storage_pdf", _StoragePdf)
 
     m: dict[str, Any] = {clave: uuid.uuid4() for clave in IDS}
     m["orden"] = 1
@@ -234,10 +244,7 @@ RUTAS: dict[str, Clase] = {
     f"POST {_BASE}/correccion-ia": _docente({"ejercicio_orden": 1}),
     f"GET {_BASE}/correccion-ia": _docente(),
     "GET /api/v1/entregas/{entrega_id}/correccion-ia/{correccion_id}": _docente(),
-    # La fila sembrada no tiene PDF: la prueba del docente es el listado de arriba.
-    "GET /api/v1/entregas/{entrega_id}/correccion-ia/{correccion_id}/pdf": _docente(
-        docente_admite=(404,)
-    ),
+    "GET /api/v1/entregas/{entrega_id}/correccion-ia/{correccion_id}/pdf": _docente(),
     # 502: pasado el control no hay governance-service a quien pedirle el prompt.
     f"POST {_BASE}/devolucion-propuesta": _docente({}, docente_admite=(502,)),
     # ── Presencia de quién está corrigiendo ───────────────────────────

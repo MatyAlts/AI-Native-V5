@@ -28,7 +28,7 @@ import re
 import sqlite3
 import uuid
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -183,10 +183,12 @@ class Docente:
 
 @dataclass(frozen=True)
 class Compartida:
-    """También la usa el alumno inscripto: solo `ajena` recibe `deniega`."""
+    """También la usa el alumno inscripto: recibe 2xx y solo `ajena` recibe `deniega`."""
 
     pedido: Pedido = field(default_factory=Pedido)
     deniega: int = 403
+    # Texto que recibe el docente y el alumno NO: un caso oculto, un borrador.
+    solo_staff: str | None = None
 
 
 @dataclass(frozen=True)
@@ -220,9 +222,19 @@ class Hallazgo:
 
     motivo: str
     pedido: Pedido = field(default_factory=Pedido)
+    # Texto reservado y qué cuentas lo reciben hoy; las demás no.
+    reservado: str | None = None
+    lo_ven: tuple[str, ...] = ("ajena", "docente")
 
 
-Clase = Docente | Compartida | Filtrada | Cerrada | Exenta | Hallazgo
+@dataclass(frozen=True)
+class Vacia:
+    """Listado de supervisión: las tres cuentas reciben 200 con `data` vacía."""
+
+    pedido: Pedido = field(default_factory=Pedido)
+
+
+Clase = Docente | Compartida | Filtrada | Cerrada | Exenta | Hallazgo | Vacia
 
 
 def rutas_http(app: Any) -> list[str]:
@@ -254,7 +266,7 @@ def _resolver(valor: Any, mundo: Mapping[str, Any]) -> Any:
     return valor
 
 
-async def _pedir(app: Any, ruta: str, pedido: Pedido, mundo: Mapping[str, Any], cuenta: str) -> Any:
+async def pedir(app: Any, ruta: str, pedido: Pedido, mundo: Mapping[str, Any], cuenta: str) -> Any:
     import httpx
 
     metodo, path = ruta.split(" ", 1)
@@ -309,10 +321,12 @@ async def recorrer(
         secretos: list[str] = []
         for cuenta in CUENTAS:
             mundo = await mundo_nuevo()
-            respuesta = await _pedir(app, ruta, clase.pedido, mundo, cuenta)
+            respuesta = await pedir(app, ruta, clase.pedido, mundo, cuenta)
             codigos[cuenta] = respuesta.status_code
             cuerpos[cuenta] = respuesta.text
             secretos = [str(s) for s in mundo["secretos"]]
+        if isinstance(clase, Compartida) and clase.solo_staff is not None:
+            clase = replace(clase, solo_staff=str(_resolver(clase.solo_staff, mundo)))
         mal = _evaluar(clase, codigos, cuerpos, secretos)
         etiqueta = type(clase).__name__.upper()
         detalle = " ".join(f"{c}={codigos[c]}" for c in CUENTAS)
@@ -324,6 +338,28 @@ async def recorrer(
 
 def _docente_entra(codigo: int, admite: tuple[int, ...] = ()) -> bool:
     return codigo in admite or (codigo < 500 and codigo not in (401, 403, 404, 422))
+
+
+def _problemas_del_alumno(
+    clase: Compartida, codigos: dict[str, int], cuerpos: dict[str, str]
+) -> list[str]:
+    problemas = [] if 200 <= codigos["alumno"] < 300 else ["el alumno inscripto no entra"]
+    marca = clase.solo_staff
+    if marca is not None and marca not in cuerpos["docente"]:
+        problemas.append(f"el docente no recibe `{marca}`")
+    if marca is not None and marca in cuerpos["alumno"]:
+        problemas.append(f"el alumno recibe `{marca}`, que es solo del staff")
+    return problemas
+
+
+def _problemas_de_lo_reservado(clase: Hallazgo, cuerpos: dict[str, str]) -> list[str]:
+    if clase.reservado is None:
+        return []
+    return [
+        f"`{c}` {'no ' if c in clase.lo_ven else ''}recibe `{clase.reservado}`"
+        for c in CUENTAS
+        if (clase.reservado in cuerpos[c]) != (c in clase.lo_ven)
+    ]
 
 
 def _evaluar(
@@ -340,8 +376,10 @@ def _evaluar(
             f"`{c}` no recibe {clase.deniega}" for c in rechazadas if codigos[c] != clase.deniega
         ]
         admite = clase.docente_admite if isinstance(clase, Docente) else ()
-        if not _docente_entra(codigos["docente"], admite):
-            problemas.append("el docente cargado no entra")
+        if clase.deniega in admite:
+            problemas.append("`docente_admite` incluye el código de rechazo: no prueba nada")
+        if isinstance(clase, Compartida):
+            problemas += _problemas_del_alumno(clase, codigos, cuerpos)
     elif isinstance(clase, Filtrada):
         for cuenta in ("ajena", "alumno"):
             if codigos[cuenta] != 200 or filtra(cuenta):
@@ -352,6 +390,14 @@ def _evaluar(
         problemas += [
             f"`{c}` no recibe {clase.deniega}" for c in CUENTAS if codigos[c] not in clase.deniega
         ]
-    elif isinstance(clase, Hallazgo) and not _docente_entra(codigos["ajena"]):
-        problemas.append("ya no deja pasar: reclasificar")
+    elif isinstance(clase, Vacia):
+        problemas += [
+            f"`{c}` no recibe una lista vacía"
+            for c in CUENTAS
+            if codigos[c] != 200 or json.loads(cuerpos[c])["data"] != []
+        ]
+    elif isinstance(clase, Hallazgo):
+        if not _docente_entra(codigos["ajena"]):
+            problemas.append("ya no deja pasar: reclasificar")
+        problemas += _problemas_de_lo_reservado(clase, cuerpos)
     return "; ".join(problemas)
