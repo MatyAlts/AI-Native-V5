@@ -47,8 +47,8 @@
 #
 # Para piloto-2 (VPS UTN sin K8s) corre via systemd timer diario
 # (infrastructure/systemd/platform-backup.{service,timer}). Si el deploy es
-# EasyPanel-managed (sin acceso a systemd del host), correr en un container
-# sidecar con cron: ver docs/EASYPANEL-DEPLOY.md, seccion backups.
+# EasyPanel-managed (sin acceso a systemd del host), corre en el contenedor con
+# cron de scripts/backup-cron/: ver docs/runbooks/backups-y-restauracion.md.
 
 set -euo pipefail
 umask 077
@@ -274,6 +274,9 @@ if [ -n "$MINIO_ACCESS_KEY" ] && [ -n "$MINIO_SECRET_KEY" ] && command -v mc >/d
     bucket="${bucket// /}"
     [ -z "$bucket" ] && continue
     echo "  Mirroring $bucket"
+    # De un bucket vacio `mc mirror` no crea la carpeta, y sin ella el `du` de
+    # abajo corta el script antes del manifiesto y de la subida.
+    mkdir -p "$minio_target/$bucket"
     if mc mirror --quiet --overwrite "platform/$bucket" "$minio_target/$bucket/" 2>/dev/null; then
       size=$(du -sh "$minio_target/$bucket" 2>/dev/null | cut -f1)
       echo "    [OK] $size"
