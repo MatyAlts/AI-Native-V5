@@ -40,9 +40,9 @@ Autorización: este servicio **no tiene enforcer Casbin**. `require_permission` 
 | `GET` | `/conteos` | `entrega:read` | Cantidad por estado, con el mismo alcance que el listado. |
 | `GET` | `/estado-academico.xlsx?comision_id=` | `entrega:read` + docente de la comisión | Excel de notas para Moodle (HU-115). Solo viajan notas de entregas `graded`. |
 | `GET` | `/{id}` | `entrega:read` | Detalle. |
-| `POST` | `/{id}/submit` | `entrega:create` | `draft`/`returned` → `submitted`. Después de responder, el servidor corre el código de cada ejercicio y guarda `verificacion_servidor` (ADR-066). |
+| `POST` | `/{id}/submit` | `entrega:create` + alumno dueño | `draft`/`returned` → `submitted`. Solo el dueño de la entrega; staff y supervisión reciben 403, quien no la ve 404 (HU-122, ANV5-AUTHZ-012). Después de responder, el servidor corre el código de cada ejercicio y guarda `verificacion_servidor` (ADR-066). |
 | `GET` | `/{id}/artefacto` | `entrega:read` | Código entregado. |
-| `PATCH` | `/{id}/ejercicio/{orden}` | `entrega:create` | Marca un ejercicio completado (con `episode_id`, y `pruebas_pasadas`/`pruebas_total` del último Probar). 409 si la entrega ya no está en `draft`/`returned`. Ese conteo es el que declara el navegador; `verificacion_servidor` queda `sin_verificar` (motivo `codigo_no_entregado`) y el cliente no la puede escribir. |
+| `PATCH` | `/{id}/ejercicio/{orden}` | `entrega:create` + alumno dueño | Solo el dueño, igual que `submit` (HU-122). Marca un ejercicio completado (con `episode_id`, y `pruebas_pasadas`/`pruebas_total` del último Probar). 409 si la entrega ya no está en `draft`/`returned`. Ese conteo es el que declara el navegador; `verificacion_servidor` queda `sin_verificar` (motivo `codigo_no_entregado`) y el cliente no la puede escribir. |
 | `POST` | `/{id}/calificar` | `calificacion:create` + staff de la comisión | `submitted` → `graded`. Crea la calificación con `version=1` y `graded_by_email`. Si ya hay una: **409 `calificacion_existente`** con la vigente (se chequea antes que el estado). El alumno dueño no pasa (403). |
 | `PATCH` | `/{id}/calificacion` | `calificacion:update` + staff de la comisión | Recalifica en el lugar y sube `version`. Con `expected_version` distinta de la vigente: **409 `calificacion_modificada`** sin tocar la nota; sin `expected_version`, gana el último. El alumno dueño no pasa (403). |
 | `GET` | `/{id}/calificacion` | `calificacion:read` | Docente de la comisión o el alumno dueño. |
@@ -132,7 +132,7 @@ Fuera de `Settings` (se leen con `os.environ` en `platform_ops.storage`: tener l
 
 ## 6. Invariantes y gotchas
 
-- **Con Clerk toda cuenta trae `docente`**: `require_permission` deja pasar por rol, así que el control que importa es el de alcance de cada ruta (docente de la comisión, alumno dueño). La vista de alumno usa `?propias=true`. Lo cubren los tests `test_scope_comision_*` y `test_scope_con_roles_de_produccion.py`.
+- **Con Clerk toda cuenta trae `docente`**: `require_permission` deja pasar por rol, así que el control que importa es el de alcance de cada ruta (docente de la comisión, alumno dueño). Entregar y marcar el borrador son solo del dueño: ahí el staff tampoco pasa (HU-122). La vista de alumno usa `?propias=true`. Lo cubren los tests `test_scope_comision_*` y `test_scope_con_roles_de_produccion.py`.
 - **Las cuotas de corrección fallan cerradas**: si no se puede contar, no se corrige.
 - **El código del alumno viaja al corrector entre marcas con sello** (`correccion_nativa.armar_mensaje_usuario`): `<<<CODIGO_DEL_ALUMNO sello>>>` y `<<<FIN_CODIGO_DEL_ALUMNO sello>>>`, con el aviso de que lo de adentro es dato. El sello son 16 hex del SHA-256 del código más los resultados de los tests: el alumno no puede escribirlo adentro y la misma entrega produce el mismo mensaje. La salida de su programa va dentro del JSON de resultados, escapada. No reemplazar las marcas por una cerca fija: un código que la cierre puede escribir su propia sección de «hechos».
 - **El rol `correccion_ia` lo agrega este servicio** al pedirle la ejecución al execution-service. No viene del usuario: el api-gateway pisa `X-User-Roles`.

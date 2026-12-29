@@ -534,7 +534,7 @@ async def submit_entrega(
     # (hasta 200 entregas) se traiga el código de todos los alumnos.
     entrega = await _get_or_404(db, entrega_id, con_artefactos=True, para_escritura=True)
     _assert_can_write(entrega, user)
-    await _assert_comision_visible(db, entrega, user)
+    await _assert_es_el_dueno(db, entrega, user)
 
     if entrega.estado == "submitted":
         return EntregaOut.model_validate(entrega)
@@ -768,9 +768,9 @@ async def mark_ejercicio_completado(
 
     `body.completado` (default True) decide el sentido:
       - True  → marca completado (flujo normal del alumno al cerrar el ejercicio).
-      - False → lo des-marca (reapertura docente 2026-06-19: el docente reabrió el
-                episodio para que el alumno lo retome, así que el ejercicio vuelve a
-                quedar pendiente). Solo aplica si el ejercicio ya existía; si no
+      - False → lo des-marca (el alumno reabre el ejercicio para retomarlo, así
+                que vuelve a quedar pendiente; desde HU-122 lo llama solo el
+                dueño, el docente reabre con `POST /return`). Solo aplica si el ejercicio ya existía; si no
                 estaba, es un no-op (no se agrega un estado "incompleto" vacío).
                 En `draft` con la TP vencida se rechaza con 409 (HU-020); en
                 `returned` se permite aunque haya vencido.
@@ -785,7 +785,7 @@ async def mark_ejercicio_completado(
     """
     entrega = await _get_or_404(db, entrega_id, para_escritura=True)
     _assert_can_write(entrega, user)
-    await _assert_comision_visible(db, entrega, user)
+    await _assert_es_el_dueno(db, entrega, user)
 
     if entrega.estado not in ("draft", "returned"):
         raise HTTPException(
@@ -1992,6 +1992,33 @@ def _assert_can_read(entrega: Entrega, user: User) -> None:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="No tienes permiso para ver esta entrega",
+        )
+
+
+async def _assert_es_el_dueno(db: AsyncSession, entrega: Entrega, user: User) -> None:
+    """Entregar y marcar el borrador es del alumno dueño, de nadie más (ANV5-AUTHZ-012).
+
+    Es el control de `submit` y `mark_ejercicio_completado`, después de
+    `_assert_can_write`. Antes esas rutas usaban solo `_assert_can_write`, que
+    deja pasar a cualquier rol docente, y `_assert_comision_visible`, que deja
+    pasar al staff de la comisión y a la supervisión. Así un docente entregaba
+    o marcaba el borrador de un alumno sin rastro de que no había sido el
+    alumno (HU-122).
+
+    Primero corre `_assert_comision_visible`: quien no ve la entrega recibe su
+    **404**, para no confirmarle que existe. Al que la ve y no es el dueño se
+    le responde **403**, porque ya sabe que existe. Ningún rol se salva,
+    tampoco `superadmin` ni `docente_admin`. El dueño pasa siempre, incluido
+    el docente en «Ver como alumno» sobre SU entrega de prueba.
+
+    Corre antes de cualquier escritura y antes del atajo idempotente de
+    `submitted`, así un rechazo no toca la entrega ni dispara la verificación.
+    """
+    await _assert_comision_visible(db, entrega, user)
+    if entrega.student_pseudonym != user.id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Solo el alumno dueño puede entregar o marcar su borrador",
         )
 
 

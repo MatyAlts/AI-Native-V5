@@ -17,6 +17,10 @@ docente; el alumno sigue gobernado por la propiedad de su entrega
 (`_assert_can_write`), que es su scope correcto — los alumnos no viven en
 `usuarios_comision`, viven en `inscripciones`.
 
+HU-122 (ANV5-AUTHZ-012) cerró el resto: tampoco el docente de la comisión ni
+la supervisión entregan por el alumno. Quien no ve la entrega sigue recibiendo
+el 404 de arriba; quien la ve y no es el dueño, 403.
+
 Escenario y limpieza: ver la fixture `scope_setup` en `conftest.py`.
 """
 
@@ -117,22 +121,33 @@ async def test_alumno_ajeno_sigue_bloqueado(scope_setup: dict) -> None:
     assert resp.status_code == 403, resp.text
 
 
-async def test_docente_propio_si_puede_re_enviar(scope_setup: dict) -> None:
-    """El docente asignado conserva el re-envio (reapertura docente 2026-06-19)."""
+async def test_docente_propio_no_entrega_por_el_alumno(scope_setup: dict) -> None:
+    """HU-122: el docente de la comisión ve la entrega pero no la entrega él.
+
+    Antes de HU-122 este test afirmaba lo contrario (200, «el docente asignado
+    conserva el re-envio»). La regla nueva es que entregar es solo del alumno
+    dueño: un submit del docente quedaba como si lo hubiera hecho el alumno.
+    Para reabrir está `POST /return`; nada del web-teacher llama a `/submit`.
+    """
     entrega_id = scope_setup["propia_returned"]
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         resp = await client.post(
             f"/api/v1/entregas/{entrega_id}/submit", headers=scope_setup["docente"]
         )
-    assert resp.status_code == 200, resp.text
-    assert resp.json()["estado"] == "submitted"
+        leida = await client.get(f"/api/v1/entregas/{entrega_id}", headers=scope_setup["admin"])
+    assert resp.status_code == 403, resp.text
+    assert leida.json()["estado"] == "returned"
 
 
-async def test_oversight_puede_re_enviar_cualquier_comision(scope_setup: dict) -> None:
-    """`docente_admin` sigue siendo oversight del tenant."""
+async def test_oversight_tampoco_entrega_por_el_alumno(scope_setup: dict) -> None:
+    """HU-122: `docente_admin` ve todo el tenant, pero no entrega por nadie.
+
+    Antes afirmaba 200 («sigue siendo oversight del tenant»); la supervisión
+    lee y corrige, no entrega en nombre del alumno.
+    """
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         resp = await client.post(
             f"/api/v1/entregas/{scope_setup['ajena_returned']}/submit",
             headers=scope_setup["admin"],
         )
-    assert resp.status_code == 200, resp.text
+    assert resp.status_code == 403, resp.text

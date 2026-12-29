@@ -13,6 +13,10 @@ poder entregar, porque `submit_entrega` exige todos los ejercicios completados.
 Igual que en `submit`, el caller puede ser el ALUMNO: el guard de comision se
 aplica solo cuando es docente.
 
+HU-122 (ANV5-AUTHZ-012): marcar o des-marcar es solo del alumno dueño. El
+docente de la comisión y la supervisión reciben 403; la reapertura docente va
+por `POST /return`, que reabre los ejercicios del lado del servidor.
+
 Escenario y limpieza: ver la fixture `scope_setup` en `conftest.py`.
 """
 
@@ -118,17 +122,13 @@ async def test_alumno_ajeno_sigue_bloqueado(scope_setup: dict) -> None:
     assert resp.status_code == 403, resp.text
 
 
-async def test_docente_propio_conserva_la_reapertura(scope_setup: dict) -> None:
-    """La reapertura docente (2026-06-19) NO se rechaza en su propia comision.
+async def test_docente_propio_no_desmarca_por_el_alumno(scope_setup: dict) -> None:
+    """HU-122: el docente de la comisión no des-marca el ejercicio del alumno.
 
-    Solo se afirma la autorizacion (200, no rechazo) — que es lo que este guard
-    gobierna. El efecto del des-marcado NO se puede afirmar todavia: hay un bug
-    pre-existente e independiente por el cual toda actualizacion in-place de un
-    ejercicio YA existente se pierde (solo persiste el `append` de uno nuevo).
-    `estados = list(...)` es una copia superficial, asi que mutar `est[...]`
-    tambien muta el valor cargado en el atributo: SQLAlchemy no ve cambio neto,
-    no emite UPDATE, y el `db.refresh(entrega)` de despues devuelve la fila
-    vieja. Verificado contra Postgres real el 2026-08-27; reportado aparte.
+    Antes este test afirmaba 200 («la reapertura docente del 2026-06-19 no se
+    rechaza»). Esa reapertura hoy la hace `POST /return` y ningún front del
+    staff llama a este PATCH; dejarlo abierto permitía cambiar el borrador del
+    alumno sin rastro. El ejercicio que marcó el alumno sigue marcado.
     """
     entrega_id = scope_setup["propia_draft"]
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -144,15 +144,20 @@ async def test_docente_propio_conserva_la_reapertura(scope_setup: dict) -> None:
             json=DESMARCAR,
             headers=scope_setup["docente"],
         )
-    assert resp.status_code == 200, resp.text
+        leida = await client.get(f"/api/v1/entregas/{entrega_id}", headers=scope_setup["admin"])
+    assert resp.status_code == 403, resp.text
+    assert leida.json()["ejercicio_estados"][0]["completado"] is True
 
 
-async def test_oversight_puede_marcar_cualquier_comision(scope_setup: dict) -> None:
-    """`docente_admin` sigue siendo oversight del tenant."""
+async def test_oversight_tampoco_marca_por_el_alumno(scope_setup: dict) -> None:
+    """HU-122: `docente_admin` ve todo el tenant, pero no marca por nadie.
+
+    Antes afirmaba 200 («sigue siendo oversight del tenant»).
+    """
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         resp = await client.patch(
             f"/api/v1/entregas/{scope_setup['ajena_returned']}/ejercicio/1",
             json=MARCAR,
             headers=scope_setup["admin"],
         )
-    assert resp.status_code == 200, resp.text
+    assert resp.status_code == 403, resp.text
