@@ -1,7 +1,7 @@
 """Middleware de validación JWT del api-gateway.
 
 Flujo por request:
-  1. Rutas exentas (health, docs) → pasa sin validar
+  1. Rutas exentas (health, docs) y avisos de CSP → pasa sin validar
   2. Si el header Authorization está presente → valida
   3. Si NO hay Authorization pero hay X-User-Id + X-Tenant-Id y
      `dev_trust_headers=True` → pasa (solo para desarrollo local)
@@ -25,6 +25,7 @@ from platform_observability import sign_headers, sign_headers_v2
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse
 
+from api_gateway.services.avisos_csp import es_aviso_csp
 from api_gateway.services.jwt_validator import (
     JWTValidationError,
     JWTValidator,
@@ -90,7 +91,13 @@ class JWTMiddleware(BaseHTTPMiddleware):
 
     async def dispatch(self, request: Request, call_next: Callable) -> Response:  # noqa: PLR0911
         path = request.url.path
-        if path in self.EXEMPT_PATHS or path.startswith("/health"):
+        # Los avisos de CSP van aparte de EXEMPT_PATHS porque esa lista no mira
+        # el método: un GET a esa ruta llegaría al proxy sin identidad validada.
+        if (
+            path in self.EXEMPT_PATHS
+            or path.startswith("/health")
+            or es_aviso_csp(request.method, path)
+        ):
             return await call_next(request)
 
         # Intentar JWT primero

@@ -28,6 +28,7 @@ Lo consumen los tres frontends ([web-admin](./web-admin.md), [web-teacher](./web
 | `GET` | `/health`, `/health/ready` | Exento | Readiness: chequea el JWKS (crítico) y `academic-service /health/live` (no crítico). 200 `ready`/`degraded`, 503 `error`. |
 | `GET` | `/health/live` | Exento | Liveness, siempre 200. |
 | `GET` | `/api/v1/health` | Exento | Liveness JSON mínimo para el KPI del web-admin (en despliegues con nginx, `/health` puede caer al SPA). |
+| `POST` | `/api/v1/avisos-csp` | Exento, solo `POST` y solo esta ruta exacta | Recibe los avisos de la política de contenido, les saca los datos del alumno y los reenvía a Sentry. 204 siempre, salvo 413 si el cuerpo pasa de 16 KiB. Ver «Avisos de la política de contenido». |
 | `GET POST PATCH PUT DELETE` | `/api/{path}` | Token + rate limit | Proxy según `ROUTE_MAP`. Prefijo desconocido: 404 genérico `Not Found` (el path solo va al log). Path con un segmento `.` o `..`, `//` o `\`: 400 `Bad Request`, sin llegar a ningún servicio. |
 
 `/docs`, `/redoc` y `/openapi.json` existen solo con `ENABLE_DOCS=true`.
@@ -56,6 +57,15 @@ Notas:
 - **No expuestos a propósito**: `governance-service` (prompts, incluido `/api/v1/active_configs`), `integrity-attestation-service`, el proxy LLM del ai-gateway (`/api/v1/complete`), los endpoints genéricos del CTR y `/api/v1/retrieve` del content-service (el tutor lo llama directo).
 - Sin entrada en el `ROUTE_MAP`, un endpoint nuevo queda **inalcanzable desde los frontends**.
 
+### Avisos de la política de contenido
+
+Cuando una página intenta cargar algo que la política (CSP) no permite, el navegador manda un aviso con la dirección completa de la página, que puede llevar el `studentId`. No pasa por el filtro del SDK de Sentry de los frontends. Por eso el `report-uri` que arma `scripts/generar-csp.sh` apunta a esta ruta y no a Sentry.
+
+- **Qué sale** ([`services/avisos_csp.py`](../../apps/api-gateway/src/api_gateway/services/avisos_csp.py)): el aviso se arma de nuevo con una lista de campos permitidos. Las direcciones propias van sin query ni fragmento y con los UUID como `:id`; de las externas queda el origen y de las que no son http(s), el esquema. No salen cookies, `Referer`, encabezados `X-*` ni la IP. Un campo nuevo del navegador no sale hasta que se agregue a la lista.
+- **Sin sesión**: el navegador no agrega el Bearer a los avisos. La excepción es `es_aviso_csp` (`POST` a la ruta exacta), no `EXEMPT_PATHS`, que no mira el método. En nginx tiene su propia `location =`, sin Basic Auth y sin logs, que guardarían el `Referer`.
+- **Topes**: un aviso igual a otro sale una vez por hora y entre todos salen hasta `CSP_AVISOS_MAX_POR_MINUTO`. La cantidad de eventos en Sentry no mide cuántas veces pasó. No la cuentan los dos límites por usuario; el límite por IP, sí.
+- **Fallos**: si Redis o Sentry no responden, el aviso se descarta y se responde 204. El log dice `aviso_csp_no_reenviado`, sin el contenido.
+
 ### Timeouts y streaming
 
 - Un único `httpx.AsyncClient` compartido (creado en el `lifespan`) con timeout `PROXY_CLIENT_TIMEOUT_SECONDS` (120 s).
@@ -71,7 +81,7 @@ El proxy no reenvía un cuerpo de más de `PROXY_MAX_BODY_BYTES` (64 MiB): respo
 
 Flujo de [`middleware/jwt_auth.py`](../../apps/api-gateway/src/api_gateway/middleware/jwt_auth.py) por request:
 
-1. Paths exentos (`/`, `/health*`, `/api/v1/health`, `/metrics`, `/docs`, `/openapi.json`, `/redoc`) pasan directo.
+1. Paths exentos (`/`, `/health*`, `/api/v1/health`, `/metrics`, `/docs`, `/openapi.json`, `/redoc`) y `POST /api/v1/avisos-csp` pasan directo.
 2. Con `Authorization: Bearer ...` y validador configurado: valida el token. Si falla, 401 con mensaje genérico (el detalle va al log).
 3. Sin token válido y con `DEV_TRUST_HEADERS=true`: si llegan `X-User-Id` + `X-Tenant-Id` los acepta tal cual; si no, inyecta la identidad demo (`DEMO_*`).
 4. En cualquier otro caso: 401 `Autenticación requerida`.
@@ -264,6 +274,8 @@ Variables de [`config.py`](../../apps/api-gateway/src/api_gateway/config.py) (`p
 | `LOG_LEVEL`, `LOG_FORMAT` | `info`, `json` | Logging. |
 | `CORS_ORIGINS` | `http://localhost:5173,5174,5175` | CSV (o array JSON) de orígenes permitidos. |
 | `OTEL_ENDPOINT`, `SENTRY_DSN` | `http://127.0.0.1:4317`, vacío | Observabilidad. |
+| `CSP_AVISOS_SENTRY_DSN` | vacío | Destino de los avisos de la política de contenido: el mismo valor que `VITE_SENTRY_DSN`, no el `SENTRY_DSN` del gateway. Vacía: se responde 204 y no se reenvía. |
+| `CSP_AVISOS_MAX_POR_MINUTO` | `60` | Avisos que se reenvían por minuto entre todos. |
 | `KEYCLOAK_URL`, `KEYCLOAK_REALM` | `http://127.0.0.1:8180`, `demo_uni` | Se usan para armar la URL del JWKS del health check si `JWT_JWKS_URI` está vacío. |
 | `ACADEMIC_SERVICE_URL` … `EXECUTION_SERVICE_URL` | `http://127.0.0.1:<puerto>` | Destinos del proxy (academic 8002, evaluation 8004, analytics 8005, tutor 8006, ctr 8007, classifier 8008, content 8009, governance 8010, ai-gateway 8011, execution 8013). |
 | `PROXY_CLIENT_TIMEOUT_SECONDS` | `120.0` | Timeout por request del proxy. |

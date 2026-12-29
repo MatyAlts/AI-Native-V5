@@ -20,8 +20,9 @@ from api_gateway.middleware import (
     user_rate_limiter,
 )
 from api_gateway.observability import setup_observability
-from api_gateway.routes import health, proxy
+from api_gateway.routes import avisos_csp, health, proxy
 from api_gateway.services import JWTValidator, JWTValidatorConfig
+from api_gateway.services.avisos_csp import ReenvioAvisosCsp
 from api_gateway.services.jwt_validator import ClerkJWTValidator
 from api_gateway.services.membresia_docente import MembresiaDocente, MembresiaDocenteConfig
 from api_gateway.services.rate_limit import RateLimiter
@@ -214,8 +215,15 @@ instalar_auth_y_rate_limit(
     user_rate_limit_shared=settings.web_concurrency > 1,
 )
 
+app.state.avisos_csp = ReenvioAvisosCsp(
+    dsn=settings.csp_avisos_sentry_dsn,
+    redis=_rate_limit_redis,
+    max_por_minuto=settings.csp_avisos_max_por_minuto,
+)
+
 app.include_router(health.router)
 app.include_router(health.api_router)
+app.include_router(avisos_csp.router)  # antes del proxy, que atrapa todo /api/
 app.include_router(proxy.router)
 
 

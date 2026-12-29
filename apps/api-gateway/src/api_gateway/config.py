@@ -127,6 +127,12 @@ class Settings(BaseSettings):
     # Pasado el tope: 413, venga o no `Content-Length`.
     proxy_max_body_bytes: int = Field(default=64 * 1024 * 1024, ge=1)
 
+    # Avisos de la politica de contenido (CSP) de los frontends: destino, el
+    # mismo valor que VITE_SENTRY_DSN (no el SENTRY_DSN de este servicio), y
+    # cuantos se reenvian por minuto entre todos. Vacio: no se reenvian.
+    csp_avisos_sentry_dsn: str = ""
+    csp_avisos_max_por_minuto: int = Field(default=60, ge=1)
+
     # JWT validation (F5). Si jwt_issuer está vacío, el gateway cae en
     # modo dev y acepta headers X-* tal cual vienen (solo para local).
     jwt_issuer: str = ""  # ej "http://keycloak:8080/realms/demo_uni"

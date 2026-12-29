@@ -3,8 +3,9 @@
 # REPORTE (no bloquea nada). POSIX sh: corre en node:alpine durante el build.
 #
 # Los origenes de Clerk y Sentry salen de las mismas variables que usan los
-# bundles. Con DSN de Sentry, los avisos se mandan a ese proyecto; sin DSN solo
-# se ven en la consola del navegador.
+# bundles. Con DSN de Sentry, los avisos van al api-gateway, que les saca los
+# datos del alumno y los reenvia; sin DSN solo se ven en la consola del navegador.
+# No mandarlos directo a Sentry: llevan la direccion completa de la pagina.
 set -eu
 
 clerk=""
@@ -26,12 +27,10 @@ reporte=""
 dsn="${VITE_SENTRY_DSN:-}"
 if printf '%s' "$dsn" | grep -Eq '^https://[A-Za-z0-9]+@[A-Za-z0-9.-]+/[0-9]+$'; then
   resto="${dsn#https://}"
-  key="${resto%%@*}"
   resto="${resto#*@}"
   host="${resto%%/*}"
-  proyecto="${resto#*/}"
   sentry=" https://$host"
-  reporte="; report-uri https://$host/api/$proyecto/security/?sentry_key=$key"
+  reporte="; report-uri /api/v1/avisos-csp"
 elif [ -n "$dsn" ]; then
   echo "[AVISO] VITE_SENTRY_DSN no tiene el formato esperado: la politica queda sin destino de reportes" >&2
 fi

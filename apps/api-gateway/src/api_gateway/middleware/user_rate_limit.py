@@ -30,6 +30,7 @@ from slowapi.util import get_remote_address
 from starlette.responses import JSONResponse, Response
 
 from api_gateway.config import settings
+from api_gateway.services.avisos_csp import es_aviso_csp
 from api_gateway.services.rate_limit import RateLimitConfig, RateLimiter
 from api_gateway.services.redis_con_pausa import registrar_falla
 
@@ -116,6 +117,8 @@ def should_apply(request: Request) -> bool:
     """Filtro: aplicar rate limit solo a `/api/v1/*` y nunca a exentos."""
     path = request.url.path
     if any(path.startswith(p) for p in _EXEMPT_PREFIXES):
+        return False
+    if es_aviso_csp(request.method, path):  # tiene su propio tope
         return False
     return path.startswith("/api/v1/")
 

@@ -263,6 +263,8 @@ services:
       CORS_ORIGINS: ${CORS_ORIGINS:?CORS_ORIGINS requerido, lista separada por coma}
       RATE_LIMIT_REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379/4
       RATE_LIMIT_ENABLED: "true"
+      # Destino de los avisos de la politica de contenido, ya sin datos del alumno.
+      CSP_AVISOS_SENTRY_DSN: ${VITE_SENTRY_DSN:-}
       # Service discovery (red interna)
       ACADEMIC_SERVICE_URL: http://academic-service:8002
       EVALUATION_SERVICE_URL: http://evaluation-service:8004
