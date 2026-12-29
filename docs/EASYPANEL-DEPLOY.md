@@ -180,6 +180,14 @@ falta algo, y el log nombra las variables sin mostrar valores:
 | classifier-service | `CLASSIFIER_DB_URL` propia y `ACADEMIC_DB_URL` |
 | content-service | `CONTENT_DB_URL` propia; `ACADEMIC_SERVICE_URL`; `S3_ACCESS_KEY` y `S3_SECRET_KEY` que no sean las de fábrica de MinIO (salvo `STORAGE=mock`) |
 
+`ctr-service`, `evaluation-service`, `tutor-service`, `governance-service` e
+`integrity-attestation-service` también asumen producción sin `ENVIRONMENT`: con
+`GATEWAY_SHARED_SECRET` cargado exigen la firma del gateway o el token entre
+servicios (§5.2). Además, fuera de desarrollo el evaluation-service no arranca con
+`ACTIVEIA_MOCK_ESCRITURA=true` y el attestation no arranca con la clave de dev.
+Antes de desplegarlos, comprobar que `INTERNAL_SERVICE_TOKEN` (o los tokens por
+emisor) esté cargado en quienes los llaman.
+
 Cargar lo que falte **antes** de desplegar. Tests: `tests/unit/test_arranque_seguro.py` de cada servicio.
 
 ### 5.2 Firma del gateway y token entre servicios
@@ -255,7 +263,7 @@ hay que cargarlas** con el nombre interno de EasyPanel.
 
 | Servicio | Variables (además de las comunes y las de §5.2) |
 |---|---|
-| api-gateway | `ACADEMIC_SERVICE_URL`, `EVALUATION_SERVICE_URL`, `ANALYTICS_SERVICE_URL`, `TUTOR_SERVICE_URL`, `CTR_SERVICE_URL`, `CLASSIFIER_SERVICE_URL`, `CONTENT_SERVICE_URL`, `GOVERNANCE_SERVICE_URL`, `AI_GATEWAY_URL`, `EXECUTION_SERVICE_URL`; `RATE_LIMIT_REDIS_URL`, `RATE_LIMIT_ENABLED`, `RATE_LIMIT_DEFAULT`; `AUTH_PROVIDER` (`clerk`), `JWT_ISSUER`, `JWT_JWKS_URI`, `JWT_AUDIENCE`, `JWT_JWKS_CACHE_TTL`; `CLERK_BASE_ROLES`, `CLERK_ADMIN_EMAILS`; `DEMO_TENANT_ID` (con Clerk es el tenant que se asigna a todo usuario); `DEV_TRUST_HEADERS` (default `false`); `ENABLE_DOCS` (default `false`); `PROXY_CLIENT_TIMEOUT_SECONDS`, `PROXY_LONG_RUNNING_TIMEOUT_SECONDS`, `PROXY_MAX_CONNECTIONS`, `PROXY_MAX_KEEPALIVE_CONNECTIONS` |
+| api-gateway | `ACADEMIC_SERVICE_URL`, `EVALUATION_SERVICE_URL`, `ANALYTICS_SERVICE_URL`, `TUTOR_SERVICE_URL`, `CTR_SERVICE_URL`, `CLASSIFIER_SERVICE_URL`, `CONTENT_SERVICE_URL`, `GOVERNANCE_SERVICE_URL`, `AI_GATEWAY_URL`, `EXECUTION_SERVICE_URL`; `RATE_LIMIT_REDIS_URL`, `RATE_LIMIT_ENABLED`, `RATE_LIMIT_DEFAULT`; `CSP_AVISOS_SENTRY_DSN` (el mismo valor que el Build Arg `VITE_SENTRY_DSN` de `frontends`; sin ella los avisos de la política de contenido no llegan a Sentry), `CSP_AVISOS_MAX_POR_MINUTO`; `AUTH_PROVIDER` (`clerk`), `JWT_ISSUER`, `JWT_JWKS_URI`, `JWT_AUDIENCE`, `JWT_JWKS_CACHE_TTL`; `CLERK_BASE_ROLES`, `CLERK_ADMIN_EMAILS`; `DEMO_TENANT_ID` (con Clerk es el tenant que se asigna a todo usuario); `DEV_TRUST_HEADERS` (default `false`); `ENABLE_DOCS` (default `false`); `PROXY_CLIENT_TIMEOUT_SECONDS`, `PROXY_LONG_RUNNING_TIMEOUT_SECONDS`, `PROXY_MAX_CONNECTIONS`, `PROXY_MAX_KEEPALIVE_CONNECTIONS` |
 | academic-service | `ACADEMIC_DB_URL`, `ACADEMIC_MIGRATION_DB_URL` (§5.9); `GOVERNANCE_SERVICE_URL`, `AI_GATEWAY_URL`, `CONTENT_SERVICE_URL`, `CLASSIFIER_SERVICE_URL`; `RATE_LIMIT_REDIS_URL` (límite de intentos de código de invitación); opcionales: `TP_GENERATOR_*`, `EJERCICIO_GENERATOR_*`, `AI_GENERATION_MAX_CONCURRENCY`, `INVITE_JOIN_*` |
 | evaluation-service | `ACADEMIC_DB_URL`, `ACADEMIC_MIGRATION_DB_URL` (§5.9); `CTR_SERVICE_URL`, `ACADEMIC_SERVICE_URL`, `EXECUTION_SERVICE_URL`, `AI_GATEWAY_URL`, `GOVERNANCE_SERVICE_URL`; `CORRECCION_MOTOR`, `CORRECCION_MODEL`; `ACTIVEIA_ENABLED`, `ACTIVEIA_MASTER_KEY`, `ACTIVEIA_URL`, `ACTIVEIA_SYNC_RUBRICAS_ENABLED`, `ACTIVEIA_CUOTA_DIARIA_POR_DOCENTE`, `ACTIVEIA_RECONCILIADOR_INTERVALO_S`; storage de PDF de devoluciones: `STORAGE`, `S3_ENDPOINT`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_BUCKET_CORRECCIONES` |
 | analytics-service | `ACADEMIC_DB_URL`, `CTR_STORE_URL`, `CLASSIFIER_DB_URL` (sin las dos últimas el export cae a un origen de datos vacío); `ENFORCE_COMISION_ACCESS` (default `true`); `EXPORT_WORKER_SALT` (salt real de anonimización del export, §5.6) |
@@ -564,10 +572,10 @@ Cómo programarlo:
   checkout del repo en `/opt/platform/ai-native-n4`; si está en otra ruta,
   ajustar `WorkingDirectory` y `ExecStart`.
   Instalación en el README de esa carpeta.
-- **Sin acceso a systemd del host**: correr el script en un contenedor con
-  cron, con acceso de red a Postgres, Redis y MinIO. En
-  `infrastructure/systemd/README.md` hay una plantilla de servicio que no está
-  en el compose ni probada.
+- **EasyPanel (sin acceso a systemd del host)**: servicio aparte con
+  `scripts/backup-cron/Dockerfile` (contexto en la raíz, una réplica, sin
+  dominio, volumen en `/var/backups/platform`). Variables y comprobación en el
+  runbook, sección "El contenedor diario (EasyPanel)".
 
 Los archivos de base se llaman `.sql.gz.age`: descifrados son formato custom
 de `pg_dump` y se restauran con `pg_restore`, no con `zcat | psql`. La

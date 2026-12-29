@@ -32,7 +32,7 @@ Es infraestructura transversal del **plano pedagógico-evaluativo**. En el pilot
 El ctr-service **no** usa el POST: publica en el stream. El camino real es el worker:
 
 ```bash
-uv run python -m integrity_attestation_service.workers.attestation_consumer
+ENVIRONMENT=development uv run python -m integrity_attestation_service.workers.attestation_consumer
 ```
 
 Lee `attestation.requests` (consumer `worker-0`, lotes de 32, `block_ms=2000`), arma el buffer canónico, firma y agrega la línea al JSONL del día. Tras `MAX_ATTEMPTS = 3` fallos el mensaje va a `attestation.dead`. Corre en un proceso aparte del HTTP.
@@ -63,7 +63,7 @@ Variables de `src/integrity_attestation_service/config.py`:
 | Variable | Default | Para qué |
 |---|---|---|
 | `SERVICE_PORT` | `8012` | Puerto declarado. |
-| `ENVIRONMENT` | `development` | La clave de ejemplo solo se acepta con `development` o `test`; con cualquier otro valor el servicio se niega a arrancar. Tambien se niega si la publica no corresponde a la privada. |
+| `ENVIRONMENT` | `production` | Sin declarar se asume producción. La clave de ejemplo solo se acepta con `development` o `test`; con cualquier otro valor el servicio se niega a arrancar. Tambien se niega si la publica no corresponde a la privada. |
 | `LOG_LEVEL` / `LOG_FORMAT` | `info` / `json` | Logging. |
 | `CORS_ORIGINS` | `[]` | Sin CORS por default. |
 | `OTEL_ENDPOINT` | `http://127.0.0.1:4317` | Exportador OTLP. |
@@ -108,8 +108,8 @@ No invertir 1 y 2: con la clave solo en el consumer, los pedidos legítimos lleg
 Desde la raíz del repo:
 
 ```bash
-uv run uvicorn integrity_attestation_service.main:app --port 8012 --reload
-uv run python -m integrity_attestation_service.workers.attestation_consumer
+ENVIRONMENT=development uv run uvicorn integrity_attestation_service.main:app --port 8012 --reload
+ENVIRONMENT=development uv run python -m integrity_attestation_service.workers.attestation_consumer
 
 # Verificar un directorio de JSONL contra una clave pública
 uv run python scripts/verify-attestations.py \

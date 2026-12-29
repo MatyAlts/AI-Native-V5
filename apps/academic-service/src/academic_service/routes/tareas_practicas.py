@@ -337,6 +337,9 @@ async def generate_tarea_practica(  # noqa: PLR0912, PLR0915
 
         if req.template_id is not None:
             from academic_service.models.operacional import TareaPracticaTemplate
+            from academic_service.services.tarea_practica_template_service import (
+                borrador_visible_para,
+            )
 
             stmt_t = select(TareaPracticaTemplate).where(
                 TareaPracticaTemplate.id == req.template_id,
@@ -345,6 +348,8 @@ async def generate_tarea_practica(  # noqa: PLR0912, PLR0915
                 # otra materia no entra al prompt.
                 TareaPracticaTemplate.materia_id == req.materia_id,
                 TareaPracticaTemplate.deleted_at.is_(None),
+                # Ni la consigna de un borrador ajeno.
+                borrador_visible_para(user),
             )
             template_obj = (await db.execute(stmt_t)).scalar_one_or_none()
             if template_obj is not None:

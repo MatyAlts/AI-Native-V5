@@ -109,33 +109,8 @@ pasos y el registro están en
 
 ## Alternativa sin systemd: contenedor con cron
 
-Si no hay acceso al systemd del host, el script puede correr en un contenedor
-con cron dentro de la red de la plataforma. Esta plantilla **no está probada**
-ni incluida en ningún compose:
-
-```yaml
-backup:
-  image: postgres:16-alpine
-  restart: unless-stopped
-  command: >
-    sh -c "apk add --no-cache bash redis dcron age &&
-           echo '0 3 * * * /bin/bash /opt/scripts/backup.sh' > /etc/crontabs/root &&
-           crond -f"
-  environment:
-    PG_HOST: postgres
-    PG_BACKUP_PASSWORD: ${PG_BACKUP_PASSWORD:?}
-    BACKUP_AGE_RECIPIENT: ${BACKUP_AGE_RECIPIENT:?}
-    REDIS_HOST: redis
-    REDIS_PASSWORD: ${REDIS_PASSWORD:?}
-    REDIS_DUMP_PATH: /backup-src/redis/dump.rdb
-  volumes:
-    - ./scripts:/opt/scripts:ro
-    - redis_data:/backup-src/redis:ro
-    - /var/backups/platform:/var/backups/platform
-```
-
-Para respaldar MinIO hace falta además el cliente `mc` de MinIO en el
-contenedor (el paquete de Alpine no garantiza instalarlo con ese nombre), y
-para la copia remota, `aws` o `rclone`. Comprobar con una corrida manual
-(`docker exec <contenedor> bash /opt/scripts/backup.sh`) antes de confiar en
-el cron.
+Si no hay acceso al systemd del host (EasyPanel), el backup corre en el
+contenedor de [`scripts/backup-cron/`](../../scripts/backup-cron/), que trae
+`age`, `rclone`, `mc`, la retención y el horario. Cómo crearlo y comprobarlo:
+[`docs/runbooks/backups-y-restauracion.md`](../../docs/runbooks/backups-y-restauracion.md),
+sección "El contenedor diario (EasyPanel)".

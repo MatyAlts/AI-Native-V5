@@ -11,7 +11,7 @@ Sirve los prompts versionados de la plataforma (tutor, corrección, devolución,
 Desde la raíz del repo:
 
 ```bash
-PROMPTS_REPO_PATH="$(pwd)/ai-native-prompts" \
+ENVIRONMENT=development PROMPTS_REPO_PATH="$(pwd)/ai-native-prompts" \
   uv run uvicorn governance_service.main:app --port 8010 --reload
 curl http://127.0.0.1:8010/health/ready
 ```

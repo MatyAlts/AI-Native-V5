@@ -6,6 +6,8 @@ automático: crear un template NO crea instancias.
 
 Invariantes:
 - Publicados/archivados son **inmutables** — PATCH sobre no-draft → 409.
+- Un borrador lo ven y lo tocan solo su autor y la supervisión; para el resto
+  es un 404, igual que un id inexistente.
 - Soft delete del template NO toca instancias que lo referencian (`template_id`
   en `tareas_practicas` solo marca trazabilidad de origen, no dependencia).
 """
@@ -17,7 +19,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import ColumnElement, or_, select, true
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from academic_service.auth.dependencies import User
@@ -27,9 +29,31 @@ from academic_service.schemas.tarea_practica_template import (
     TareaPracticaTemplateCreate,
     TareaPracticaTemplateUpdate,
 )
-from academic_service.services.comision_service import assert_staff_de_materia
+from academic_service.services.comision_service import OVERSIGHT_ROLES, assert_staff_de_materia
 
 logger = logging.getLogger(__name__)
+
+
+def puede_ver_template(user: User, template: TareaPracticaTemplate) -> bool:
+    """True si `user` puede ver `template`: un borrador, solo su autor y la supervisión.
+
+    No alcanza con el rol `docente`: con Clerk lo trae toda cuenta.
+    """
+    return (
+        template.estado != "draft"
+        or template.created_by == user.id
+        or bool(user.roles & OVERSIGHT_ROLES)
+    )
+
+
+def borrador_visible_para(user: User) -> ColumnElement[bool]:
+    """El mismo criterio que `puede_ver_template`, como condición de una consulta."""
+    if user.roles & OVERSIGHT_ROLES:
+        return true()
+    return or_(
+        TareaPracticaTemplate.estado != "draft",
+        TareaPracticaTemplate.created_by == user.id,
+    )
 
 
 class TareaPracticaTemplateService:
@@ -43,11 +67,10 @@ class TareaPracticaTemplateService:
     # Helpers internos
     # ------------------------------------------------------------------
 
-    async def _get_template_or_404(
-        self, template_id: UUID, tenant_id: UUID
-    ) -> TareaPracticaTemplate:
-        obj = await self.repo.get_by_id(self.session, tenant_id, template_id)
-        if obj is None:
+    async def _get_template_or_404(self, template_id: UUID, user: User) -> TareaPracticaTemplate:
+        """El template, si existe y `user` puede verlo."""
+        obj = await self.repo.get_by_id(self.session, user.tenant_id, template_id)
+        if obj is None or not puede_ver_template(user, obj):
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="TareaPracticaTemplate no encontrada",
@@ -59,9 +82,10 @@ class TareaPracticaTemplateService:
 
         Lo usan todos los mutadores. Casbin solo mira el rol, y con Clerk el
         rol `docente` lo trae toda cuenta: sin esto cualquiera editaba,
-        publicaba o borraba templates (ANV5-AUTHZ-001).
+        publicaba o borraba templates (ANV5-AUTHZ-001). Un borrador ajeno da
+        404 aunque sea de su materia.
         """
-        obj = await self._get_template_or_404(template_id, user.tenant_id)
+        obj = await self._get_template_or_404(template_id, user)
         await assert_staff_de_materia(self.session, user, obj.materia_id)
         return obj
 
@@ -127,8 +151,8 @@ class TareaPracticaTemplateService:
         await self.session.flush()
         return template
 
-    async def get(self, template_id: UUID, tenant_id: UUID) -> TareaPracticaTemplate:
-        return await self._get_template_or_404(template_id, tenant_id)
+    async def get(self, template_id: UUID, user: User) -> TareaPracticaTemplate:
+        return await self._get_template_or_404(template_id, user)
 
     async def update(
         self,
@@ -253,11 +277,11 @@ class TareaPracticaTemplateService:
         await self.session.flush()
         return new_template
 
-    async def get_prompt(self, template_id: UUID, tenant_id: UUID) -> dict[str, Any]:
+    async def get_prompt(self, template_id: UUID, user: User) -> dict[str, Any]:
         """Devuelve la plantilla formateada como prompt para usar en una IA
         externa o pasar al wizard interno de generación de TPs.
         """
-        t = await self._get_template_or_404(template_id, tenant_id)
+        t = await self._get_template_or_404(template_id, user)
         prompt = (
             f"# {t.titulo}\n\n"
             f"**Código:** {t.codigo}\n"
@@ -278,17 +302,24 @@ class TareaPracticaTemplateService:
             "prompt": prompt,
         }
 
-    async def list_instances(self, template_id: UUID, tenant_id: UUID) -> list[TareaPractica]:
+    async def list_instances(self, template_id: UUID, user: User) -> list[TareaPractica]:
         """Lista las instancias vigentes del template."""
-        # Valida que el template exista (y pertenezca al tenant) antes de
+        # Valida que el template exista (y que el usuario pueda verlo) antes de
         # listar; evita devolver `[]` falso positivo para un id inexistente.
-        await self._get_template_or_404(template_id, tenant_id)
-        return await self.repo.list_instances(self.session, tenant_id, template_id)
+        await self._get_template_or_404(template_id, user)
+        return await self.repo.list_instances(self.session, user.tenant_id, template_id)
 
-    async def list_versions(self, template_id: UUID, tenant_id: UUID) -> list[dict[str, Any]]:
-        """Devuelve la cadena de versiones con flag `is_current` en la última no archivada."""
-        await self._get_template_or_404(template_id, tenant_id)
-        chain = await self.repo.list_versions(self.session, tenant_id, template_id)
+    async def list_versions(self, template_id: UUID, user: User) -> list[dict[str, Any]]:
+        """Devuelve la cadena de versiones con flag `is_current` en la última no archivada.
+
+        Los borradores ajenos no aparecen ni cuentan para `is_current`.
+        """
+        await self._get_template_or_404(template_id, user)
+        chain = [
+            t
+            for t in await self.repo.list_versions(self.session, user.tenant_id, template_id)
+            if puede_ver_template(user, t)
+        ]
 
         # "current" = la mayor versión no archivada (si existe).
         non_archived = [t for t in chain if t.estado != "archived"]
@@ -334,15 +365,16 @@ class TareaPracticaTemplateService:
     # anotaciones de retorno de los métodos previos (mypy lo detecta).
     async def list(
         self,
-        tenant_id: UUID,
+        user: User,
         materia_id: UUID | None = None,
         periodo_id: UUID | None = None,
         estado: str | None = None,
     ) -> list[TareaPracticaTemplate]:
-        """Lista templates del tenant. Si `materia_id` es None, listar todo."""
+        """Lista los templates del tenant que `user` puede ver, de todas las materias o de una."""
         stmt = select(TareaPracticaTemplate).where(
-            TareaPracticaTemplate.tenant_id == tenant_id,
+            TareaPracticaTemplate.tenant_id == user.tenant_id,
             TareaPracticaTemplate.deleted_at.is_(None),
+            borrador_visible_para(user),
         )
         if materia_id is not None:
             stmt = stmt.where(TareaPracticaTemplate.materia_id == materia_id)

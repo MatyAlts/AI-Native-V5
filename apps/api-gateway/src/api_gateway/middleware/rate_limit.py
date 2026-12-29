@@ -11,6 +11,7 @@ from fastapi import Request, Response
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse
 
+from api_gateway.services.avisos_csp import es_aviso_csp
 from api_gateway.services.rate_limit import (
     RateLimiter,
     config_for,
@@ -36,6 +37,10 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next: Callable) -> Response:
         path = request.url.path
         if path in self.EXEMPT_PATHS or path.startswith("/health"):
+            return await call_next(request)
+        # Sin usuario contaría por la IP de la conexión, que detrás de nginx es
+        # la misma para todos. Tiene su propio tope (services/avisos_csp.py).
+        if es_aviso_csp(request.method, path):
             return await call_next(request)
 
         principal = principal_from_request(

@@ -12,7 +12,9 @@ class Settings(AjustesIdentidadServicios, BaseSettings):
 
     service_name: str = "governance-service"
     service_port: int = 8010
-    environment: str = "development"
+    # Sin `ENVIRONMENT` se asume produccion: desarrollo se declara a proposito
+    # (`ENVIRONMENT=development`).
+    environment: str = "production"
     log_level: str = "info"
     log_format: str = "json"
 

@@ -11,7 +11,8 @@
  *   plataforma, no navega la pagina de arriba y no envia formularios.
  * - Una CSP en el propio documento con `connect-src 'none'`: el JS no puede
  *   mandar datos a ningun lado con fetch/XHR/WebSocket. Va antes del HTML del
- *   usuario para que rija desde el primer script.
+ *   usuario para que rija desde el primer script. Las imagenes son solo del
+ *   propio sitio o `data:`: la direccion de una imagen ajena tambien saca datos.
  *
  * Lo usan la vista previa del docente y el campus del alumno: el mismo
  * recuadro, asi lo que se previsualiza es lo que se ve.
@@ -29,9 +30,14 @@
 import { useEffect, useRef, useState } from "react"
 import { cn } from "../utils/cn"
 
-const CSP =
-  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; " +
-  "img-src https: data:; font-src data:; connect-src 'none'"
+// El propio sitio va con su origen y no con 'self': el documento tiene origen
+// opaco, y ahi 'self' deja pasar cualquier sitio en Safari y ninguno en Firefox.
+const politica = () =>
+  [
+    "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'",
+    `img-src ${window.location.origin} data:`,
+    "font-src data:; connect-src 'none'",
+  ].join("; ")
 
 // Estilo base minimo para que un HTML sin estilos propios se lea bien; el
 // docente lo puede pisar con su propio <style>.
@@ -61,7 +67,7 @@ const SCRIPT_ALTURA = [
 
 export function documentoAislado(html: string): string {
   const head = [
-    `<meta http-equiv="Content-Security-Policy" content="${CSP}">`,
+    `<meta http-equiv="Content-Security-Policy" content="${politica()}">`,
     '<meta charset="utf-8">',
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
     `<style>${ESTILO_BASE}</style>`,

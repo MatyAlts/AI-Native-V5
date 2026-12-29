@@ -104,7 +104,7 @@ Variables de [`config.py`](../../apps/evaluation-service/src/evaluation_service/
 | Variable | Default | Para qué |
 |---|---|---|
 | `SERVICE_PORT` | `8004` | Puerto. |
-| `ENVIRONMENT` | `development` | Con `production`, el servicio no arranca si `ACTIVEIA_MOCK_ESCRITURA=true`. |
+| `ENVIRONMENT` | `production` | Sin declarar se asume producción. En desarrollo, declarar `ENVIRONMENT=development`. Fuera de desarrollo el servicio no arranca si `ACTIVEIA_MOCK_ESCRITURA=true`. |
 | `CORS_ORIGINS`, `OTEL_ENDPOINT`, `SENTRY_DSN` | vacío, `http://127.0.0.1:4317`, vacío | Varios. |
 | `KEYCLOAK_URL`, `KEYCLOAK_REALM` | `http://127.0.0.1:8180`, `demo_uni` | Declaradas; la identidad llega por headers. |
 | `REQUIRE_GATEWAY_SIGNATURE`, `GATEWAY_SHARED_SECRET` | automático, vacío | Con `true`, exige la firma HMAC del api-gateway o un `X-Internal-Service-Token` válido (llamadas directas de otros servicios); si no, 401. |
@@ -146,7 +146,7 @@ Fuera de `Settings` (se leen con `os.environ` en `platform_ops.storage`: tener l
 
 ```bash
 # Desde la raíz del repo
-uv run uvicorn evaluation_service.main:app --host 127.0.0.1 --port 8004 --reload
+ENVIRONMENT=development uv run uvicorn evaluation_service.main:app --host 127.0.0.1 --port 8004 --reload
 
 # Migraciones (tabla de versión propia)
 ACADEMIC_DB_URL=postgresql+asyncpg://postgres:postgres@localhost:5432/academic_main \

@@ -103,6 +103,14 @@ for f in "$origen"*; do
 done
 """,
     "redis-cli": "exit 1\n",
+    # Como el `mc mirror` real: de un bucket vacio no crea la carpeta de destino.
+    "mc": r"""
+echo "mc $*" >> "$DOBLES_LOG"
+[ "$1" = mirror ] || exit 0
+origen="$4"; destino="$5"
+case "$origen" in *vacio*) exit 0 ;; *ausente*) exit 1 ;; esac
+mkdir -p "$destino" && echo contenido-secreto-del-volcado > "$destino/archivo.pdf"
+""",
     # Interprete de los chequeos: el codificador de URL devuelve la entrada tal cual.
     "python-doble": r"""
 echo "python $*" >> "$DOBLES_LOG"
@@ -245,6 +253,25 @@ def test_si_el_volcado_falla_o_sale_vacio_no_se_sube_nada(
     assert _subidos(env) == []
     assert _en_claro(destino) == []
     assert not list(destino.glob("manifest-*"))
+
+
+def test_un_bucket_de_minio_vacio_no_corta_el_backup(
+    entorno: dict[str, str], tmp_path: Path
+) -> None:
+    env = entorno | {
+        "BACKUP_AGE_RECIPIENT": "age1doble",
+        "REMOTE_BACKUP_URL": "s3://b/p",
+        "MINIO_ACCESS_KEY": "x",
+        "MINIO_SECRET_KEY": "x",
+        "MINIO_BUCKETS": "vacio,materials",
+    }
+
+    r = _correr(BACKUP, env, str(tmp_path / "backup"))
+
+    assert r.returncode == 0, r.stderr
+    nombres = [p.name for p in _subidos(env)]
+    assert [n for n in nombres if n.startswith("minio-") and n.endswith(".tar.gz.age")]
+    assert [n for n in nombres if n.startswith("manifest-")]
 
 
 def test_un_rol_que_no_saltea_rls_corta_antes_de_volcar(

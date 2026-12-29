@@ -9,7 +9,7 @@ Ciclo de las entregas de trabajos prácticos (crear, marcar ejercicios, entregar
 Desde la raíz del repo:
 
 ```bash
-uv run uvicorn evaluation_service.main:app --host 127.0.0.1 --port 8004 --reload
+ENVIRONMENT=development uv run uvicorn evaluation_service.main:app --host 127.0.0.1 --port 8004 --reload
 curl http://127.0.0.1:8004/health/live
 ```
 
