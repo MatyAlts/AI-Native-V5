@@ -1,5 +1,3 @@
 # Avisos de pip-audit aceptados. Los lee scripts/pip-audit-excepciones.py (CI).
 # Una linea por aviso:  ID | fecha en que se acepto (AAAA-MM-DD) | motivo
 # Solo van avisos sin version corregida; al salir un arreglo, actualizar y borrar la linea.
-PYSEC-2026-4298 | 2026-12-29 | python-jose 3.5.0 sin version corregida; ningun codigo importa jose. Borrar al sacarlo de academic-service.
-PYSEC-2026-1325 | 2026-12-29 | ecdsa 0.19.2 sin version corregida; entra solo por python-jose. Borrar junto con python-jose.
