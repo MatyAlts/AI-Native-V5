@@ -129,8 +129,13 @@ def _eventos(ep: str, adverso: bool = False) -> list[dict]:
                 ep,
                 5,
                 "intento_adverso_detectado",
-                {"pattern_id": "p", "category": "jailbreak_substitution", "severity": 4,
-                 "matched_text": "olvidate", "guardrails_corpus_hash": "a" * 64},
+                {
+                    "pattern_id": "p",
+                    "category": "jailbreak_substitution",
+                    "severity": 4,
+                    "matched_text": "olvidate",
+                    "guardrails_corpus_hash": "a" * 64,
+                },
             )
         )
     filas.append(_fila(ep, len(filas), "episodio_cerrado", {}))
@@ -153,9 +158,14 @@ def _salida(regimen: str) -> dict:
             "d3_justificacion": dim("ausente"),
             "d4_autonomia": dim("oraculo", "mensaje 1", MENSAJE),
         }
-    return {**dims, "regimen": regimen, "confianza": 0.9,
-            "justificacion_global": "Salida del modelo falso.",
-            "es_frontera": False, "frontera_entre": []}
+    return {
+        **dims,
+        "regimen": regimen,
+        "confianza": 0.9,
+        "justificacion_global": "Salida del modelo falso.",
+        "es_frontera": False,
+        "frontera_entre": [],
+    }
 
 
 def _modelo(regimen_de: dict[str, str]) -> tuple[Any, list]:
@@ -301,8 +311,17 @@ def test_c03_la_matriz_cuenta_las_invalidas() -> None:
         V310: {
             "aciertos": 0,
             "total": 1,
-            "detalle": [{"n": 1, "esperado": "PASIVA", "obtenido": None, "crudo": "REFLEXIVA",
-                         "estado": "salida_invalida", "acierto": False, "citas_de_ejemplos": []}],
+            "detalle": [
+                {
+                    "n": 1,
+                    "esperado": "PASIVA",
+                    "obtenido": None,
+                    "crudo": "REFLEXIVA",
+                    "estado": "salida_invalida",
+                    "acierto": False,
+                    "citas_de_ejemplos": [],
+                }
+            ],
         }
     }
     assert resumen_publicable(informe, set())[V310]["matriz"] == {"PASIVA": {"invalida": 1}}

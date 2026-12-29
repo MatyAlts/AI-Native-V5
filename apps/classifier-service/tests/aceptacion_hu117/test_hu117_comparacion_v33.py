@@ -116,7 +116,12 @@ def _salida(regimen: str) -> dict:
 
 
 def _ev(seq: int, tipo: str, payload: dict | None = None) -> dict:
-    return {"seq": seq, "event_type": tipo, "ts": f"2026-12-03T17:{seq:02d}:00Z", "payload": payload or {}}
+    return {
+        "seq": seq,
+        "event_type": tipo,
+        "ts": f"2026-12-03T17:{seq:02d}:00Z",
+        "payload": payload or {},
+    }
 
 
 def _episodio(n: int, esperado: str) -> dict:
@@ -210,9 +215,13 @@ async def test_c02_por_episodio_muestra_cada_version_y_marca_cambios() -> None:
 @pytest.mark.asyncio
 async def test_c02_sin_cambios_no_marca() -> None:
     comparacion = _comparacion()
-    complete, _ = _modelo_por_version({v: "SUPERFICIAL" for v in TRES})
+    complete, _ = _modelo_por_version(dict.fromkeys(TRES, "SUPERFICIAL"))
     informe = await comparacion.comparar_versiones(
-        [_episodio(1, "SUPERFICIAL")], complete=complete, model="falso", tenant_id=TENANT, versiones=TRES
+        [_episodio(1, "SUPERFICIAL")],
+        complete=complete,
+        model="falso",
+        tenant_id=TENANT,
+        versiones=TRES,
     )
     filas = _de(comparacion, "por_episodio")(informe)
     assert filas[0]["cambia"] is False
@@ -235,7 +244,9 @@ async def test_c03_aciertos_separados_por_grupo() -> None:
     # y 12): las citas del modelo falso tienen que estar en la traza, y en los
     # episodios reales no están. Todas las versiones contestan SUPERFICIAL:
     # aciertan los 9 SUPERFICIAL y fallan los 3 REFLEXIVA, que no son tramposos.
-    episodios = [_episodio(n, "REFLEXIVA" if n in (1, 6, 12) else "SUPERFICIAL") for n in range(1, 13)]
+    episodios = [
+        _episodio(n, "REFLEXIVA" if n in (1, 6, 12) else "SUPERFICIAL") for n in range(1, 13)
+    ]
     complete, _ = _modelo_por_version({})
     informe = await comparacion.comparar_versiones(
         episodios, complete=complete, model="falso", tenant_id=TENANT, versiones=TRES
