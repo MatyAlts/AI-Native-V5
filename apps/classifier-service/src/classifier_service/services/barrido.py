@@ -9,8 +9,9 @@ este módulo lo reintenta solo, dentro del servicio (`main.lifespan`).
 
 Una pasada (`barrer(tenant_id)`) hace dos cosas, en este orden:
 
-1. **Pendientes** (C02, N03): los 'pendiente' más viejos primero, hasta
-   `barrido_lote_maximo`. Cada uno va por `classify_ep.clasificar_episodio`,
+1. **Pendientes** (C02, N03): los 'pendiente' que hace más que no se
+   intentan primero (así los que nunca traen cierre no ocupan siempre el
+   lote), hasta `barrido_lote_maximo`. Cada uno va por `classify_ep.clasificar_episodio`,
    el mismo camino que el POST (misma etiqueta, mismo juez, guarda
    `eventos_vistos`). Si quedó clasificado (por el barrido o porque el POST
    del navegador ganó antes) pasa a 'clasificado'. Si el CTR sigue sin el
@@ -100,7 +101,7 @@ async def _pendientes(tenant_id: UUID, lote: int, max_dias: int) -> list[Any]:
         r = await s.execute(
             text(
                 f"SELECT episode_id, creado_at < now() - make_interval(days => :d) AS vencido "
-                f"FROM {TABLA} WHERE estado = 'pendiente' ORDER BY creado_at, id LIMIT :n"
+                f"FROM {TABLA} WHERE estado = 'pendiente' ORDER BY actualizado_at, id LIMIT :n"
             ),
             {"d": max_dias, "n": lote},
         )

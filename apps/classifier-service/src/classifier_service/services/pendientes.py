@@ -64,4 +64,22 @@ async def anotar_pendiente(
     )
 
 
-__all__ = ["TABLA", "TENANTS_DEL_BARRIDO", "anotar_pendiente", "registrar_tenant"]
+async def marcar_clasificado(session: AsyncSession, episode_id: UUID) -> None:
+    """Cierra la anotacion de un episodio que ya quedo clasificado por el POST
+    (un reintento de la web). Sin anotacion previa no hace nada."""
+    await session.execute(
+        text(
+            f"UPDATE {TABLA} SET estado = 'clasificado', actualizado_at = now() "
+            "WHERE episode_id = :ep AND estado = 'pendiente'"
+        ),
+        {"ep": str(episode_id)},
+    )
+
+
+__all__ = [
+    "TABLA",
+    "TENANTS_DEL_BARRIDO",
+    "anotar_pendiente",
+    "marcar_clasificado",
+    "registrar_tenant",
+]
