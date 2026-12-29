@@ -629,7 +629,8 @@ export const helpContent: HelpContentMap = {
         <p className="text-sm mt-1">
           El HTML se muestra siempre dentro de un recuadro aislado: los scripts corren, pero no
           pueden leer la sesion, salir de la pagina ni mandar datos a otro sitio. La vista previa
-          usa el mismo recuadro que ve el alumno.
+          usa el mismo recuadro que ve el alumno. Las imagenes enlazadas desde otros sitios no se
+          ven: van incrustadas en el HTML (data:).
         </p>
       </div>
     </div>

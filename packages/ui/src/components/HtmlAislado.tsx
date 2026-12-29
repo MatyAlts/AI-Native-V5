@@ -11,7 +11,8 @@
  *   plataforma, no navega la pagina de arriba y no envia formularios.
  * - Una CSP en el propio documento con `connect-src 'none'`: el JS no puede
  *   mandar datos a ningun lado con fetch/XHR/WebSocket. Va antes del HTML del
- *   usuario para que rija desde el primer script.
+ *   usuario para que rija desde el primer script. Las imagenes son solo del
+ *   propio sitio o `data:`: la direccion de una imagen ajena tambien saca datos.
  *
  * Lo usan la vista previa del docente y el campus del alumno: el mismo
  * recuadro, asi lo que se previsualiza es lo que se ve.
@@ -31,7 +32,7 @@ import { cn } from "../utils/cn"
 
 const CSP =
   "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; " +
-  "img-src https: data:; font-src data:; connect-src 'none'"
+  "img-src 'self' data:; font-src data:; connect-src 'none'"
 
 // Estilo base minimo para que un HTML sin estilos propios se lea bien; el
 // docente lo puede pisar con su propio <style>.

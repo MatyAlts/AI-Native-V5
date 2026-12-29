@@ -87,7 +87,7 @@ Para saber qué servicio atiende cada prefijo, la fuente es el `ROUTE_MAP` del a
 - **Search params con zod** en cada ruta, leídos con `Route.useSearch()`. Por `exactOptionalPropertyTypes`, las props opcionales se pasan con spread condicional (`{...(x ? { prop: x } : {})}`).
 - **Hooks con `fetchFn`**: si una función de fetch termina como dependencia de un `useEffect`, envolverla en `useCallback`. Un closure inline genera un loop de requests (caso real en `AcademicContextSelector.tsx`, que terminó en 429).
 - **Ayuda in-app obligatoria**: cada vista usa `HelpButton` o `PageContainer` con `helpContent`, y el contenido vive en `src/utils/helpContent.tsx` (ver `.claude/skills/help-system-content/SKILL.md`). Buscar solo el import de `HelpButton` da falsos negativos.
-- **HTML del docente**: la bienvenida y las introducciones se muestran con `HtmlAislado` de `@platform/ui` (iframe sandbox sin `allow-same-origin`). Nunca `dangerouslySetInnerHTML`.
+- **HTML del docente**: la bienvenida y las introducciones se muestran con `HtmlAislado` de `@platform/ui` (iframe sandbox sin `allow-same-origin`). Las imágenes son solo del propio sitio o `data:`; las enlazadas desde otros sitios no se ven. Nunca `dangerouslySetInnerHTML`.
 - **Comparación de salidas**: «Probar» usa `packages/contracts/src/comparacionSalida.ts`, que tiene que dar el mismo veredicto que el corrector del execution-service (tabla `tests/fixtures/paridad-salida.json`).
 - **Tailwind v4** necesita el `@source` a `packages/ui` en `src/index.css`.
 - **Seed y UUID del proxy**: el `x-user-id` que inyecta `vite.config.ts` es el docente de `seed-3-comisiones.py`; con otro seed, ajustarlo.
