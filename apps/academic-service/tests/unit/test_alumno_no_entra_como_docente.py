@@ -28,7 +28,6 @@ from platform_test_utils.acceso_docente import (
     Compartida,
     Docente,
     Exenta,
-    Filtrada,
     Hallazgo,
     Pedido,
     insertar,
@@ -52,6 +51,7 @@ IDS = [
     "borrador_id",
     "unidad_id",
     "template_id",
+    "template_borrador_id",
     "ejercicio_id",
     "ejercicio_libre",
     "plantilla_id",
@@ -145,17 +145,23 @@ async def _sembrar(archivo: Path, m: dict[str, Any]) -> None:
             language="python",
             test_cases=[],
         )
-    await fila(
-        "tareas_practicas_templates",
-        id=m["template_id"],
-        materia_id=m["materia"],
-        periodo_id=m["periodo"],
-        codigo="T1",
-        titulo="Plantilla",
-        consigna="consigna",
-        estado="draft",
-        version=1,
-    )
+    # Una publicada y un borrador del docente: un borrador ajeno ya da 404.
+    for clave, estado, codigo in (
+        ("template_id", "published", "T1"),
+        ("template_borrador_id", "draft", "T2"),
+    ):
+        await fila(
+            "tareas_practicas_templates",
+            id=m[clave],
+            materia_id=m["materia"],
+            periodo_id=m["periodo"],
+            codigo=codigo,
+            titulo="Plantilla",
+            consigna="consigna",
+            estado=estado,
+            version=1,
+            created_by=m["docente"],
+        )
     for clave in ("ejercicio_id", "ejercicio_libre"):
         await fila(
             "ejercicios",
@@ -192,9 +198,8 @@ def mundo_nuevo(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(casbin_setup, "get_enforcer", lambda: enforcer)
 
     m: dict[str, Any] = {clave: uuid.uuid4() for clave in IDS}
-    # Lo que no puede salir en la respuesta a quien no es de la comisión.
     m["entidad"] = "tareas_practicas"
-    m["secretos"] = [m["template_id"], m["template_id"].hex]
+    m["secretos"] = []  # ninguna ruta de este servicio es `Filtrada`
     plantilla_db = tmp_path / "plantilla.db"
 
     async def nuevo() -> dict[str, Any]:
@@ -252,6 +257,10 @@ def _estructura(prefijo: str, parametro: str) -> dict[str, Clase]:
 
 _EJ_BANCO = Hallazgo("H1: cualquier cuenta lee el banco (saneado: sin casos ocultos ni soluciones)")
 _COM_ABIERTA = Hallazgo("H2: cualquier cuenta lee datos de una comision ajena")
+_PLANTILLA_PUBLICA = Hallazgo(
+    "H3: cualquier cuenta lee plantillas publicadas y archivadas de cualquier materia (PR #340)"
+)
+_DEL_BORRADOR = {"template_id": "template_borrador_id"}
 _PAR = "/api/v1/tareas-practicas/{tarea_id}/ejercicios/{ejercicio_id}"
 _BULK_CSV = "comision_id,codigo,titulo,enunciado\n$comision_id,TP9,Trabajo nuevo,consigna\n"
 
@@ -330,11 +339,11 @@ RUTAS: dict[str, Clase] = {
         docente_admite=(502, 503),
     ),
     # ── Templates de TP ───────────────────────────────────────────────
-    "GET /api/v1/tareas-practicas-templates": Filtrada(),
-    "GET /api/v1/tareas-practicas-templates/{template_id}": Docente(),
+    "GET /api/v1/tareas-practicas-templates": _PLANTILLA_PUBLICA,
+    "GET /api/v1/tareas-practicas-templates/{template_id}": _PLANTILLA_PUBLICA,
     "GET /api/v1/tareas-practicas-templates/{template_id}/instances": Docente(),
-    "GET /api/v1/tareas-practicas-templates/{template_id}/prompt": Docente(),
-    "GET /api/v1/tareas-practicas-templates/{template_id}/versions": Docente(),
+    "GET /api/v1/tareas-practicas-templates/{template_id}/prompt": _PLANTILLA_PUBLICA,
+    "GET /api/v1/tareas-practicas-templates/{template_id}/versions": _PLANTILLA_PUBLICA,
     "POST /api/v1/tareas-practicas-templates": Docente(
         _json(
             {
@@ -346,9 +355,13 @@ RUTAS: dict[str, Clase] = {
             }
         )
     ),
-    "PATCH /api/v1/tareas-practicas-templates/{template_id}": Docente(_json({"titulo": "Otro"})),
+    "PATCH /api/v1/tareas-practicas-templates/{template_id}": Docente(
+        _json({"titulo": "Otro"}, ids=_DEL_BORRADOR), deniega=404
+    ),
     "DELETE /api/v1/tareas-practicas-templates/{template_id}": Docente(),
-    "POST /api/v1/tareas-practicas-templates/{template_id}/publish": Docente(),
+    "POST /api/v1/tareas-practicas-templates/{template_id}/publish": Docente(
+        Pedido(ids=_DEL_BORRADOR), deniega=404
+    ),
     "POST /api/v1/tareas-practicas-templates/{template_id}/archive": Docente(),
     "POST /api/v1/tareas-practicas-templates/{template_id}/new-version": Docente(
         _json({"patch": {}})
