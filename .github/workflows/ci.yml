@@ -48,6 +48,9 @@ jobs:
       - name: Ruff format check
         run: uv run ruff format --check .
 
+      - name: El CI frena con secretos o librerias con fallas
+        run: uv run pytest tests/scripts/test_ci_frena_secretos_y_fallas.py -q
+
       - name: Dockerfiles con usuario sin root
         run: python3 scripts/check-dockerfiles-user.py
 
@@ -699,20 +702,26 @@ jobs:
       - name: pnpm audit (produccion, severidad alta o mayor)
         run: pnpm audit --prod --audit-level=high
 
-      # Informativo por ahora: hay avisos abiertos que se resuelven con
-      # actualizaciones de dependencias; pasa a bloqueante al cerrarlos.
+      # Frena. Lo que no tenga version corregida se anota, con fecha y motivo,
+      # en `.pip-audit-excepciones`.
       - name: pip-audit
-        continue-on-error: true
+        if: ${{ !cancelled() }}
         run: |
           uv export --frozen --no-hashes --all-packages --no-emit-workspace -o requirements-audit.txt
-          uv run --no-project --with pip-audit pip-audit -r requirements-audit.txt --no-deps --disable-pip
+          ignorar=$(python3 scripts/pip-audit-excepciones.py)
+          read -r -a opciones <<< "$ignorar"
+          uv run --no-project --with pip-audit pip-audit -r requirements-audit.txt --no-deps --disable-pip "${opciones[@]}"
 
-      # Informativo hasta confirmar que el historial no tiene falsos positivos.
+      # Frena. Escanea todos los commits que trae el PR o el push; un falso
+      # positivo se anota por su fingerprint en `.gitleaksignore`.
       - name: gitleaks
-        continue-on-error: true
-        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2.3.9
+        if: ${{ !cancelled() }}
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENTO: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE: ${{ github.event.before }}
+          RAMA: ${{ github.ref_name }}
+        run: python3 scripts/ci-gitleaks.py
 
   contenido-imagen:
     name: Contenido de la imagen
