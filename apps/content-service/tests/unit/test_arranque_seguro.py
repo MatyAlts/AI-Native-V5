@@ -83,6 +83,15 @@ def test_con_storage_real_no_acepta_las_claves_de_fabrica(
     assert "S3_ACCESS_KEY" not in str(e.value)
 
 
+def test_con_storage_real_no_acepta_las_claves_de_ejemplo(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("STORAGE", "s3")
+    with pytest.raises(ArranqueInseguroError) as e:
+        _settings(s3_secret_key="CAMBIAR")
+    assert "S3_SECRET_KEY" in str(e.value)
+
+
 def test_sin_storage_real_las_claves_no_importan(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("STORAGE", "mock")
     _settings(s3_access_key="minioadmin", s3_secret_key="minioadmin")

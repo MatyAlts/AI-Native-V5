@@ -22,6 +22,8 @@ from platform_ops.storage import (
     storage_key_from_path,
 )
 
+from content_service.config import settings
+
 __all__ = [
     "BaseStorage",
     "MockStorage",
@@ -41,4 +43,4 @@ def make_storage_key(tenant_id: UUID, comision_id: UUID, material_id: UUID, file
 @lru_cache(maxsize=1)
 def get_storage() -> BaseStorage:
     """El storage de materiales. `STORAGE=mock|s3`."""
-    return build_storage("S3_BUCKET_MATERIALS", "materials")
+    return build_storage("S3_BUCKET_MATERIALS", "materials", settings.environment)

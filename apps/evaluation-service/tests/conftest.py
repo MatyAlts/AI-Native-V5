@@ -102,6 +102,12 @@ async def _fetch_dos_comisiones(engine) -> tuple[uuid.UUID, list[tuple[uuid.UUID
     return (tenant_id, del_mismo_tenant[:2])
 
 
+@pytest.fixture(autouse=True)
+def _storage_sin_minio(monkeypatch: pytest.MonkeyPatch) -> None:
+    """El arranque construye el storage: sin claves propias exige `STORAGE=mock`."""
+    monkeypatch.setenv("STORAGE", os.environ.get("STORAGE", "mock"))
+
+
 @pytest.fixture
 async def scope_setup() -> AsyncIterator[dict]:
     """Docente de la comision A + entregas en A (propia) y B (ajena).

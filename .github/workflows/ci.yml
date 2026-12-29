@@ -263,7 +263,7 @@ jobs:
         run: uv sync --all-packages --locked
 
       - name: Init DBs
-        run: PGPASSWORD=postgres psql -h localhost -U postgres -f infrastructure/postgres/init-dbs.sql
+        run: ENVIRONMENT=test PGPASSWORD=postgres psql -h localhost -U postgres -f infrastructure/postgres/init-dbs.sql
 
       - name: Alembic upgrade (academic + evaluation)
         env:
@@ -598,7 +598,7 @@ jobs:
         run: uv sync --all-packages --locked
 
       - name: Init DBs
-        run: PGPASSWORD=postgres psql -h localhost -U postgres -f infrastructure/postgres/init-dbs.sql
+        run: ENVIRONMENT=test PGPASSWORD=postgres psql -h localhost -U postgres -f infrastructure/postgres/init-dbs.sql
 
       - name: Alembic upgrade academic
         # working-directory a nivel step PISA el default del workflow y es
@@ -822,6 +822,13 @@ jobs:
         run: >-
           uv run pytest tests/scripts/test_check_rls.py tests/scripts/test_roles_de_servicio.py
           tests/scripts/test_backup_restore.py tests/scripts/test_backup_cron.py -q
+
+      - name: init-dbs.sql corta si faltan contrasenas
+        # Contra el Postgres del job (PGPASSWORD viene del job). Solo recorre el
+        # camino de error, que corta antes de crear nada.
+        env:
+          INIT_DBS_TEST_PGHOST: localhost
+        run: uv run pytest tests/scripts/test_sin_contrasenas_por_defecto.py -q -rs
 
       - name: Generar contrasenas efimeras de los roles de aplicacion
         # Se generan en este job, se enmascaran y viven solo en su entorno.

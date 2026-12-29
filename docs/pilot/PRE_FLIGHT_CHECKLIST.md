@@ -23,8 +23,12 @@ el mapa de servicios en [`../MAPA-DEPLOY.md`](../MAPA-DEPLOY.md).
   nunca (`TEC`).
 - [ ] **Postgres con las 4 bases** `academic_main`, `ctr_store`,
   `classifier_db`, `content_db` y un usuario por plano (`TEC`). Las crea
-  `infrastructure/postgres/init-dbs.sql`; cambiar las contraseñas de los
-  usuarios que crea ese script.
+  `infrastructure/postgres/init-dbs.sql`, que exige `ACADEMIC_DB_PASSWORD`,
+  `CTR_DB_PASSWORD`, `CLASSIFIER_DB_PASSWORD` y `CONTENT_DB_PASSWORD`. En un
+  volumen ya creado, verificar con `scripts/check-default-db-passwords.sh <host>`.
+  Si `init-dbs.sql` falla en el primer arranque, **borrar el volumen** antes de
+  reintentar: con solo reiniciar, Postgres levanta sano pero sin usuarios ni
+  bases.
 - [ ] **RLS activo** (`TEC`). En cada base:
   `SELECT tablename FROM pg_tables WHERE schemaname='public' AND NOT rowsecurity;`
   y revisar que ninguna tabla con `tenant_id` aparezca. `make check-rls`

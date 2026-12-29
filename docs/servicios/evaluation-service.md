@@ -128,7 +128,7 @@ Variables de [`config.py`](../../apps/evaluation-service/src/evaluation_service/
 
 `REQUIRE_GATEWAY_SIGNATURE` sin declarar es automático (ANV5-AUTH-003): se exige la firma si el servicio tiene `GATEWAY_SHARED_SECRET` y `ENVIRONMENT` no es de desarrollo. Declarada (`true` o `false`), manda ella; `false` es la vía de escape.
 
-Fuera de `Settings` (se leen con `os.environ` en `platform_ops.storage`: tener la variable en `.env` no alcanza, hay que exportarla): `STORAGE`, `S3_ENDPOINT`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_BUCKET_CORRECCIONES` (default `correcciones`).
+Fuera de `Settings` (se leen con `os.environ` en `platform_ops.storage`: tener la variable en `.env` no alcanza, hay que exportarla): `STORAGE`, `S3_ENDPOINT`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_BUCKET_CORRECCIONES` (default `correcciones`). El storage solo guarda los PDF de Active-IA. Con `CORRECCION_MOTOR` distinto de `nativa` y `STORAGE` distinto de `mock`, el servicio no arranca sin `S3_ACCESS_KEY` y `S3_SECRET_KEY` propias (con `nativa` no las pide al arrancar; si algo usa el storage sin ellas, falla ahí y responde 503 o no guarda el PDF), salvo que `ENVIRONMENT` esté declarada como de desarrollo (ahí usa las de fábrica de MinIO y avisa).
 
 ## 6. Invariantes y gotchas
 

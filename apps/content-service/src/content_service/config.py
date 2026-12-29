@@ -6,6 +6,7 @@ from typing import Self
 
 from platform_observability.arranque import exigir_configuracion
 from platform_observability.identidad_servicios import AjustesIdentidadServicios
+from platform_ops.storage import es_credencial_de_relleno
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -98,8 +99,10 @@ class Settings(AjustesIdentidadServicios, BaseSettings):
         # `build_storage` usa S3 salvo que STORAGE diga `mock`, tambien si falta.
         if os.environ.get("STORAGE", "").lower() != "mock":
             for nombre in ("s3_access_key", "s3_secret_key"):
-                if getattr(self, nombre) in ("", type(self).model_fields[nombre].default):
-                    problemas.append(f"{nombre.upper()}: falta o es la de fabrica de MinIO")
+                if es_credencial_de_relleno(getattr(self, nombre)):
+                    problemas.append(
+                        f"{nombre.upper()}: falta, es la de fabrica de MinIO o es de ejemplo"
+                    )
         exigir_configuracion("content-service", self.environment, problemas)
         return self
 

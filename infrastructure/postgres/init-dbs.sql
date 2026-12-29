@@ -16,18 +16,51 @@
 
 -- ── Usuarios ─────────────────────────────────────────────────────────
 
--- Las contrasenas salen del entorno del contenedor (\getenv, psql >= 15; la imagen
--- es pg16). En produccion el compose las exige (ACADEMIC_DB_PASSWORD, etc.).
--- Si la variable no esta definida (dev local, CI) se usa el default de desarrollo,
--- que NO debe usarse en produccion: scripts/check-default-db-passwords.sh lo detecta.
+-- Las contrasenas salen del entorno (\getenv, psql >= 15; la imagen es pg16):
+-- ACADEMIC_DB_PASSWORD, CTR_DB_PASSWORD, CLASSIFIER_DB_PASSWORD y
+-- CONTENT_DB_PASSWORD. Si falta alguna (o esta vacia) el script se corta antes de
+-- crear nada. Solo con ENVIRONMENT=development|dev|test|testing (dev local, CI) se
+-- usa la contrasena de desarrollo, avisando: NO debe usarse en un despliegue
+-- (scripts/check-default-db-passwords.sh lo detecta).
+\getenv entorno ENVIRONMENT
 \getenv acad_pw ACADEMIC_DB_PASSWORD
-\if :{?acad_pw} \else \set acad_pw academic_pass \endif
 \getenv ctr_pw CTR_DB_PASSWORD
-\if :{?ctr_pw} \else \set ctr_pw ctr_pass \endif
 \getenv clf_pw CLASSIFIER_DB_PASSWORD
-\if :{?clf_pw} \else \set clf_pw classifier_pass \endif
 \getenv cnt_pw CONTENT_DB_PASSWORD
-\if :{?cnt_pw} \else \set cnt_pw content_pass \endif
+\if :{?entorno} \else \set entorno '' \endif
+\if :{?acad_pw} \else \set acad_pw '' \endif
+\if :{?ctr_pw} \else \set ctr_pw '' \endif
+\if :{?clf_pw} \else \set clf_pw '' \endif
+\if :{?cnt_pw} \else \set cnt_pw '' \endif
+
+SELECT concat_ws(', ',
+           CASE WHEN :'acad_pw' = '' THEN 'ACADEMIC_DB_PASSWORD' END,
+           CASE WHEN :'ctr_pw' = '' THEN 'CTR_DB_PASSWORD' END,
+           CASE WHEN :'clf_pw' = '' THEN 'CLASSIFIER_DB_PASSWORD' END,
+           CASE WHEN :'cnt_pw' = '' THEN 'CONTENT_DB_PASSWORD' END
+       ) AS faltan,
+       lower(btrim(:'entorno')) IN ('development', 'dev', 'test', 'testing') AS es_desarrollo
+\gset
+SELECT :'faltan' <> '' AS hay_faltantes \gset
+
+\if :hay_faltantes
+  \if :es_desarrollo
+    \warn 'AVISO init-dbs.sql: usando contrasenas de DESARROLLO porque faltan:' :faltan
+    SELECT coalesce(nullif(:'acad_pw', ''), 'academic_pass') AS acad_pw,
+           coalesce(nullif(:'ctr_pw', ''), 'ctr_pass') AS ctr_pw,
+           coalesce(nullif(:'clf_pw', ''), 'classifier_pass') AS clf_pw,
+           coalesce(nullif(:'cnt_pw', ''), 'content_pass') AS cnt_pw
+    \gset
+  \else
+    \set ON_ERROR_STOP on
+    SELECT set_config('init.faltan', :'faltan', false) AS faltan \gset
+    DO $$ BEGIN
+        RAISE EXCEPTION 'init-dbs.sql: faltan contrasenas: %', current_setting('init.faltan')
+            USING HINT = 'Definir esas variables; en desarrollo local, ENVIRONMENT=development. '
+                         'Si fue el primer arranque de un contenedor, borrar su volumen antes de reintentar.';
+    END $$;
+  \endif
+\endif
 
 CREATE USER academic_user   WITH PASSWORD :'acad_pw';
 CREATE USER ctr_user        WITH PASSWORD :'ctr_pw';

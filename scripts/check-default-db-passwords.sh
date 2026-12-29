@@ -5,7 +5,7 @@
 # Uso:
 #   scripts/check-default-db-passwords.sh --static
 #       Sin base: falla si init-dbs.sql vuelve a tener PASSWORD '<literal>'
-#       (el literal solo se permite como fallback de dev via \set).
+#       (el literal solo se permite como fallback de desarrollo).
 #   scripts/check-default-db-passwords.sh <host> [puerto]
 #       Con base: intenta conectar con psql como cada usuario y la contrasena
 #       historica. Sale con 0 solo si TODAS son rechazadas por autenticacion,
