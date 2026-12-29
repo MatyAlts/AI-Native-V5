@@ -317,6 +317,11 @@ async def get_comision(
     user: User = Depends(require_permission("comision", "read")),
     db: AsyncSession = Depends(get_db),
 ) -> ComisionOut:
+    # HU-121: la comisión la leen su staff vigente, sus alumnos inscriptos
+    # (activa/cursando), la supervisión y el tutor-service, que pide la
+    # comisión con `tutor_service` para leer su `tenant_id` al abrir un
+    # episodio. El rol `docente` no alcanza: con Clerk lo trae toda cuenta.
+    await assert_comision_access(db, user, comision_id)
     svc = ComisionService(db)
     obj = await svc.get(comision_id)
     visibles = await _comisiones_con_codigo_visible(db, user)
@@ -347,7 +352,11 @@ async def get_config_hashes(
       bloquea la apertura del episodio.
 
     RLS filtra por tenant automáticamente vía `tenant_session`.
+
+    HU-121: exige la misma membresía que `GET /comisiones/{id}`, y la exige
+    ANTES de pedirle nada al classifier-service.
     """
+    await assert_comision_access(db, user, comision_id)
     svc = ComisionService(db)
     comision = await svc.get(comision_id)
 

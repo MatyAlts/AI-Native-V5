@@ -8,8 +8,10 @@ Todos los endpoints exigen `X-Tenant-Id` + `X-User-Id` inyectados por
 api-gateway (o por los vite proxies en dev_trust_headers). El permiso
 Casbin `tarea_practica_template:<action>` se verifica en `require_permission`.
 
-Un borrador lo ven y lo tocan solo su autor y la supervisión; para el resto da
-404 (`tarea_practica_template_service.puede_ver_template`).
+Las lecturas son del staff vigente de la materia del template y de la
+supervisión (HU-121, ANV5-AUTHZ-013); el resto recibe 403. Un borrador lo ven y
+lo tocan solo su autor y la supervisión; para el resto da 404
+(`tarea_practica_template_service.puede_ver_template`).
 """
 
 from __future__ import annotations
@@ -164,7 +166,9 @@ async def list_template_instances(
     via `template_id`. Útil para trazabilidad — qué TPs nacieron de qué brief.
 
     Cada TP viaja con sus `test_cases` completos, incluidos los ocultos: por
-    eso exige ser staff de una comisión de la materia del template.
+    eso exige ser staff de una comisión de la materia del template. Desde
+    HU-121 el servicio ya lo exige en toda lectura; el control acá queda como
+    segunda barrera de la ruta que trae los casos ocultos.
     """
     svc = TareaPracticaTemplateService(db)
     template = await svc.get(template_id, user)
