@@ -7,6 +7,9 @@ Sin fan-out automático.
 Todos los endpoints exigen `X-Tenant-Id` + `X-User-Id` inyectados por
 api-gateway (o por los vite proxies en dev_trust_headers). El permiso
 Casbin `tarea_practica_template:<action>` se verifica en `require_permission`.
+
+Un borrador lo ven y lo tocan solo su autor y la supervisión; para el resto da
+404 (`tarea_practica_template_service.puede_ver_template`).
 """
 
 from __future__ import annotations
@@ -69,7 +72,7 @@ async def list_templates(
 ) -> list[TareaPracticaTemplateOut]:
     svc = TareaPracticaTemplateService(db)
     objs = await svc.list(
-        tenant_id=user.tenant_id,
+        user=user,
         materia_id=materia_id,
         periodo_id=periodo_id,
         estado=estado,
@@ -84,7 +87,7 @@ async def get_template(
     db: AsyncSession = Depends(get_db),
 ) -> TareaPracticaTemplateOut:
     svc = TareaPracticaTemplateService(db)
-    obj = await svc.get(template_id, user.tenant_id)
+    obj = await svc.get(template_id, user)
     return TareaPracticaTemplateOut.model_validate(obj)
 
 
@@ -164,9 +167,9 @@ async def list_template_instances(
     eso exige ser staff de una comisión de la materia del template.
     """
     svc = TareaPracticaTemplateService(db)
-    template = await svc.get(template_id, user.tenant_id)
+    template = await svc.get(template_id, user)
     await assert_staff_de_materia(db, user, template.materia_id)
-    instances = await svc.list_instances(template_id, user.tenant_id)
+    instances = await svc.list_instances(template_id, user)
     return [TareaPracticaOut.model_validate(i) for i in instances]
 
 
@@ -183,7 +186,7 @@ async def export_template_prompt(
     en una IA externa (ChatGPT, Claude) o pasar al wizard interno.
     """
     svc = TareaPracticaTemplateService(db)
-    data = await svc.get_prompt(template_id, user.tenant_id)
+    data = await svc.get_prompt(template_id, user)
     return TareaPracticaTemplatePrompt.model_validate(data)
 
 
@@ -197,5 +200,5 @@ async def list_template_versions(
     db: AsyncSession = Depends(get_db),
 ) -> list[TareaPracticaTemplateVersionRef]:
     svc = TareaPracticaTemplateService(db)
-    versions = await svc.list_versions(template_id, user.tenant_id)
+    versions = await svc.list_versions(template_id, user)
     return [TareaPracticaTemplateVersionRef.model_validate(v) for v in versions]
