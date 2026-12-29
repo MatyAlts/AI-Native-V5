@@ -27,6 +27,8 @@ from evaluation_service.main import app
 from evaluation_service.models.base import Base
 from evaluation_service.routes import correccion_ia as rutas_correccion
 from platform_test_utils.acceso_docente import (
+    CUENTAS,
+    Cerrada,
     Clase,
     Compartida,
     Docente,
@@ -35,6 +37,7 @@ from platform_test_utils.acceso_docente import (
     Pedido,
     insertar,
     motor_sqlite,
+    pedir,
     recorrer,
 )
 from sqlalchemy.ext.asyncio import async_sessionmaker
@@ -54,6 +57,8 @@ IDS = [
     "calificada_id",
     "correccion_id",
     "pedido_id",
+    # HU-122: borrador del propio `alumno`.
+    "borrador_propio",
 ]
 
 
@@ -125,6 +130,15 @@ async def _sembrar(archivo: Path, m: dict[str, Any]) -> None:
             estado=estado,
             ejercicio_estados=[],
         )
+    await fila(
+        "entregas",
+        id=m["borrador_propio"],
+        tarea_practica_id=m["tarea_suelta"],
+        student_pseudonym=m["alumno"],
+        comision_id=m["comision_id"],
+        estado="draft",
+        ejercicio_estados=[],
+    )
     await fila(
         "entrega_artefactos",
         entrega_id=m["entrega_id"],
@@ -214,6 +228,14 @@ _PROPIO = Exenta("solo lee o escribe lo del que llama")
 _BASE = "/api/v1/entregas/{entrega_id}"
 _TP = "/api/v1/activeia/tp/{tarea_practica_id}"
 _DE_LA_TP = Pedido(ids={"tarea_practica_id": "tarea_id"})
+_MARCAR = "PATCH /api/v1/entregas/{entrega_id}/ejercicio/{orden}"
+_SUBMIT = Pedido(json={"artefactos": []}, ids={"entrega_id": "borrador_id"})
+_MARCADO = Pedido(json={"completado": True}, ids={"entrega_id": "borrador_id"})
+
+
+def _solo_el_dueno(pedido: Pedido) -> Cerrada:
+    return Cerrada("solo el dueño entrega o marca su borrador", pedido, deniega=(403, 404))
+
 
 RUTAS: dict[str, Clase] = {
     "GET /": Exenta("publica"),
@@ -233,10 +255,10 @@ RUTAS: dict[str, Clase] = {
     f"GET {_BASE}": _docente(),
     f"GET {_BASE}/artefacto": _docente(),
     f"GET {_BASE}/calificacion": _docente(entrega="calificada_id"),
-    f"POST {_BASE}/submit": _docente({"artefactos": []}, entrega="borrador_id"),
-    "PATCH /api/v1/entregas/{entrega_id}/ejercicio/{orden}": _docente(
-        {"completado": True}, entrega="borrador_id"
-    ),
+    # HU-122: el borrador lo entrega y lo marca solo su dueño. Lo prueba
+    # también `test_hu122_*`.
+    f"POST {_BASE}/submit": _solo_el_dueno(_SUBMIT),
+    _MARCAR: _solo_el_dueno(_MARCADO),
     f"POST {_BASE}/calificar": _docente({"nota_final": 8}),
     f"PATCH {_BASE}/calificacion": _docente({"nota_final": 8}, entrega="calificada_id"),
     f"POST {_BASE}/return": _docente(entrega="calificada_id"),
@@ -271,3 +293,62 @@ async def test_ninguna_ruta_de_docente_se_abre_sin_ser_de_la_comision(mundo_nuev
 
     print("\n".join(informe))
     assert fallas == [], "\n" + "\n".join(fallas)
+
+
+# ── HU-122 · Nadie entrega ni marca el borrador de otro ───────────────
+
+_PROPIO = {"entrega_id": "borrador_propio"}
+
+
+async def test_hu122_c01_el_dueno_entrega_y_marca_su_borrador(mundo_nuevo) -> None:
+    marcar = await pedir(
+        app, _MARCAR, Pedido(json={"completado": True}, ids=_PROPIO), await mundo_nuevo(), "alumno"
+    )
+    entregar = await pedir(
+        app,
+        f"POST {_BASE}/submit",
+        Pedido(json={"artefactos": []}, ids=_PROPIO),
+        await mundo_nuevo(),
+        "alumno",
+    )
+
+    assert 200 <= marcar.status_code < 300, marcar.text
+    assert 200 <= entregar.status_code < 300, entregar.text
+
+
+async def test_hu122_n01_un_intento_rechazado_no_cambia_el_borrador(mundo_nuevo) -> None:
+    m = await mundo_nuevo()
+    marcar = await pedir(app, _MARCAR, _MARCADO, m, "docente")
+    entregar = await pedir(app, f"POST {_BASE}/submit", _SUBMIT, m, "docente")
+    leida = await pedir(
+        app, f"GET {_BASE}", Pedido(ids={"entrega_id": "borrador_id"}), m, "docente"
+    )
+
+    assert marcar.status_code in (403, 404)
+    assert entregar.status_code in (403, 404)
+    assert leida.status_code == 200
+    assert leida.json()["estado"] == "draft"
+    assert leida.json()["ejercicio_estados"] == []
+
+
+async def test_hu122_n02_la_supervision_tampoco(mundo_nuevo) -> None:
+    import httpx
+
+    m = await mundo_nuevo()
+    headers = {
+        "X-User-Id": str(uuid.uuid4()),
+        "X-Tenant-Id": str(m["tenant"]),
+        "X-User-Email": "admin@example.test",
+        "X-User-Roles": "superadmin,docente_admin,docente,estudiante",
+    }
+    transporte = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+    async with httpx.AsyncClient(transport=transporte, base_url="http://test") as cliente:
+        base = f"/api/v1/entregas/{m['borrador_id']}"
+        marcar = await cliente.patch(
+            f"{base}/ejercicio/1", json={"completado": True}, headers=headers
+        )
+        entregar = await cliente.post(f"{base}/submit", json={"artefactos": []}, headers=headers)
+
+    assert marcar.status_code in (403, 404), marcar.text
+    assert entregar.status_code in (403, 404), entregar.text
+    assert CUENTAS  # las tres cuentas de la suite también quedan afuera (tabla RUTAS)
