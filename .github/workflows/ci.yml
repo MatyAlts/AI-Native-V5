@@ -707,7 +707,8 @@ jobs:
         run: |
           uv export --frozen --no-hashes --all-packages --no-emit-workspace -o requirements-audit.txt
           ignorar=$(python3 scripts/pip-audit-excepciones.py)
-          uv run --no-project --with pip-audit pip-audit -r requirements-audit.txt --no-deps --disable-pip $ignorar
+          read -r -a opciones <<< "$ignorar"
+          uv run --no-project --with pip-audit pip-audit -r requirements-audit.txt --no-deps --disable-pip "${opciones[@]}"
 
       # Frena. Escanea todos los commits que trae el PR o el push; un falso
       # positivo se anota por su fingerprint en `.gitleaksignore`.
