@@ -6,7 +6,7 @@ Para el panorama general (stack, comandos, puesta en marcha) empezar por el [`RE
 
 ## Servicios backend
 
-Puertos de desarrollo tomados de `service_port` en `apps/<servicio>/src/<paquete>/config.py`. En desarrollo cada servicio se arranca desde la raíz del repo con `uv run uvicorn <paquete>.main:app --port <puerto> --reload`.
+Puertos de desarrollo tomados de `service_port` en `apps/<servicio>/src/<paquete>/config.py`. En desarrollo cada servicio se arranca desde la raíz del repo con `ENVIRONMENT=development uv run uvicorn <paquete>.main:app --port <puerto> --reload`.
 
 | Servicio | Puerto | Plano | Qué hace |
 |---|---|---|---|

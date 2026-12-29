@@ -9,9 +9,9 @@ Persistencia del CTR: cadena criptográfica SHA-256 append-only por episodio. Re
 Desde la raíz del repo:
 
 ```bash
-uv run uvicorn ctr_service.main:app --port 8007 --reload
+ENVIRONMENT=development uv run uvicorn ctr_service.main:app --port 8007 --reload
 # un worker por partición (0..7), cada uno en su terminal
-uv run python -m ctr_service.workers.partition_worker --partition 0
+ENVIRONMENT=development uv run python -m ctr_service.workers.partition_worker --partition 0
 curl http://127.0.0.1:8007/health/ready
 ```
 

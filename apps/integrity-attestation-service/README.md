@@ -9,12 +9,12 @@ Registro externo auditable del CTR (ADR-021). Firma con Ed25519 el hash final de
 Desde la raíz del repo:
 
 ```bash
-uv run uvicorn integrity_attestation_service.main:app --port 8012 --reload
-uv run python -m integrity_attestation_service.workers.attestation_consumer
+ENVIRONMENT=development uv run uvicorn integrity_attestation_service.main:app --port 8012 --reload
+ENVIRONMENT=development uv run python -m integrity_attestation_service.workers.attestation_consumer
 curl http://127.0.0.1:8012/api/v1/attestations/pubkey
 ```
 
-Por default usa las claves de desarrollo de `dev-keys/` (públicas, sin valor). Con `ENVIRONMENT=production` y esas claves el servicio no arranca: hay que apuntar `ATTESTATION_PRIVATE_KEY_PATH` y `ATTESTATION_PUBLIC_KEY_PATH` a las institucionales.
+Por default usa las claves de desarrollo de `dev-keys/` (públicas, sin valor). Sin `ENVIRONMENT` se asume producción, y fuera de `development`/`test` el servicio no arranca con esas claves: hay que apuntar `ATTESTATION_PRIVATE_KEY_PATH` y `ATTESTATION_PUBLIC_KEY_PATH` a las institucionales.
 
 ## Tests
 

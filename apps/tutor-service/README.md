@@ -14,7 +14,7 @@ del CTR. No tiene base propia: estado de sesión en Redis, histórico en el CTR.
 Desde la raíz del monorepo (el `.env` se busca relativo al directorio actual):
 
 ```bash
-uv run uvicorn tutor_service.main:app --port 8006 --reload
+ENVIRONMENT=development uv run uvicorn tutor_service.main:app --port 8006 --reload
 curl http://127.0.0.1:8006/health/live
 ```
 

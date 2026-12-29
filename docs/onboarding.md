@@ -99,7 +99,7 @@ apagar: `bash scripts/dev-stop-all.sh`.
 Para arrancar un servicio suelto, siempre desde la raíz:
 
 ```bash
-uv run uvicorn tutor_service.main:app --host 127.0.0.1 --port 8006 --reload
+ENVIRONMENT=development uv run uvicorn tutor_service.main:app --host 127.0.0.1 --port 8006 --reload
 ```
 
 `make check-health` consulta el `/health` de todos. `make status` muestra containers y

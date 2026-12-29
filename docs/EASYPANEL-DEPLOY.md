@@ -180,6 +180,14 @@ falta algo, y el log nombra las variables sin mostrar valores:
 | classifier-service | `CLASSIFIER_DB_URL` propia y `ACADEMIC_DB_URL` |
 | content-service | `CONTENT_DB_URL` propia; `ACADEMIC_SERVICE_URL`; `S3_ACCESS_KEY` y `S3_SECRET_KEY` que no sean las de fábrica de MinIO (salvo `STORAGE=mock`) |
 
+`ctr-service`, `evaluation-service`, `tutor-service`, `governance-service` e
+`integrity-attestation-service` también asumen producción sin `ENVIRONMENT`: con
+`GATEWAY_SHARED_SECRET` cargado exigen la firma del gateway o el token entre
+servicios (§5.2). Además, fuera de desarrollo el evaluation-service no arranca con
+`ACTIVEIA_MOCK_ESCRITURA=true` y el attestation no arranca con la clave de dev.
+Antes de desplegarlos, comprobar que `INTERNAL_SERVICE_TOKEN` (o los tokens por
+emisor) esté cargado en quienes los llaman.
+
 Cargar lo que falte **antes** de desplegar. Tests: `tests/unit/test_arranque_seguro.py` de cada servicio.
 
 ### 5.2 Firma del gateway y token entre servicios
