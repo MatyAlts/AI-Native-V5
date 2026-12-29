@@ -76,14 +76,14 @@ def test_el_compose_de_produccion_exige_las_credenciales_de_cada_servicio(
     assert f"{variable}=" in _leer("infrastructure", "env.prod.example")
 
 
-@pytest.mark.skipif(
-    not (os.environ.get("INIT_DBS_TEST_PGHOST") and shutil.which("psql")),
-    reason="sin psql o sin INIT_DBS_TEST_PGHOST",
-)
+# Con INIT_DBS_TEST_PGHOST definida no se saltea: si falta `psql`, falla.
+@pytest.mark.skipif(not os.environ.get("INIT_DBS_TEST_PGHOST"), reason="sin INIT_DBS_TEST_PGHOST")
 def test_psql_sin_variables_falla_y_las_nombra() -> None:
     env = {k: v for k, v in os.environ.items() if k not in (*VARIABLES, "ENVIRONMENT")}
+    psql = shutil.which("psql")
+    assert psql, "falta psql"
     r = subprocess.run(  # noqa: S603
-        ["psql", "-w", "-h", env["INIT_DBS_TEST_PGHOST"], "-U", "postgres", "-f", str(INIT)],
+        [psql, "-w", "-h", env["INIT_DBS_TEST_PGHOST"], "-U", "postgres", "-f", str(INIT)],
         env=env,
         capture_output=True,
         text=True,
