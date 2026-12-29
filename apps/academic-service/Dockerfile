@@ -27,6 +27,9 @@ ENV PATH="/app/.venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1
 
+# Procesos de uvicorn (uvicorn lee esta variable). Se puede cambiar al
+# desplegar. Cada proceso tiene su pool de base (hasta 8 conexiones).
+ENV WEB_CONCURRENCY=2
 
 # Proceso sin privilegios: el codigo en /app queda de solo lectura y el
 # servicio no escribe en disco (PYTHONDONTWRITEBYTECODE=1).

@@ -35,13 +35,15 @@ def get_generation_semaphore() -> asyncio.Semaphore:
     Ambos endpoints `/generate` (TP y ejercicio) lo adquieren alrededor de la
     llamada al LLM. Se construye perezosamente (dentro del event loop) para no
     fijar un loop al importar el módulo. El límite sale de
-    `settings.ai_generation_max_concurrency`.
+    `settings.ai_generation_max_concurrency`, repartido entre los procesos
+    (`web_concurrency`), con un mínimo de 1 por proceso.
     """
     global _generation_semaphore
     if _generation_semaphore is None:
         from academic_service.config import settings
 
-        _generation_semaphore = asyncio.Semaphore(settings.ai_generation_max_concurrency)
+        por_proceso = settings.ai_generation_max_concurrency // max(1, settings.web_concurrency)
+        _generation_semaphore = asyncio.Semaphore(max(1, por_proceso))
     return _generation_semaphore
 
 

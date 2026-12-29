@@ -25,6 +25,7 @@ from api_gateway.routes import health, proxy
 from api_gateway.services import JWTValidator, JWTValidatorConfig
 from api_gateway.services.jwt_validator import ClerkJWTValidator
 from api_gateway.services.membresia_docente import MembresiaDocente, MembresiaDocenteConfig
+from api_gateway.services.rate_limit import RateLimiter
 
 logger = logging.getLogger(__name__)
 
@@ -137,6 +138,7 @@ def instalar_auth_y_rate_limit(
     user_rate_limit_enabled: bool,
     ip_rate_limit_per_minute: int = 0,
     trusted_proxy_count: int = 0,
+    user_rate_limit_shared: bool = False,
 ) -> None:
     """Registra el JWTMiddleware y los rate limiters en el orden correcto.
 
@@ -154,14 +156,20 @@ def instalar_auth_y_rate_limit(
     # ── Rate limit (F4) ─────────────────────────────────────────────
     target.add_middleware(RateLimitMiddleware, redis_client=rate_limit_redis)
 
-    # ── Rate limit por usuario (slowapi, in-memory) ─────────────────
+    # ── Rate limit por usuario (slowapi) ────────────────────────────
     # Cap adicional contra runaway clients (ej. useEffect en loop). Por
     # `X-User-Id` del token; 100/min default; solo `/api/v1/*`.
     # Queda OFF cuando `rate_limit_enabled=False` (útil en tests).
     if user_rate_limit_enabled:
         target.state.limiter = user_rate_limiter
         target.add_exception_handler(RateLimitExceeded, user_rate_limit_exceeded_handler)
-        target.add_middleware(UserRateLimitMiddleware)
+        # Con varios procesos el contador en memoria no alcanza: va a Redis.
+        shared_limiter = (
+            RateLimiter(rate_limit_redis, key_prefix="ratelimit-user")
+            if user_rate_limit_shared
+            else None
+        )
+        target.add_middleware(UserRateLimitMiddleware, shared_limiter=shared_limiter)
 
     # ── JWT (F5): registrado último => corre primero ────────────────
     target.add_middleware(JWTMiddleware, **jwt_options)
@@ -204,6 +212,7 @@ instalar_auth_y_rate_limit(
     user_rate_limit_enabled=settings.rate_limit_enabled,
     ip_rate_limit_per_minute=settings.rate_limit_ip_per_minute,
     trusted_proxy_count=settings.trusted_proxy_count,
+    user_rate_limit_shared=settings.web_concurrency > 1,
 )
 
 app.include_router(health.router)

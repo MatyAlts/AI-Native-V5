@@ -1,4 +1,4 @@
-"""Rate limit por usuario con slowapi (in-memory storage).
+"""Rate limit por usuario con slowapi.
 
 Protege al gateway contra runaway clients (ej. bug de useEffect en loop en
 frontends) limitando requests/minuto por `X-User-Id`. Si no hay header,
@@ -9,12 +9,17 @@ preexistente (que sí usa Redis y rules por path).
 Caso documentado en CLAUDE.md: AcademicContextSelector con dep inestable en
 useEffect generó 2146 req/60s desde un solo usuario antes del fix con
 useCallback.
+
+El contador en memoria es de cada proceso. Con varios procesos de uvicorn
+(`WEB_CONCURRENCY` > 1) el cupo se cuenta en Redis con `shared_limiter`; si
+Redis no responde, cada proceso vuelve a su contador en memoria.
 """
 
 from __future__ import annotations
 
 import logging
 from collections.abc import Awaitable, Callable
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -25,6 +30,7 @@ from slowapi.util import get_remote_address
 from starlette.responses import JSONResponse, Response
 
 from api_gateway.config import settings
+from api_gateway.services.rate_limit import RateLimitConfig, RateLimiter
 
 # Paths exentos del rate limit por usuario. Health/metrics/docs NO deben
 # limitarse porque (a) son llamados por probes/scrapers que comparten user_id
@@ -124,8 +130,23 @@ class UserRateLimitMiddleware:
     in-memory configurado en el `Limiter` global.
     """
 
-    def __init__(self, app: Callable[..., Awaitable[None]]) -> None:
+    def __init__(
+        self,
+        app: Callable[..., Awaitable[None]],
+        shared_limiter: RateLimiter | None = None,
+    ) -> None:
         self.app = app
+        self.shared_limiter = shared_limiter
+
+    async def _hit(self, item: Any, key: str, path: str) -> bool:
+        if self.shared_limiter is not None:
+            config = RateLimitConfig(window_seconds=item.get_expiry(), max_requests=item.amount)
+            try:
+                result = await self.shared_limiter.check(f"{key}:{path}", config)
+                return result.allowed
+            except Exception:
+                logger.exception("user_rate_limiter_failed")
+        return limiter.limiter.hit(item, key, path)
 
     async def __call__(self, scope: dict, receive: Callable, send: Callable) -> None:
         if scope["type"] != "http":
@@ -153,7 +174,7 @@ class UserRateLimitMiddleware:
         for limit_group in parsed_limits:
             for limit_obj in limit_group:
                 rate_limit_item = limit_obj.limit
-                allowed = limiter.limiter.hit(rate_limit_item, key, request.url.path)
+                allowed = await self._hit(rate_limit_item, key, request.url.path)
                 if not allowed:
                     # `RateLimitExceeded.__init__` espera un `Limit` (no un
                     # `LimitGroup`): accede a `limit.limit` para extraer el
