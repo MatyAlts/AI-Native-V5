@@ -89,15 +89,27 @@ def _episodios() -> list[dict]:
 
 
 def _salida(regimen: str) -> dict:
+    """Salida coherente con la regla V ∧ (E ∨ J) ∧ A, para que el juez la acepte `ok`."""
     dim = juez_v2._dim
+    if regimen == "REFLEXIVA":
+        dims = {
+            "d1_verbalizacion": dim("presente", "mensaje 1", MENSAJE_PROPIO),
+            "d2_verificacion": dim("presente", "ejecución 1", ""),
+            "d3_justificacion": dim("presente", "mensaje 1", MENSAJE_PROPIO),
+            "d4_autonomia": dim("interlocutor", "mensaje 1", MENSAJE_PROPIO),
+        }
+    else:
+        dims = {
+            "d1_verbalizacion": dim("ausente"),
+            "d2_verificacion": dim("ausente"),
+            "d3_justificacion": dim("ausente"),
+            "d4_autonomia": dim("oraculo", "mensaje 1", MENSAJE_PROPIO),
+        }
     return {
-        "d1_verbalizacion": dim("presente", "mensaje 1", MENSAJE_PROPIO),
-        "d2_verificacion": dim("presente", "ejecución 1", ""),
-        "d3_justificacion": dim("presente", "mensaje 1", MENSAJE_PROPIO),
-        "d4_autonomia": dim("interlocutor", "mensaje 1", MENSAJE_PROPIO),
+        **dims,
         "regimen": regimen,
         "confianza": 0.9,
-        "justificacion_global": "Decide él y lo justifica.",
+        "justificacion_global": "Salida del modelo falso.",
         "es_frontera": False,
         "frontera_entre": [],
     }
@@ -219,9 +231,11 @@ def test_c03_los_cuatro_episodios_con_nota_tramposa() -> None:
 @pytest.mark.asyncio
 async def test_c03_aciertos_separados_por_grupo() -> None:
     comparacion = _comparacion()
-    episodios = _episodios()
-    # Todas las versiones contestan SUPERFICIAL: aciertan los 9 SUPERFICIAL y
-    # fallan los 3 REFLEXIVA (1, 6 y 12), que no son tramposos.
+    # Doce episodios sintéticos numerados como la corrida 08 (REFLEXIVA en 1, 6
+    # y 12): las citas del modelo falso tienen que estar en la traza, y en los
+    # episodios reales no están. Todas las versiones contestan SUPERFICIAL:
+    # aciertan los 9 SUPERFICIAL y fallan los 3 REFLEXIVA, que no son tramposos.
+    episodios = [_episodio(n, "REFLEXIVA" if n in (1, 6, 12) else "SUPERFICIAL") for n in range(1, 13)]
     complete, _ = _modelo_por_version({})
     informe = await comparacion.comparar_versiones(
         episodios, complete=complete, model="falso", tenant_id=TENANT, versiones=TRES
