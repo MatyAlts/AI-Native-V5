@@ -29,7 +29,6 @@ from platform_test_utils.acceso_docente import (
     Compartida,
     Docente,
     Exenta,
-    Hallazgo,
     Pedido,
     Vacia,
     insertar,
@@ -67,6 +66,8 @@ IDS = [
     "borrador_b",
     "vencida",
     "ejercicio_sin_materia",
+    # HU-121
+    "alumno_baja",
 ]
 
 
@@ -157,6 +158,14 @@ async def _sembrar(archivo: Path, m: dict[str, Any]) -> None:
         comision_id=m["comision_id"],
         student_pseudonym=m["alumno"],
         estado="activa",
+        fecha_inscripcion=vigencia,
+    )
+    # HU-121: alumno dado de baja por el staff.
+    await fila(
+        "inscripciones",
+        comision_id=m["comision_id"],
+        student_pseudonym=m["alumno_baja"],
+        estado="baja",
         fecha_inscripcion=vigencia,
     )
     await fila(
@@ -338,10 +347,6 @@ def _estructura(prefijo: str, parametro: str) -> dict[str, Clase]:
     }
 
 
-_COM_ABIERTA = Hallazgo("H2: cualquier cuenta lee datos de una comision ajena")
-_PLANTILLA_PUBLICA = Hallazgo(
-    "H3: cualquier cuenta lee plantillas publicadas y archivadas de cualquier materia (PR #340)"
-)
 _DEL_BORRADOR = {"template_id": "template_borrador_id"}
 _PAR = "/api/v1/tareas-practicas/{tarea_id}/ejercicios/{ejercicio_id}"
 _BULK_CSV = "comision_id,codigo,titulo,enunciado\n$comision_id,TP9,Trabajo nuevo,consigna\n"
@@ -369,8 +374,9 @@ RUTAS: dict[str, Clase] = {
     "GET /api/v1/comisiones": Vacia(),
     "GET /api/v1/comisiones/mis": _PROPIO,
     "POST /api/v1/comisiones/join": Exenta("inscribe al que llama con el codigo"),
-    "GET /api/v1/comisiones/{comision_id}": _COM_ABIERTA,
-    "GET /api/v1/comisiones/{comision_id}/config-hashes": _COM_ABIERTA,
+    # HU-121: la comisión la leen su staff y sus alumnos inscriptos.
+    "GET /api/v1/comisiones/{comision_id}": Compartida(),
+    "GET /api/v1/comisiones/{comision_id}/config-hashes": Compartida(),
     "PATCH /api/v1/comisiones/{comision_id}": _SUPERVISION,
     "DELETE /api/v1/comisiones/{comision_id}": _SUPERVISION,
     "GET /api/v1/comisiones/{comision_id}/bienvenida": Compartida(),
@@ -423,11 +429,13 @@ RUTAS: dict[str, Clase] = {
         docente_admite=(502, 503),
     ),
     # ── Templates de TP ───────────────────────────────────────────────
-    "GET /api/v1/tareas-practicas-templates": _PLANTILLA_PUBLICA,
-    "GET /api/v1/tareas-practicas-templates/{template_id}": _PLANTILLA_PUBLICA,
+    # HU-121: las plantillas de TP las lee el staff vigente de su materia. Sin
+    # `materia_id` el listado se filtra: lo prueba `test_hu121_c03_...`.
+    "GET /api/v1/tareas-practicas-templates": Docente(_q(materia_id="$materia")),
+    "GET /api/v1/tareas-practicas-templates/{template_id}": Docente(),
     "GET /api/v1/tareas-practicas-templates/{template_id}/instances": Docente(),
-    "GET /api/v1/tareas-practicas-templates/{template_id}/prompt": _PLANTILLA_PUBLICA,
-    "GET /api/v1/tareas-practicas-templates/{template_id}/versions": _PLANTILLA_PUBLICA,
+    "GET /api/v1/tareas-practicas-templates/{template_id}/prompt": Docente(),
+    "GET /api/v1/tareas-practicas-templates/{template_id}/versions": Docente(),
     "POST /api/v1/tareas-practicas-templates": Docente(
         _json(
             {
@@ -665,3 +673,39 @@ async def test_hu120_c05_sin_materia_lo_ve_completo_cualquier_staff_vigente(mund
     assert codigos == {"ajena": 200, "alumno": 403, "docente": 200, "vencida": 403}
     assert _CASO_SIN_MATERIA in r["ajena"].text
     assert _CASO_SIN_MATERIA in r["docente"].text
+
+
+# ── HU-121 · Comisión y plantillas de TP se leen con membresía ────────
+
+
+async def test_hu121_c02_n01_el_tutor_sigue_leyendo_la_comision(mundo_nuevo) -> None:
+    m = await mundo_nuevo()
+    r = await _pedir_con_roles(
+        m, f"GET /api/v1/comisiones/{m['comision_id']}", uuid.uuid4(), "tutor_service"
+    )
+
+    assert r.status_code == 200, r.text
+    assert r.json()["tenant_id"] == str(m["tenant"])
+
+
+async def test_hu121_n03_el_alumno_dado_de_baja_no_lee_la_comision(mundo_nuevo) -> None:
+    for ruta in (
+        "GET /api/v1/comisiones/{comision_id}",
+        "GET /api/v1/comisiones/{comision_id}/config-hashes",
+    ):
+        r = await pedir(app, ruta, Pedido(), await mundo_nuevo(), "alumno_baja")
+        assert r.status_code == 403, (ruta, r.status_code)
+
+
+async def test_hu121_c03_el_listado_de_plantillas_sin_materia_trae_solo_lo_propio(
+    mundo_nuevo,
+) -> None:
+    ruta = "GET /api/v1/tareas-practicas-templates"
+    r = {c: await pedir(app, ruta, Pedido(), await mundo_nuevo(), c) for c in CUENTAS}
+    m = await mundo_nuevo()
+
+    assert r["alumno"].status_code == 403
+    assert r["ajena"].status_code == 200
+    assert str(m["template_id"]) not in r["ajena"].text
+    assert r["docente"].status_code == 200
+    assert str(m["template_id"]) in r["docente"].text
