@@ -709,13 +709,16 @@ jobs:
           ignorar=$(python3 scripts/pip-audit-excepciones.py)
           uv run --no-project --with pip-audit pip-audit -r requirements-audit.txt --no-deps --disable-pip $ignorar
 
-      # Frena. En un PR escanea los commits del PR; un falso positivo se anota
-      # por su fingerprint en `.gitleaksignore`.
+      # Frena. Escanea todos los commits que trae el PR o el push; un falso
+      # positivo se anota por su fingerprint en `.gitleaksignore`.
       - name: gitleaks
         if: ${{ !cancelled() }}
-        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2.3.9
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENTO: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE: ${{ github.event.before }}
+          RAMA: ${{ github.ref_name }}
+        run: python3 scripts/ci-gitleaks.py
 
   contenido-imagen:
     name: Contenido de la imagen
