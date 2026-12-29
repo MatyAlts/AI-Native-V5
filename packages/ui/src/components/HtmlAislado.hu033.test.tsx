@@ -87,9 +87,10 @@ describe("HU-033 · recuadro aislado para el HTML del campus", () => {
     expect(csp).not.toMatch(/media-src https/)
     expect(csp).not.toMatch(/font-src https/)
     expect(csp).toMatch(/connect-src 'none'/)
-    // Una imagen de otro sitio saca datos en su direccion.
+    // Una imagen de otro sitio saca datos en su direccion. Con 'self' en vez
+    // del origen, Safari las deja pasar (el recuadro tiene origen opaco).
     const imagenes = /img-src ([^;]+)/.exec(csp)?.[1]?.trim().split(/\s+/)
-    expect(imagenes?.sort()).toEqual(["'self'", "data:"])
+    expect(imagenes?.sort()).toEqual(["data:", window.location.origin])
     expect(document.body.textContent).toContain("Contenido del docente")
   })
 })

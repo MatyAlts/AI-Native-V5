@@ -30,9 +30,14 @@
 import { useEffect, useRef, useState } from "react"
 import { cn } from "../utils/cn"
 
-const CSP =
-  "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; " +
-  "img-src 'self' data:; font-src data:; connect-src 'none'"
+// El propio sitio va con su origen y no con 'self': el documento tiene origen
+// opaco, y ahi 'self' deja pasar cualquier sitio en Safari y ninguno en Firefox.
+const politica = () =>
+  [
+    "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'",
+    `img-src ${window.location.origin} data:`,
+    "font-src data:; connect-src 'none'",
+  ].join("; ")
 
 // Estilo base minimo para que un HTML sin estilos propios se lea bien; el
 // docente lo puede pisar con su propio <style>.
@@ -62,7 +67,7 @@ const SCRIPT_ALTURA = [
 
 export function documentoAislado(html: string): string {
   const head = [
-    `<meta http-equiv="Content-Security-Policy" content="${CSP}">`,
+    `<meta http-equiv="Content-Security-Policy" content="${politica()}">`,
     '<meta charset="utf-8">',
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
     `<style>${ESTILO_BASE}</style>`,
