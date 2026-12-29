@@ -22,6 +22,7 @@ from typing import Any
 from starlette.responses import JSONResponse
 
 from api_gateway.services.rate_limit import RateLimitConfig, RateLimiter, _RedisLike
+from api_gateway.services.redis_con_pausa import registrar_falla
 
 logger = logging.getLogger(__name__)
 
@@ -129,10 +130,10 @@ class IPRateLimitMiddleware:
 
         try:
             result = await self.limiter.check(f"ip:{ip}", self.config)
-        except Exception:
+        except Exception as exc:
             # Misma política que el límite por path: si Redis falla, no
             # bloquear pedidos legítimos.
-            logger.exception("ip_rate_limiter_failed")
+            registrar_falla(logger, "ip_rate_limiter_failed", exc)
             await self.app(scope, receive, send)
             return
 

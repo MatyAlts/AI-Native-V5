@@ -6,7 +6,6 @@ from contextlib import asynccontextmanager
 from typing import Any
 
 import httpx
-import redis.asyncio as redis
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from slowapi.errors import RateLimitExceeded
@@ -26,6 +25,7 @@ from api_gateway.services import JWTValidator, JWTValidatorConfig
 from api_gateway.services.jwt_validator import ClerkJWTValidator
 from api_gateway.services.membresia_docente import MembresiaDocente, MembresiaDocenteConfig
 from api_gateway.services.rate_limit import RateLimiter
+from api_gateway.services.redis_con_pausa import RedisConPausa, crear_redis_rate_limit
 
 logger = logging.getLogger(__name__)
 
@@ -186,13 +186,12 @@ def instalar_auth_y_rate_limit(
         )
 
 
-_rate_limit_redis = redis.from_url(
-    settings.rate_limit_redis_url,
-    decode_responses=True,
-    # Resiliencia (FIX-20): el rate limit no debe romperse por una conexión colgada.
-    health_check_interval=30,
-    retry_on_timeout=True,
-    socket_keepalive=True,
+# Resiliencia (FIX-20): un Redis que no responde no debe frenar los pedidos.
+_rate_limit_redis = RedisConPausa(
+    crear_redis_rate_limit(
+        settings.rate_limit_redis_url, settings.rate_limit_redis_timeout_seconds
+    ),
+    pausa_segundos=settings.rate_limit_redis_pausa_tras_fallo_seconds,
 )
 
 instalar_auth_y_rate_limit(

@@ -31,6 +31,7 @@ from starlette.responses import JSONResponse, Response
 
 from api_gateway.config import settings
 from api_gateway.services.rate_limit import RateLimitConfig, RateLimiter
+from api_gateway.services.redis_con_pausa import registrar_falla
 
 # Paths exentos del rate limit por usuario. Health/metrics/docs NO deben
 # limitarse porque (a) son llamados por probes/scrapers que comparten user_id
@@ -144,8 +145,8 @@ class UserRateLimitMiddleware:
             try:
                 result = await self.shared_limiter.check(f"{key}:{path}", config)
                 return result.allowed
-            except Exception:
-                logger.exception("user_rate_limiter_failed")
+            except Exception as exc:
+                registrar_falla(logger, "user_rate_limiter_failed", exc)
         return limiter.limiter.hit(item, key, path)
 
     async def __call__(self, scope: dict, receive: Callable, send: Callable) -> None:

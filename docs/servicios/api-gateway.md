@@ -270,6 +270,8 @@ Variables de [`config.py`](../../apps/api-gateway/src/api_gateway/config.py) (`p
 | `PROXY_LONG_RUNNING_TIMEOUT_SECONDS` | `270.0` | Timeout de `LONG_RUNNING_ROUTES`. |
 | `PROXY_MAX_KEEPALIVE_CONNECTIONS`, `PROXY_MAX_CONNECTIONS` | `100`, `200` | Pool del client compartido. |
 | `RATE_LIMIT_REDIS_URL` | `redis://127.0.0.1:6379/4` | Rate limit por path. |
+| `RATE_LIMIT_REDIS_TIMEOUT_SECONDS` | `1.0` | Espera por intento contra ese Redis. |
+| `RATE_LIMIT_REDIS_PAUSA_TRAS_FALLO_SECONDS` | `5.0` | Si Redis no responde, cuánto se deja de consultarlo. Mientras tanto los límites por IP y por path dejan pasar, y el de usuario cuenta en memoria. |
 | `RATE_LIMIT_DEFAULT`, `RATE_LIMIT_ENABLED` | `100/minute`, `true` | Rate limit por usuario (slowapi). |
 | `RATE_LIMIT_IP_PER_MINUTE` | `3000` | Pedidos por minuto por IP, antes de validar el token. `0` lo apaga. |
 | `TRUSTED_PROXY_COUNT` | `2` | Proxies propios delante del gateway, para leer la IP del cliente de `X-Forwarded-For` (ver §5). |

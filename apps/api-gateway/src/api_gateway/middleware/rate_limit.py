@@ -16,6 +16,7 @@ from api_gateway.services.rate_limit import (
     config_for,
     principal_from_request,
 )
+from api_gateway.services.redis_con_pausa import registrar_falla
 
 logger = logging.getLogger(__name__)
 
@@ -48,9 +49,9 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
 
         try:
             result = await self.limiter.check(principal, config)
-        except Exception:
+        except Exception as exc:
             # Fail-open: si Redis falla, no bloquear requests legítimos
-            logger.exception("rate_limiter_failed")
+            registrar_falla(logger, "rate_limiter_failed", exc)
             return await call_next(request)
 
         if not result.allowed:
